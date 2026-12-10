@@ -5,6 +5,8 @@ All notable changes to FloatyAnswer will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- Support for `deepseek-flash` and the compatible aliases `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` as VLM vision models, usable for both the language model and the vision model
+- Fixed custom OpenAI-compatible provider resolution so the API host, key, and model always come from the same provider
 - Web search now supports LLM Tool Calling mode (function calling): the request carries a `web_search` tool definition, the model decides when to search and may ask follow-up rounds, with results fed back as tool messages
 - Web search unified to LLM Tool Calling mode; the legacy pre-search injection mode and its settings selector have been removed (models without function-calling support search silently disabled)
 - Non-tool-mode answering requests enable `response_format: json_object` for enforced JSON output (not sent in tool mode for compatibility)

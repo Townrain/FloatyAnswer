@@ -155,6 +155,32 @@ class ProviderConfigResolverTest {
     }
 
     @Test
+    fun `resolveApiProvider - incomplete selected provider does not block a valid complete one`() {
+        // 回归用例：不完整厂商排在前面时，不能让后面可用的厂商失效
+        val completeProvider = createTestProvider(
+            id = "deepseek",
+            apiHost = "https://api.deepseek.com/v1",
+            apiKey = "sk-real-key",
+            selectedModels = listOf("deepseek-flash")
+        )
+        val incompleteProvider = createTestProvider(
+            id = "custom",
+            apiHost = "https://x.example.com",
+            apiKey = "",
+            selectedModels = listOf("deepseek-flash")
+        )
+        every { ProviderStorage.getMergedProviders() } returns listOf(completeProvider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(
+            incompleteProvider, completeProvider
+        )
+        every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "deepseek-flash"
+
+        assertSame(completeProvider, ProviderConfigResolver.resolveApiProvider())
+        assertEquals("https://api.deepseek.com/v1/chat/completions", ProviderConfigResolver.resolveApiUrl())
+        assertEquals("sk-real-key", ProviderConfigResolver.resolveApiKey())
+    }
+
+    @Test
     fun `resolveApiProvider - model not matched falls back to first enabled`() {
         val providerA = createTestProvider(id = "p-a", name = "Provider A", selectedModels = listOf("gpt-4"))
         val providerB = createTestProvider(id = "p-b", name = "Provider B", selectedModels = listOf("claude-3"))

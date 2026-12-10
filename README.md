@@ -1,13 +1,14 @@
 # FloatyAnswer · 安卓截图识题助手，支持 DeepSeek Flash 视觉模型
 
 <p align="center">
-<a href="https://github.com/delayyyyyyy/FloatyAnswer/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/delayyyyyyy/FloatyAnswer"></a>
-<a href="https://github.com/delayyyyyyy/FloatyAnswer/actions"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/delayyyyyyy/FloatyAnswer/android_build.yml"></a>
-<a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPLv3-blue"></a>
+<a href="https://github.com/Townrain/FloatyAnswer/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Townrain/FloatyAnswer"></a>
+<a href="https://github.com/Townrain/FloatyAnswer/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Townrain/FloatyAnswer"></a>
+<a href="https://github.com/Townrain/FloatyAnswer/actions"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/Townrain/FloatyAnswer/android_build.yml"></a>
+<a href="/LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPLv3-blue"></a>
 </p>
 
 
-> 本仓库基于 Townrain/FloatyAnswer 分叉，沿用 AGPLv3 许可证，补充 DeepSeek Flash 视觉模型兼容与自定义 API 配置修复。项目早期源自采用 MIT 许可证的 wb-hwang/AIAnswerer-Android，感谢两位上游作者的工作。[直接上游](https://github.com/Townrain/FloatyAnswer) · [早期项目](https://github.com/wb-hwang/AIAnswerer-Android)
+> 📌 **项目起源**：本项目基于 [wb-hwang/AIAnswerer-Android](https://github.com/wb-hwang/AIAnswerer-Android)（MIT License）Fork 并独立发展。上游已停止维护（最后更新：2025年10月），本仓库持续迭代中。感谢原作者 [@wb-hwang](https://github.com/wb-hwang) 的优秀基础工作。
 
 [中文](#中文使用指南) | [English](README_EN.md)
 
@@ -16,17 +17,6 @@
 ### 应用简介
 
 FloatyAnswer 是一款开源安卓（Android）截图识题与学习助手，通过悬浮球、悬浮窗采集屏幕，使用本地 OCR 或多模态视觉语言模型（VLM）识别题目，再调用大语言模型生成答案和解析。支持 DeepSeek Flash（`deepseek-flash`）与自定义 OpenAI-compatible API，适用于练习、查缺补漏和自测。
-
-### 本分支更新 · DeepSeek Flash 视觉支持
-
-- 将 `deepseek-flash` 加入内置 DeepSeek 模型列表和视觉能力白名单，可在主页的 **VLM 模型** 下拉框中选择。
-- 兼容视觉模型名称 `deepseek-v4-flash` 与 `deepseek-v4-flash-vision-exp`。
-- 修复自定义 OpenAI 兼容厂商缺少内置元数据时的配置解析，让 LLM 和 VLM 使用对应厂商保存的 API Host、API Key 与所选模型。
-- 补充视觉模型和自定义厂商回归测试，并用可重复的模拟网络错误验证 DNS 失败处理。
-
-本次本地验证完成了 Debug APK 构建与签名校验。904 项单元测试中，785 项通过、119 项跳过、0 项失败。真机运行与真实 API 调用仍待验证。
-
-Debug 安装包的应用名为 `FloatyAnswer_debug`，包名为 `com.hwb.aianswerer.debug`，可与原版并存，安装后需要重新填写模型配置。
 
 ### 功能亮点
 

@@ -29,8 +29,15 @@ object ProviderConfigResolver {
             if (modelName.isNotBlank()) {
                 val target = userConfigs.firstOrNull { it.selectedModels.contains(modelName) }
                 if (target != null) {
-                    return mergedProviders.firstOrNull { it.id == target.id }
+                    // 目标厂商配置完整时直接用
+                    val resolved = mergedProviders.firstOrNull { it.id == target.id }
                         ?: target.takeIf { it.apiHost.isNotBlank() && it.apiKey.isNotBlank() }
+                    if (resolved != null) return resolved
+                    // 目标厂商不完整时，只允许回退到同样持有该模型的厂商：
+                    // 否则会拿别的厂商的 Host/Key 去请求一个它并未选择的模型
+                    mergedProviders.firstOrNull { it.selectedModels.contains(modelName) }
+                        ?.let { return it }
+                    return null
                 }
             }
             mergedProviders.firstOrNull()

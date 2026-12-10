@@ -1,13 +1,14 @@
 # FloatyAnswer — Android Screenshot Assistant with DeepSeek Flash & VLM
 
 <p align="center">
-<a href="https://github.com/delayyyyyyy/FloatyAnswer/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/delayyyyyyy/FloatyAnswer"></a>
-<a href="https://github.com/delayyyyyyy/FloatyAnswer/actions"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/delayyyyyyy/FloatyAnswer/android_build.yml"></a>
-<a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPLv3-blue"></a>
+<a href="https://github.com/Townrain/FloatyAnswer/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Townrain/FloatyAnswer"></a>
+<a href="https://github.com/Townrain/FloatyAnswer/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Townrain/FloatyAnswer"></a>
+<a href="https://github.com/Townrain/FloatyAnswer/actions"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/Townrain/FloatyAnswer/android_build.yml"></a>
+<a href="/LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPLv3-blue"></a>
 </p>
 
 
-> This repository is a fork of Townrain/FloatyAnswer, licensed under AGPL-3.0. Its earlier foundation is wb-hwang/AIAnswerer-Android, released under the MIT License. Thanks to both projects and their contributors. [Townrain/FloatyAnswer](https://github.com/Townrain/FloatyAnswer) · [wb-hwang/AIAnswerer-Android](https://github.com/wb-hwang/AIAnswerer-Android)
+> 📌 **Project Origin**: This project is forked and independently developed from [wb-hwang/AIAnswerer-Android](https://github.com/wb-hwang/AIAnswerer-Android) (MIT License). The upstream has been inactive since October 2025. This repository continues active development. Thanks to the original author [@wb-hwang](https://github.com/wb-hwang) for the excellent foundational work.
 
 [中文](README.md) | [English](#english-user-guide)
 
@@ -16,15 +17,6 @@
 ### App Introduction
 
 FloatyAnswer is an open-source Android screenshot assistant for screenshot question answering through a floating overlay. It recognizes questions with local OCR or a vision-language model (VLM), then sends the recognized text to a large language model for an answer. This fork adds DeepSeek Flash vision support and improves custom OpenAI-compatible API configuration for practice and self-assessment.
-
-### This fork's updates
-
-- Added `deepseek-flash` to the built-in DeepSeek model list and vision capability rules, with support for the aliases `deepseek-v4-flash` and `deepseek-v4-flash-vision-exp`, so selected models can appear in the home screen's **VLM 模型** menu.
-- Fixed custom OpenAI-compatible provider resolution so the selected model, API Host, and API Key stay associated with the same provider for recognition and answering.
-- Added regression tests for vision-model recognition and custom providers, and made the DNS failure test reproducible with a simulated network error.
-- Completed local unit-test validation with **904 tests — 785 passed, 119 skipped, and 0 failures**.
-- Built a debug APK using the `com.hwb.aianswerer.debug` application ID. It can be installed alongside the release app and needs its own permission grants, API credentials, and model configuration.
-- On-device screenshot capture and live API behavior still need verification.
 
 ### Feature Highlights
 
