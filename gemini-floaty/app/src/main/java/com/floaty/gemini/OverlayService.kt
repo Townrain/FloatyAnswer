@@ -1,0 +1,901 @@
+package com.floaty.gemini
+
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.provider.Settings
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.util.DisplayMetrics
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.IntentCompat
+import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.math.abs
+
+/**
+ * Foreground service that owns the MediaProjection session, a draggable floating bubble and
+ * the answer panel. Tapping the bubble captures the current screen (with the overlays hidden),
+ * sends it to Gemini and shows the reply in a floating card.
+ */
+class OverlayService : LifecycleService() {
+
+    private lateinit var windowManager: WindowManager
+    private lateinit var settings: SettingsStore
+    private val geminiClient = GeminiApiClient()
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    // --- Screen capture state ---
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var imageReader: ImageReader? = null
+    private var captureThread: HandlerThread? = null
+    private var captureHandler: Handler? = null
+    private val imageLock = Any()
+    private var latestImage: Image? = null
+    @Volatile private var frameCounter = 0L
+    private var captureWidth = 0
+    private var captureHeight = 0
+    private var captureDensity = 0
+
+    // --- Overlay UI state ---
+    private var bubbleView: FrameLayout? = null
+    private var bubbleIcon: ImageView? = null
+    private var bubbleProgress: ProgressBar? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var resultView: View? = null
+    private var resultText: TextView? = null
+    private var resultTitle: TextView? = null
+    private var resultLoading: View? = null
+    private var resultCopyButton: TextView? = null
+    private var lastAnswer: String = ""
+
+    private var analysisJob: Job? = null
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            mainHandler.post {
+                Log.i(TAG, "MediaProjection stopped by the system or user")
+                stopSelf()
+            }
+        }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        settings = SettingsStore(this)
+        createNotificationChannel()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> handleStart(intent)
+            else -> {
+                // Restarted without a projection token: nothing can be captured, so shut down.
+                if (mediaProjection == null) stopSelf()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun handleStart(intent: Intent) {
+        // Must be in the foreground with the mediaProjection type before obtaining the projection.
+        val foregroundType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        } else {
+            0
+        }
+        try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), foregroundType)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to enter foreground", e)
+            toast("Could not start the foreground service: ${e.message}")
+            stopSelf()
+            return
+        }
+
+        if (!Settings.canDrawOverlays(this)) {
+            toast("Overlay permission is required.")
+            stopSelf()
+            return
+        }
+
+        if (mediaProjection == null) {
+            val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, Activity.RESULT_CANCELED)
+            val resultData = IntentCompat.getParcelableExtra(intent, EXTRA_RESULT_DATA, Intent::class.java)
+            if (resultCode != Activity.RESULT_OK || resultData == null) {
+                toast("Screen capture permission was not granted.")
+                stopSelf()
+                return
+            }
+            val projectionManager =
+                getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val projection = try {
+                projectionManager.getMediaProjection(resultCode, resultData)
+            } catch (e: Exception) {
+                Log.e(TAG, "getMediaProjection failed", e)
+                null
+            }
+            if (projection == null) {
+                toast("Could not start screen capture.")
+                stopSelf()
+                return
+            }
+            mediaProjection = projection
+            startCapturePipeline(projection)
+        }
+
+        if (bubbleView == null) showBubble()
+        isRunning = true
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Screen capture
+    // ------------------------------------------------------------------------------------------
+
+    private fun startCapturePipeline(projection: MediaProjection) {
+        val thread = HandlerThread("FloatyCapture").also { it.start() }
+        captureThread = thread
+        val handler = Handler(thread.looper)
+        captureHandler = handler
+
+        // Android 14+ requires the callback to be registered before creating the virtual display.
+        projection.registerCallback(projectionCallback, mainHandler)
+
+        val metrics = currentScreenMetrics()
+        captureWidth = metrics.widthPixels
+        captureHeight = metrics.heightPixels
+        captureDensity = metrics.densityDpi
+
+        val reader = createImageReader(captureWidth, captureHeight, handler)
+        imageReader = reader
+
+        virtualDisplay = projection.createVirtualDisplay(
+            "FloatyGeminiCapture",
+            captureWidth,
+            captureHeight,
+            captureDensity,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+            reader.surface,
+            null,
+            handler
+        )
+    }
+
+    private fun createImageReader(width: Int, height: Int, handler: Handler): ImageReader {
+        val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, MAX_IMAGES)
+        reader.setOnImageAvailableListener({ r ->
+            val image = try {
+                r.acquireLatestImage()
+            } catch (e: IllegalStateException) {
+                null
+            } ?: return@setOnImageAvailableListener
+            synchronized(imageLock) {
+                latestImage?.close()
+                latestImage = image
+                frameCounter++
+            }
+        }, handler)
+        return reader
+    }
+
+    /** Rebuilds the capture surface when the screen size changes (rotation, fold, resize). */
+    private fun resizeCaptureIfNeeded() {
+        val display = virtualDisplay ?: return
+        val handler = captureHandler ?: return
+        val metrics = currentScreenMetrics()
+        if (metrics.widthPixels == captureWidth && metrics.heightPixels == captureHeight) return
+
+        captureWidth = metrics.widthPixels
+        captureHeight = metrics.heightPixels
+        captureDensity = metrics.densityDpi
+
+        val newReader = createImageReader(captureWidth, captureHeight, handler)
+        val oldReader = imageReader
+        display.resize(captureWidth, captureHeight, captureDensity)
+        display.surface = newReader.surface
+        imageReader = newReader
+        synchronized(imageLock) {
+            latestImage?.close()
+            latestImage = null
+        }
+        oldReader?.setOnImageAvailableListener(null, null)
+        oldReader?.close()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun currentScreenMetrics(): DisplayMetrics {
+        val metrics = DisplayMetrics()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val bounds = windowManager.maximumWindowMetrics.bounds
+            metrics.widthPixels = bounds.width()
+            metrics.heightPixels = bounds.height()
+            metrics.densityDpi = resources.displayMetrics.densityDpi
+        } else {
+            windowManager.defaultDisplay.getRealMetrics(metrics)
+        }
+        return metrics
+    }
+
+    /**
+     * Hides the overlays, waits for a fresh frame that no longer contains them, and converts it
+     * to a Bitmap. Returns null if no frame is available.
+     */
+    private suspend fun captureScreen(): Bitmap? {
+        val frameBefore = frameCounter
+        setOverlaysHidden(true)
+        try {
+            // Wait for the compositor to emit a frame without our windows in it.
+            var waited = 0L
+            delay(MIN_HIDE_DELAY_MS)
+            waited += MIN_HIDE_DELAY_MS
+            while (waited < MAX_FRAME_WAIT_MS && frameCounter == frameBefore) {
+                delay(FRAME_POLL_MS)
+                waited += FRAME_POLL_MS
+            }
+            // A static screen may not produce a new frame; fall back to the latest one we have.
+            return convertLatestImage()
+        } finally {
+            setOverlaysHidden(false)
+        }
+    }
+
+    private suspend fun convertLatestImage(): Bitmap? {
+        val handler = captureHandler ?: return null
+        return suspendCancellableCoroutine { cont ->
+            handler.post {
+                val bitmap = synchronized(imageLock) {
+                    latestImage?.let { imageToBitmap(it) }
+                }
+                if (cont.isActive) cont.resume(bitmap)
+            }
+        }
+    }
+
+    private fun imageToBitmap(image: Image): Bitmap? = try {
+        val plane = image.planes[0]
+        val buffer = plane.buffer.also { it.rewind() }
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        val rowPadding = rowStride - pixelStride * image.width
+        val paddedWidth = image.width + rowPadding / pixelStride
+        val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+        padded.copyPixelsFromBuffer(buffer)
+        if (paddedWidth == image.width) {
+            padded
+        } else {
+            Bitmap.createBitmap(padded, 0, 0, image.width, image.height).also { padded.recycle() }
+        }
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to convert frame", e)
+        null
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Capture + Gemini flow
+    // ------------------------------------------------------------------------------------------
+
+    private fun onBubbleClicked() {
+        if (analysisJob?.isActive == true) {
+            toast("Still working on the last screenshot…")
+            return
+        }
+        val apiKey = settings.apiKey
+        if (apiKey.isBlank()) {
+            showResult(title = "Setup needed", body = "Open Floaty Gemini and enter your Gemini API key.", isError = true)
+            return
+        }
+
+        analysisJob = lifecycleScope.launch {
+            removeResultPanel()
+            val bitmap = captureScreen()
+            if (bitmap == null) {
+                showResult(
+                    title = "Capture failed",
+                    body = "No screen frame was available yet. Try again in a moment.",
+                    isError = true
+                )
+                return@launch
+            }
+
+            setBubbleLoading(true)
+            showLoadingPanel()
+            try {
+                val answer = geminiClient.analyzeImage(
+                    apiKey = apiKey,
+                    model = settings.model,
+                    prompt = settings.prompt,
+                    image = bitmap
+                )
+                lastAnswer = answer
+                showResult(title = "Gemini", body = answer, isError = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: GeminiException) {
+                showResult(title = "Error", body = e.message ?: "Unknown error", isError = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "Unexpected error", e)
+                showResult(title = "Error", body = e.message ?: e.javaClass.simpleName, isError = true)
+            } finally {
+                bitmap.recycle()
+                setBubbleLoading(false)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Floating bubble
+    // ------------------------------------------------------------------------------------------
+
+    private fun overlayType(): Int = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showBubble() {
+        val size = dp(BUBBLE_SIZE_DP)
+        val container = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                colors = intArrayOf(Color.parseColor("#4285F4"), Color.parseColor("#9B72CB"))
+                gradientType = GradientDrawable.LINEAR_GRADIENT
+                orientation = GradientDrawable.Orientation.TL_BR
+                setStroke(dp(2), Color.WHITE)
+            }
+            elevation = dp(6).toFloat()
+            contentDescription = "Ask Gemini about this screen"
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_sparkle)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        container.addView(icon, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+        val progress = ProgressBar(this).apply {
+            isIndeterminate = true
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            visibility = View.GONE
+        }
+        container.addView(progress, FrameLayout.LayoutParams(size - dp(10), size - dp(10), Gravity.CENTER))
+
+        val metrics = currentScreenMetrics()
+        val params = WindowManager.LayoutParams(
+            size,
+            size,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = settings.bubbleX.coerceIn(0, (metrics.widthPixels - size).coerceAtLeast(0))
+            y = settings.bubbleY.coerceIn(0, (metrics.heightPixels - size).coerceAtLeast(0))
+        }
+
+        attachBubbleTouchHandling(container, params)
+
+        windowManager.addView(container, params)
+        bubbleView = container
+        bubbleIcon = icon
+        bubbleProgress = progress
+        bubbleParams = params
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachBubbleTouchHandling(view: View, params: WindowManager.LayoutParams) {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong() + 300L
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        var dragging = false
+        var longPressed = false
+        val longPressRunnable = Runnable {
+            longPressed = true
+            view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            toast("Floaty Gemini stopped")
+            stopSelf()
+        }
+
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    dragging = false
+                    longPressed = false
+                    v.animate().scaleX(0.9f).scaleY(0.9f).setDuration(80).start()
+                    mainHandler.postDelayed(longPressRunnable, longPressTimeout)
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (!dragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                        dragging = true
+                        mainHandler.removeCallbacks(longPressRunnable)
+                    }
+                    if (dragging) {
+                        val metrics = currentScreenMetrics()
+                        params.x = (startX + dx.toInt()).coerceIn(0, metrics.widthPixels - v.width)
+                        params.y = (startY + dy.toInt()).coerceIn(0, metrics.heightPixels - v.height)
+                        if (v.isAttachedToWindow) windowManager.updateViewLayout(v, params)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                    when {
+                        longPressed -> Unit
+                        dragging -> snapBubbleToEdge(v, params)
+                        else -> {
+                            v.performClick()
+                            onBubbleClicked()
+                        }
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+                    if (dragging) snapBubbleToEdge(v, params)
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun snapBubbleToEdge(view: View, params: WindowManager.LayoutParams) {
+        val metrics = currentScreenMetrics()
+        val targetX = if (params.x + view.width / 2 < metrics.widthPixels / 2) 0 else metrics.widthPixels - view.width
+        params.x = targetX
+        params.y = params.y.coerceIn(0, (metrics.heightPixels - view.height).coerceAtLeast(0))
+        if (view.isAttachedToWindow) windowManager.updateViewLayout(view, params)
+        settings.bubbleX = params.x
+        settings.bubbleY = params.y
+    }
+
+    private fun setBubbleLoading(loading: Boolean) {
+        bubbleProgress?.visibility = if (loading) View.VISIBLE else View.GONE
+        bubbleIcon?.alpha = if (loading) 0.5f else 1f
+    }
+
+    private fun setOverlaysHidden(hidden: Boolean) {
+        val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        bubbleView?.visibility = visibility
+        resultView?.visibility = visibility
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Result overlay
+    // ------------------------------------------------------------------------------------------
+
+    private fun isDarkMode(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    private fun ensureResultPanel() {
+        if (resultView != null) return
+
+        val dark = isDarkMode()
+        val bg = if (dark) Color.parseColor("#F01F1F1F") else Color.parseColor("#F7FFFFFF")
+        val fg = if (dark) Color.parseColor("#E8EAED") else Color.parseColor("#202124")
+        val accent = Color.parseColor("#1A73E8")
+
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable().apply {
+                cornerRadius = dp(18).toFloat()
+                setColor(bg)
+                setStroke(dp(1), if (dark) Color.parseColor("#3C4043") else Color.parseColor("#DADCE0"))
+            }
+            elevation = dp(10).toFloat()
+            setPadding(dp(16), dp(12), dp(16), dp(14))
+        }
+
+        // Header: title + copy + close
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(this).apply {
+            text = "Gemini"
+            setTextColor(accent)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        header.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+        val copy = headerButton("Copy", accent).apply {
+            setOnClickListener { copyAnswer() }
+        }
+        header.addView(copy)
+        val close = headerButton("✕", fg).apply {
+            contentDescription = "Close"
+            setOnClickListener { removeResultPanel() }
+        }
+        header.addView(close)
+        card.addView(header)
+
+        val loading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(12), 0, dp(4))
+            addView(ProgressBar(context).apply {
+                isIndeterminate = true
+                indeterminateTintList = android.content.res.ColorStateList.valueOf(accent)
+            }, LinearLayout.LayoutParams(dp(22), dp(22)))
+            addView(TextView(context).apply {
+                text = "Analyzing your screen…"
+                setTextColor(fg)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setPadding(dp(12), 0, 0, 0)
+            })
+            visibility = View.GONE
+        }
+        card.addView(loading)
+
+        val maxScrollHeight = (currentScreenMetrics().heightPixels * 0.45f).toInt()
+        val scroll = object : ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val capped = MeasureSpec.makeMeasureSpec(maxScrollHeight, MeasureSpec.AT_MOST)
+                super.onMeasure(widthMeasureSpec, capped)
+            }
+        }.apply {
+            isVerticalScrollBarEnabled = true
+            setPadding(0, dp(8), 0, 0)
+        }
+        val body = TextView(this).apply {
+            setTextColor(fg)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
+        scroll.addView(body)
+        card.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val metrics = currentScreenMetrics()
+        val panelWidth = (metrics.widthPixels - dp(24)).coerceAtMost(dp(520))
+        val params = WindowManager.LayoutParams(
+            panelWidth,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        )
+        positionPanel(params, metrics)
+
+        windowManager.addView(card, params)
+        resultView = card
+        resultTitle = title
+        resultText = body
+        resultLoading = loading
+        resultCopyButton = copy
+    }
+
+    private fun positionPanel(params: WindowManager.LayoutParams, metrics: DisplayMetrics) {
+        val bubble = bubbleParams
+        val bubbleSize = dp(BUBBLE_SIZE_DP)
+        params.x = 0
+        if (bubble == null || bubble.y + bubbleSize / 2 < metrics.heightPixels / 2) {
+            params.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            params.y = (bubble?.y ?: dp(80)) + bubbleSize + dp(8)
+        } else {
+            params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            params.y = metrics.heightPixels - bubble.y + dp(8)
+        }
+    }
+
+    private fun headerButton(label: String, color: Int): TextView = TextView(this).apply {
+        text = label
+        setTextColor(color)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        typeface = Typeface.DEFAULT_BOLD
+        setPadding(dp(12), dp(6), dp(8), dp(6))
+        isClickable = true
+        isFocusable = true
+    }
+
+    private fun showLoadingPanel() {
+        ensureResultPanel()
+        resultTitle?.text = "Gemini"
+        resultLoading?.visibility = View.VISIBLE
+        resultText?.visibility = View.GONE
+        resultCopyButton?.visibility = View.GONE
+    }
+
+    private fun showResult(title: String, body: String, isError: Boolean) {
+        ensureResultPanel()
+        resultTitle?.text = title
+        resultTitle?.setTextColor(if (isError) Color.parseColor("#D93025") else Color.parseColor("#1A73E8"))
+        resultLoading?.visibility = View.GONE
+        resultText?.visibility = View.VISIBLE
+        resultText?.text = if (isError) body else renderMarkdown(body)
+        resultCopyButton?.visibility = if (isError) View.GONE else View.VISIBLE
+        (resultText?.parent as? ScrollView)?.scrollTo(0, 0)
+    }
+
+    private fun removeResultPanel() {
+        resultView?.let { view ->
+            if (view.isAttachedToWindow) windowManager.removeViewImmediate(view)
+        }
+        resultView = null
+        resultText = null
+        resultTitle = null
+        resultLoading = null
+        resultCopyButton = null
+    }
+
+    private fun copyAnswer() {
+        if (lastAnswer.isBlank()) return
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Gemini answer", lastAnswer))
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) toast("Copied")
+    }
+
+    /** Minimal Markdown rendering: headings, **bold**, *italic*, `code` and bullet lists. */
+    private fun renderMarkdown(markdown: String): CharSequence {
+        val out = SpannableStringBuilder()
+        val lines = markdown.replace("\r\n", "\n").split('\n')
+        lines.forEachIndexed { index, rawLine ->
+            var line = rawLine
+            var headingLevel = 0
+            while (headingLevel < line.length && line[headingLevel] == '#') headingLevel++
+            if (headingLevel in 1..6 && line.getOrNull(headingLevel) == ' ') {
+                line = line.substring(headingLevel + 1)
+            } else {
+                headingLevel = 0
+            }
+
+            val trimmedStart = line.trimStart()
+            val indent = line.length - trimmedStart.length
+            if (trimmedStart.startsWith("* ") || trimmedStart.startsWith("- ") || trimmedStart.startsWith("+ ")) {
+                line = " ".repeat(indent) + "• " + trimmedStart.substring(2)
+            }
+
+            val lineStart = out.length
+            appendInline(out, line)
+            if (headingLevel > 0) {
+                out.setSpan(StyleSpan(Typeface.BOLD), lineStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                out.setSpan(RelativeSizeSpan(if (headingLevel <= 2) 1.15f else 1.05f), lineStart, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (index < lines.lastIndex) out.append('\n')
+        }
+        return out
+    }
+
+    private fun appendInline(out: SpannableStringBuilder, text: String) {
+        var i = 0
+        while (i < text.length) {
+            when {
+                text.startsWith("**", i) -> {
+                    val end = text.indexOf("**", i + 2)
+                    if (end > i + 2) {
+                        val start = out.length
+                        out.append(text, i + 2, end)
+                        out.setSpan(StyleSpan(Typeface.BOLD), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        i = end + 2
+                    } else {
+                        out.append("**"); i += 2
+                    }
+                }
+                text[i] == '`' -> {
+                    val end = text.indexOf('`', i + 1)
+                    if (end > i + 1) {
+                        val start = out.length
+                        out.append(text, i + 1, end)
+                        out.setSpan(android.text.style.TypefaceSpan("monospace"), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        i = end + 1
+                    } else {
+                        out.append('`'); i++
+                    }
+                }
+                text[i] == '*' && i + 1 < text.length && text[i + 1] != ' ' -> {
+                    val end = text.indexOf('*', i + 1)
+                    if (end > i + 1) {
+                        val start = out.length
+                        out.append(text, i + 1, end)
+                        out.setSpan(StyleSpan(Typeface.ITALIC), start, out.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        i = end + 1
+                    } else {
+                        out.append('*'); i++
+                    }
+                }
+                else -> {
+                    out.append(text[i]); i++
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Lifecycle, notification, helpers
+    // ------------------------------------------------------------------------------------------
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        resizeCaptureIfNeeded()
+        val view = bubbleView
+        val params = bubbleParams
+        if (view != null && params != null) snapBubbleToEdge(view, params)
+        // Recreate the panel so its width/colors match the new configuration.
+        if (resultView != null) {
+            val wasLoading = resultLoading?.visibility == View.VISIBLE
+            val title = resultTitle?.text?.toString().orEmpty()
+            val body = resultText?.text
+            removeResultPanel()
+            if (wasLoading) {
+                showLoadingPanel()
+            } else if (body != null) {
+                ensureResultPanel()
+                resultTitle?.text = title
+                resultLoading?.visibility = View.GONE
+                resultText?.text = body
+                resultCopyButton?.visibility = if (lastAnswer.isNotBlank()) View.VISIBLE else View.GONE
+            }
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            getString(R.string.notif_channel_name),
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val stopIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, OverlayService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(getString(R.string.notif_title))
+            .setContentText(getString(R.string.notif_text))
+            .setContentIntent(openIntent)
+            .addAction(0, getString(R.string.notif_stop), stopIntent)
+            .setOngoing(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .build()
+    }
+
+    override fun onDestroy() {
+        isRunning = false
+        analysisJob?.cancel()
+        mainHandler.removeCallbacksAndMessages(null)
+
+        removeResultPanel()
+        bubbleView?.let { if (it.isAttachedToWindow) windowManager.removeViewImmediate(it) }
+        bubbleView = null
+
+        virtualDisplay?.release()
+        virtualDisplay = null
+        imageReader?.setOnImageAvailableListener(null, null)
+        synchronized(imageLock) {
+            latestImage?.close()
+            latestImage = null
+        }
+        imageReader?.close()
+        imageReader = null
+        mediaProjection?.let {
+            it.unregisterCallback(projectionCallback)
+            it.stop()
+        }
+        mediaProjection = null
+        captureThread?.quitSafely()
+        captureThread = null
+        captureHandler = null
+
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        super.onDestroy()
+    }
+
+    private fun toast(message: String) {
+        mainHandler.post { Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+
+    companion object {
+        private const val TAG = "OverlayService"
+        const val ACTION_START = "com.floaty.gemini.action.START"
+        const val ACTION_STOP = "com.floaty.gemini.action.STOP"
+        const val EXTRA_RESULT_CODE = "extra_result_code"
+        const val EXTRA_RESULT_DATA = "extra_result_data"
+
+        private const val CHANNEL_ID = "floaty_gemini_service"
+        private const val NOTIFICATION_ID = 1001
+        private const val BUBBLE_SIZE_DP = 56
+        private const val MAX_IMAGES = 3
+        private const val MIN_HIDE_DELAY_MS = 150L
+        private const val MAX_FRAME_WAIT_MS = 600L
+        private const val FRAME_POLL_MS = 30L
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
+        fun startIntent(context: Context, resultCode: Int, data: Intent): Intent =
+            Intent(context, OverlayService::class.java)
+                .setAction(ACTION_START)
+                .putExtra(EXTRA_RESULT_CODE, resultCode)
+                .putExtra(EXTRA_RESULT_DATA, data)
+
+        fun stopIntent(context: Context): Intent =
+            Intent(context, OverlayService::class.java).setAction(ACTION_STOP)
+    }
+}
