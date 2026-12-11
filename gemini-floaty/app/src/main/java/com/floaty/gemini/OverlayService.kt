@@ -441,7 +441,7 @@ class OverlayService : LifecycleService() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
-        val hint = TextView(this).apply {
+        val hintPill = TextView(this).apply {
             text = "✏️  Draw around anything to ask about it"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -451,7 +451,7 @@ class OverlayService : LifecycleService() {
             }
             setPadding(dp(14), dp(8), dp(14), dp(8))
         }
-        topBar.addView(hint, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        topBar.addView(hintPill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val closeBtn = TextView(this).apply {
             text = "✕"
             setTextColor(Color.WHITE)
