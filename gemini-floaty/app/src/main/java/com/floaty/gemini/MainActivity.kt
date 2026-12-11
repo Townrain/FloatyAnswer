@@ -1,0 +1,430 @@
+package com.floaty.gemini
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.text.InputType
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
+
+class MainActivity : AppCompatActivity() {
+
+    private lateinit var settings: SettingsStore
+
+    private lateinit var apiKeyLayout: TextInputLayout
+    private lateinit var apiKeyInput: TextInputEditText
+    private lateinit var modelInput: TextInputEditText
+    private lateinit var promptInput: TextInputEditText
+    private lateinit var drawSwitch: MaterialSwitch
+    private lateinit var overlayStatus: TextView
+    private lateinit var notificationStatus: TextView
+    private lateinit var serviceStatus: TextView
+    private lateinit var startButton: MaterialButton
+    private lateinit var stopButton: MaterialButton
+    private lateinit var overlayButton: MaterialButton
+
+    /** Set when the user pressed Start and we are walking them through the permissions. */
+    private var startPending = false
+
+    private val overlayPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            refreshStatus()
+            if (startPending) {
+                if (Settings.canDrawOverlays(this)) {
+                    continueStartFlow()
+                } else {
+                    startPending = false
+                    toast("Overlay permission is required to show the floating bubble.")
+                }
+            }
+        }
+
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            refreshStatus()
+            if (!granted) {
+                toast("Notifications denied: the service still runs, but its notification will be hidden.")
+            }
+            if (startPending) continueStartFlow()
+        }
+
+    private val screenCaptureLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            startPending = false
+            val data = result.data
+            if (result.resultCode == Activity.RESULT_OK && data != null) {
+                ContextCompat.startForegroundService(
+                    this,
+                    OverlayService.startIntent(this, result.resultCode, data)
+                )
+                toast("Bubble started. Tap it to ask Gemini; long-press it to stop.")
+                serviceStatus.postDelayed({ refreshStatus() }, 500)
+                moveTaskToBack(true)
+            } else {
+                toast("Screen capture permission was denied.")
+                refreshStatus()
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        settings = SettingsStore(this)
+        setContentView(buildContent())
+        loadSettings()
+        refreshStatus()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshStatus()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (::apiKeyInput.isInitialized) saveSettings(showToast = false)
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Start / stop flow
+    // ------------------------------------------------------------------------------------------
+
+    private fun onStartClicked() {
+        saveSettings(showToast = false)
+        if (settings.apiKey.isBlank()) {
+            apiKeyLayout.error = "Enter your Gemini API key"
+            apiKeyInput.requestFocus()
+            return
+        }
+        apiKeyLayout.error = null
+        startPending = true
+        continueStartFlow()
+    }
+
+    /** Walks through overlay → notification → screen-capture permissions, one at a time. */
+    private fun continueStartFlow() {
+        if (!Settings.canDrawOverlays(this)) {
+            requestOverlayPermission()
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED &&
+            !notificationAskedThisSession
+        ) {
+            notificationAskedThisSession = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        requestScreenCapture()
+    }
+
+    private var notificationAskedThisSession = false
+
+    private fun requestOverlayPermission() {
+        val intent = Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:$packageName")
+        )
+        try {
+            overlayPermissionLauncher.launch(intent)
+        } catch (e: Exception) {
+            overlayPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+        }
+    }
+
+    private fun requestScreenCapture() {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            // Capture the whole display so the bubble can read whatever app is in front.
+            manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            manager.createScreenCaptureIntent()
+        }
+        screenCaptureLauncher.launch(intent)
+    }
+
+    private fun onStopClicked() {
+        stopService(Intent(this, OverlayService::class.java))
+        serviceStatus.postDelayed({ refreshStatus() }, 300)
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Settings
+    // ------------------------------------------------------------------------------------------
+
+    private fun loadSettings() {
+        apiKeyInput.setText(settings.apiKey)
+        modelInput.setText(settings.model)
+        promptInput.setText(settings.prompt)
+        drawSwitch.isChecked = settings.drawToSelect
+    }
+
+    private fun saveSettings(showToast: Boolean) {
+        settings.apiKey = apiKeyInput.text?.toString().orEmpty()
+        settings.model = modelInput.text?.toString().orEmpty()
+        settings.prompt = promptInput.text?.toString().orEmpty()
+        settings.drawToSelect = drawSwitch.isChecked
+        if (showToast) {
+            modelInput.setText(settings.model)
+            promptInput.setText(settings.prompt)
+            toast("Settings saved")
+        }
+    }
+
+    private fun refreshStatus() {
+        if (!::overlayStatus.isInitialized) return
+        val overlayOk = Settings.canDrawOverlays(this)
+        overlayStatus.text = statusLine("Display over other apps", overlayOk)
+        overlayButton.visibility = if (overlayOk) View.GONE else View.VISIBLE
+
+        val notifOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        notificationStatus.text = statusLine("Notifications", notifOk)
+
+        val running = OverlayService.isRunning
+        serviceStatus.text = if (running) "● Floating bubble is running" else "○ Floating bubble is stopped"
+        serviceStatus.setTextColor(
+            if (running) 0xFF188038.toInt() else 0xFF5F6368.toInt()
+        )
+        startButton.isEnabled = !running
+        stopButton.isEnabled = running
+    }
+
+    private fun statusLine(label: String, ok: Boolean): String =
+        if (ok) "✓  $label: granted" else "✗  $label: not granted"
+
+    // ------------------------------------------------------------------------------------------
+    // UI construction
+    // ------------------------------------------------------------------------------------------
+
+    private fun buildContent(): View {
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(24))
+        }
+        scroll.addView(root)
+
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime() or
+                    WindowInsetsCompat.Type.displayCutout()
+            )
+            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
+            insets
+        }
+
+        root.addView(TextView(this).apply {
+            text = getString(R.string.app_name)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f)
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        root.addView(TextView(this).apply {
+            text = "A floating bubble that screenshots whatever is on screen and asks Gemini about it."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, dp(4), 0, dp(16))
+        })
+
+        // --- Settings card ---
+        val settingsCard = card()
+        val settingsBox = cardContent(settingsCard, "Gemini settings")
+
+        apiKeyLayout = textField("Gemini API key").apply {
+            endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
+        }
+        apiKeyInput = apiKeyLayout.editText as TextInputEditText
+        apiKeyInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        apiKeyInput.typeface = Typeface.MONOSPACE
+        settingsBox.addView(apiKeyLayout)
+
+        settingsBox.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Get a free API key from Google AI Studio"
+            isAllCaps = false
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/app/apikey")))
+                } catch (e: Exception) {
+                    toast("No browser available")
+                }
+            }
+        })
+
+        val modelLayout = textField("Model (e.g. ${SettingsStore.DEFAULT_MODEL})")
+        modelInput = modelLayout.editText as TextInputEditText
+        modelInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        settingsBox.addView(modelLayout)
+
+        val promptLayout = textField("Prompt sent with each screenshot")
+        promptInput = promptLayout.editText as TextInputEditText
+        promptInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+            InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+        promptInput.minLines = 3
+        promptInput.maxLines = 8
+        promptInput.gravity = Gravity.TOP or Gravity.START
+        settingsBox.addView(promptLayout)
+
+        drawSwitch = MaterialSwitch(this).apply {
+            text = "Draw to select: tapping the bubble lets you circle/doodle the part of the screen to ask about"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setOnCheckedChangeListener { _, checked -> settings.drawToSelect = checked }
+        }
+        settingsBox.addView(drawSwitch, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
+
+        val settingsButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END
+        }
+        settingsButtons.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Reset prompt"
+            setOnClickListener {
+                promptInput.setText(SettingsStore.DEFAULT_PROMPT)
+                modelInput.setText(SettingsStore.DEFAULT_MODEL)
+            }
+        })
+        settingsButtons.addView(MaterialButton(this).apply {
+            text = "Save"
+            setOnClickListener { saveSettings(showToast = true) }
+        }, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { marginStart = dp(8) })
+        settingsBox.addView(settingsButtons)
+        root.addView(settingsCard)
+
+        // --- Permissions card ---
+        val permCard = card()
+        val permBox = cardContent(permCard, "Permissions")
+        overlayStatus = statusText()
+        permBox.addView(overlayStatus)
+        notificationStatus = statusText()
+        permBox.addView(notificationStatus)
+        permBox.addView(TextView(this).apply {
+            text = "Screen capture is requested every time you start the bubble."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(4), 0, dp(4))
+        })
+        overlayButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Grant overlay permission"
+            setOnClickListener { requestOverlayPermission() }
+        }
+        permBox.addView(overlayButton)
+        root.addView(permCard)
+
+        // --- Control card ---
+        val controlCard = card()
+        val controlBox = cardContent(controlCard, "Floating bubble")
+        serviceStatus = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        }
+        controlBox.addView(serviceStatus)
+        startButton = MaterialButton(this).apply {
+            text = "Start floating bubble"
+            setOnClickListener { onStartClicked() }
+        }
+        controlBox.addView(startButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        stopButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Stop"
+            setOnClickListener { onStopClicked() }
+        }
+        controlBox.addView(stopButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        controlBox.addView(TextView(this).apply {
+            text = "How to use:\n" +
+                "1. Tap Start and allow screen capture (choose \"Entire screen\").\n" +
+                "2. Open any app with a question on screen.\n" +
+                "3. Tap the bubble, then circle or doodle over what you want to ask about. " +
+                "It is sent automatically and the answer appears in a floating card. Press Back to cancel.\n" +
+                "4. Drag the bubble to move it; long-press it to stop."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(10), 0, 0)
+        })
+        root.addView(controlCard)
+
+        return scroll
+    }
+
+    private fun card(): MaterialCardView = MaterialCardView(this).apply {
+        radius = dp(16).toFloat()
+        cardElevation = dp(1).toFloat()
+        useCompatPadding = true
+        layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) }
+    }
+
+    private fun cardContent(card: MaterialCardView, title: String): LinearLayout {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+        }
+        box.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 0, dp(8))
+        })
+        card.addView(box)
+        return box
+    }
+
+    private fun textField(hint: String): TextInputLayout {
+        val layout = TextInputLayout(this).apply {
+            this.hint = hint
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        val edit = TextInputEditText(layout.context)
+        layout.addView(edit, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        return layout
+    }
+
+    private fun statusText(): TextView = TextView(this).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+        setPadding(0, dp(2), 0, dp(2))
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    private fun dp(value: Int): Int =
+        TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+}
