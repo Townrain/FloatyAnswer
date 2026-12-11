@@ -31,6 +31,12 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
     /** Called with the selection in screenshot pixel coordinates, or null when cleared. */
     var onSelectionChanged: ((Rect?) -> Unit)? = null
 
+    /** Called when a finger touches down (a new stroke or a corner drag begins). */
+    var onTouchStarted: (() -> Unit)? = null
+
+    /** Called when a stroke or corner drag has finished and a selection exists. */
+    var onSelectionFinished: (() -> Unit)? = null
+
     private val imageMatrix = Matrix()
     private val inverseMatrix = Matrix()
     private val imageRect = RectF()
@@ -166,6 +172,7 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                onTouchStarted?.invoke()
                 val corner = findCorner(x, y)
                 if (corner >= 0) {
                     mode = Mode.DRAG_CORNER
@@ -204,6 +211,7 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
                     Mode.DRAG_CORNER -> notifySelection()
                     Mode.NONE -> Unit
                 }
+                if (selection != null) onSelectionFinished?.invoke()
                 mode = Mode.NONE
                 activeCorner = -1
                 performClick()

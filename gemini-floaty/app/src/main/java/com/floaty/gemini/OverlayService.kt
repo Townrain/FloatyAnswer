@@ -103,6 +103,7 @@ class OverlayService : LifecycleService() {
     private var analysisJob: Job? = null
     private var selectionRoot: View? = null
     private var selectionScreenshot: Bitmap? = null
+    private var pendingAutoSend: Runnable? = null
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -414,11 +415,6 @@ class OverlayService : LifecycleService() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun showSelectionOverlay(screenshot: Bitmap) {
-        val dark = Color.parseColor("#F0202124")
-        val textColor = Color.parseColor("#E8EAED")
-        val hintColor = Color.parseColor("#9AA0A6")
-        val accent = Color.parseColor("#8AB4F8")
-
         val root = object : FrameLayout(this) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK) {
@@ -435,14 +431,9 @@ class OverlayService : LifecycleService() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
 
-        // --- Top bar: hint + close ---
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
-        }
+        // Small, non-interactive hint at the top. Press Back to cancel.
         val hintPill = TextView(this).apply {
-            text = "✏️  Draw around anything to ask about it"
+            text = "✏️  Draw around what you want to ask about"
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             background = GradientDrawable().apply {
@@ -451,216 +442,47 @@ class OverlayService : LifecycleService() {
             }
             setPadding(dp(14), dp(8), dp(14), dp(8))
         }
-        topBar.addView(hintPill, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val closeBtn = TextView(this).apply {
-            text = "✕"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#CC202124"))
-            }
-            contentDescription = "Cancel"
-            setOnClickListener { dismissSelectionOverlay(recycle = true) }
-        }
-        topBar.addView(closeBtn, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginStart = dp(10) })
-        root.addView(topBar, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP
-        ))
+        root.addView(hintPill, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        ).apply { topMargin = dp(12) })
 
-        // --- Bottom card: preview + quick actions + ask box ---
-        val bottomCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadii = floatArrayOf(
-                    dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), dp(24).toFloat(), 0f, 0f, 0f, 0f
-                )
-                setColor(dark)
-            }
-            setPadding(dp(16), dp(14), dp(16), dp(14))
-            isClickable = true // swallow touches so they don't reach the drawing surface
-        }
-
-        val previewRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val preview = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            clipToOutline = true
-            outlineProvider = object : android.view.ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: android.graphics.Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
-                }
-            }
-            setImageBitmap(screenshot)
-        }
-        previewRow.addView(preview, LinearLayout.LayoutParams(dp(64), dp(64)))
-        val previewLabel = TextView(this).apply {
-            text = "Whole screen"
-            setTextColor(textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(dp(12), 0, dp(8), 0)
-        }
-        previewRow.addView(previewLabel, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val clearBtn = TextView(this).apply {
-            text = "Reset"
-            setTextColor(accent)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            typeface = Typeface.DEFAULT_BOLD
-            setPadding(dp(10), dp(8), dp(4), dp(8))
-            visibility = View.GONE
-            setOnClickListener { canvasView.clearSelection() }
-        }
-        previewRow.addView(clearBtn)
-        bottomCard.addView(previewRow)
-
-        // Quick-action chips
-        val chipScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(0, dp(10), 0, dp(6))
-        }
-        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        chipScroll.addView(chipRow)
-        bottomCard.addView(chipScroll)
-
-        // Ask box
-        val askRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            background = GradientDrawable().apply {
-                cornerRadius = dp(26).toFloat()
-                setColor(Color.parseColor("#303134"))
-            }
-            setPadding(dp(16), dp(4), dp(6), dp(4))
-        }
-        val askInput = android.widget.EditText(this).apply {
-            hint = "Ask Gemini"
-            setHintTextColor(hintColor)
-            setTextColor(textColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
-            background = null
-            maxLines = 4
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or
-                android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or
-                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
-        }
-        askRow.addView(askInput, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val sendBtn = TextView(this).apply {
-            text = "↑"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#1A73E8"))
-            }
-            contentDescription = "Send"
-        }
-        askRow.addView(sendBtn, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(6) })
-        bottomCard.addView(askRow, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(6) })
-
-        root.addView(bottomCard, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM
-        ))
-
-        // --- Behaviour ---
-        var currentCropPreview: Bitmap? = null
-        canvasView.onSelectionChanged = { rect ->
-            val old = currentCropPreview
-            if (rect == null) {
-                preview.setImageBitmap(screenshot)
-                previewLabel.text = "Whole screen"
-                clearBtn.visibility = View.GONE
-                currentCropPreview = null
-            } else {
-                val crop = Bitmap.createBitmap(screenshot, rect.left, rect.top, rect.width(), rect.height())
-                preview.setImageBitmap(crop)
-                previewLabel.text = "Selected area · ${rect.width()}×${rect.height()}"
-                clearBtn.visibility = View.VISIBLE
-                currentCropPreview = crop
-            }
-            if (old != null && old !== currentCropPreview && old !== screenshot) old.recycle()
-        }
-
-        fun submit(question: String) {
-            val rect = canvasView.selectionInBitmap()
-            val cropped = if (rect != null) {
-                Bitmap.createBitmap(screenshot, rect.left, rect.top, rect.width(), rect.height())
-            } else {
-                null
-            }
-            // createBitmap may hand back the source itself; the source is recycled below, so copy it.
-            val image: Bitmap? = if (cropped != null && cropped !== screenshot) {
-                cropped
-            } else {
-                screenshot.copy(Bitmap.Config.ARGB_8888, false)
-            }
-            val prompt = buildPrompt(question, isCrop = rect != null)
-            hideKeyboard(askInput)
-            dismissSelectionOverlay(recycle = true)
-            currentCropPreview?.let { if (!it.isRecycled) it.recycle() }
-            currentCropPreview = null
-            if (image == null) {
-                showResult(title = "Error", body = "Could not prepare the image.", isError = true)
-                return
-            }
-            startAnalysis(image, prompt)
-        }
-
-        QUICK_ACTIONS.forEach { (label, question) ->
-            chipRow.addView(TextView(this).apply {
-                text = label
-                setTextColor(textColor)
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(18).toFloat()
-                    setColor(Color.TRANSPARENT)
-                    setStroke(dp(1), Color.parseColor("#5F6368"))
-                }
-                setPadding(dp(14), dp(8), dp(14), dp(8))
-                setOnClickListener { submit(question) }
-            }, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginEnd = dp(8) })
-        }
-
-        sendBtn.setOnClickListener { submit(askInput.text?.toString().orEmpty()) }
-        askInput.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
-                submit(askInput.text?.toString().orEmpty())
-                true
-            } else {
-                false
-            }
-        }
-
-        // Keep the top bar below the status bar and the card above the nav bar / keyboard.
         root.setOnApplyWindowInsetsListener { _, insets ->
-            val topInset: Int
-            val bottomInset: Int
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                val bars = insets.getInsets(
-                    android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout()
-                )
-                val ime = insets.getInsets(android.view.WindowInsets.Type.ime())
-                topInset = bars.top
-                bottomInset = maxOf(bars.bottom, ime.bottom)
+            val topInset = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                insets.getInsets(
+                    android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.displayCutout()
+                ).top
             } else {
                 @Suppress("DEPRECATION")
-                topInset = insets.systemWindowInsetTop
-                @Suppress("DEPRECATION")
-                bottomInset = insets.systemWindowInsetBottom
+                insets.systemWindowInsetTop
             }
-            topBar.setPadding(dp(16), topInset + dp(12), dp(16), dp(12))
-            bottomCard.setPadding(dp(16), dp(14), dp(16), dp(14) + bottomInset)
+            (hintPill.layoutParams as FrameLayout.LayoutParams).topMargin = topInset + dp(12)
+            hintPill.requestLayout()
             insets
         }
+
+        // As soon as the user finishes drawing, send the selected area automatically.
+        val autoSend = Runnable {
+            val rect = canvasView.selectionInBitmap() ?: return@Runnable
+            val cropped = Bitmap.createBitmap(screenshot, rect.left, rect.top, rect.width(), rect.height())
+            // createBitmap may return the source itself; the source is recycled below, so copy it.
+            val image: Bitmap? = if (cropped !== screenshot) cropped else screenshot.copy(Bitmap.Config.ARGB_8888, false)
+            dismissSelectionOverlay(recycle = true)
+            if (image == null) {
+                showResult(title = "Error", body = "Could not prepare the image.", isError = true)
+                return@Runnable
+            }
+            startAnalysis(image, buildPrompt(question = "", isCrop = true))
+        }
+        canvasView.onTouchStarted = {
+            mainHandler.removeCallbacks(autoSend)
+            hintPill.animate().alpha(0f).setDuration(150).start()
+        }
+        canvasView.onSelectionFinished = {
+            mainHandler.removeCallbacks(autoSend)
+            mainHandler.postDelayed(autoSend, AUTO_SEND_DELAY_MS)
+        }
+        pendingAutoSend = autoSend
 
         @Suppress("DEPRECATION")
         val params = WindowManager.LayoutParams(
@@ -674,9 +496,6 @@ class OverlayService : LifecycleService() {
             gravity = Gravity.TOP or Gravity.START
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 fitInsetsTypes = 0
-                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-            } else {
-                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -691,17 +510,14 @@ class OverlayService : LifecycleService() {
     }
 
     private fun dismissSelectionOverlay(recycle: Boolean) {
+        pendingAutoSend?.let { mainHandler.removeCallbacks(it) }
+        pendingAutoSend = null
         val root = selectionRoot ?: return
         if (root.isAttachedToWindow) windowManager.removeViewImmediate(root)
         selectionRoot = null
         if (recycle) selectionScreenshot?.let { if (!it.isRecycled) it.recycle() }
         selectionScreenshot = null
         bubbleView?.visibility = View.VISIBLE
-    }
-
-    private fun hideKeyboard(view: View) {
-        val imm = getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-        imm.hideSoftInputFromWindow(view.windowToken, 0)
     }
 
     // ------------------------------------------------------------------------------------------
@@ -1211,13 +1027,7 @@ class OverlayService : LifecycleService() {
         private const val MAX_FRAME_WAIT_MS = 600L
         private const val FRAME_POLL_MS = 30L
 
-        private val QUICK_ACTIONS = listOf(
-            "✨ Answer it" to "Answer the question in this image. Give the final answer first, then a short explanation.",
-            "💡 Explain" to "Explain what this is in simple terms.",
-            "🌐 Translate" to "Translate all the text in this image to English. If it is already English, translate it to Filipino.",
-            "📝 Summarize" to "Summarize the content of this image in a few bullet points.",
-            "🔍 What is this?" to "Identify what is shown in this image and give useful details about it."
-        )
+        private const val AUTO_SEND_DELAY_MS = 450L
 
         @Volatile
         var isRunning: Boolean = false

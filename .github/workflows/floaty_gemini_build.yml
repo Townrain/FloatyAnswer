@@ -40,8 +40,8 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk ../dist/FloatyGemini-v1.1.0.apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../dist/FloatyGemini-v1.1.0-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk ../dist/FloatyGemini-v1.2.0.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/FloatyGemini-v1.2.0-debug.apk
           ls -la ../dist
 
       - name: Upload APK artifact
@@ -61,5 +61,5 @@ jobs:
           files: dist/*.apk
           body: |
             Floaty Gemini – floating Gemini screen assistant.
-            Install `FloatyGemini-v1.1.0.apk` on your phone (allow "Install unknown apps").
+            Install `FloatyGemini-v1.2.0.apk` on your phone (allow "Install unknown apps").
             Built from ${{ github.sha }}.

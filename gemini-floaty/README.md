@@ -19,7 +19,7 @@ Floaty Gemini puts a floating bubble on top of every app. Tap the bubble and the
 1. Install the APK and open **Floaty Gemini**.
 2. Paste your Gemini API key from <https://aistudio.google.com/app/apikey>. You can also change the model and the prompt.
 3. Tap **Start floating bubble**. Allow "Display over other apps", then allow notifications, then allow screen capture. When asked, choose **Entire screen**.
-4. Tap the bubble in any app. The screen freezes so you can **circle or doodle** over the part you want to ask about, like Gemini's Circle to Search. Drag the corner brackets to adjust the selection. Then tap a quick action (Answer it, Explain, Translate, Summarize, What is this?) or type your own question in **Ask Gemini** and send. If you don't draw anything, the whole screen is sent. To send the whole screen right away, turn off **Draw to select** in the app. Drag the bubble to move it. Long-press it, or use the notification's **Stop** action, to close it.
+4. Tap the bubble in any app. The screen freezes. **Circle or doodle** over the part you want to ask about, and it is sent to Gemini automatically as soon as you lift your finger. Press Back to cancel. To send the whole screen with one tap instead, turn off **Draw to select** in the app. Drag the bubble to move it. Long-press it, or use the notification's **Stop** action, to close it.
 
 ## Building
 
