@@ -9,7 +9,8 @@ Floaty Gemini puts a floating bubble on top of every app. Tap the bubble and the
 | `app/src/main/AndroidManifest.xml` | Permissions (INTERNET, SYSTEM_ALERT_WINDOW, FOREGROUND_SERVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, POST_NOTIFICATIONS) and the `mediaProjection` foreground service |
 | `app/build.gradle.kts` | App module config and dependencies (OkHttp, coroutines, Material, AndroidX) |
 | `MainActivity.kt` | Settings screen (API key, model, prompt) and the overlay, notification and screen-capture permission launchers |
-| `OverlayService.kt` | Foreground service: MediaProjection capture, the draggable bubble and the result card |
+| `OverlayService.kt` | Foreground service: MediaProjection capture, the draggable bubble, the draw-to-select screen and the result card |
+| `SelectionOverlayView.kt` | Full-screen view for doodling a selection, with corner brackets you can drag |
 | `GeminiApiClient.kt` | OkHttp client that posts the JPEG and prompt to `generateContent` and parses the reply |
 | `SettingsStore.kt` | Settings storage. The API key is encrypted with an Android Keystore AES-GCM key. |
 
@@ -18,7 +19,7 @@ Floaty Gemini puts a floating bubble on top of every app. Tap the bubble and the
 1. Install the APK and open **Floaty Gemini**.
 2. Paste your Gemini API key from <https://aistudio.google.com/app/apikey>. You can also change the model and the prompt.
 3. Tap **Start floating bubble**. Allow "Display over other apps", then allow notifications, then allow screen capture. When asked, choose **Entire screen**.
-4. Tap the bubble in any app to get an answer. Drag the bubble to move it. Long-press it, or use the notification's **Stop** action, to close it.
+4. Tap the bubble in any app. The screen freezes so you can **circle or doodle** over the part you want to ask about, like Gemini's Circle to Search. Drag the corner brackets to adjust the selection. Then tap a quick action (Answer it, Explain, Translate, Summarize, What is this?) or type your own question in **Ask Gemini** and send. If you don't draw anything, the whole screen is sent. To send the whole screen right away, turn off **Draw to select** in the app. Drag the bubble to move it. Long-press it, or use the notification's **Stop** action, to close it.
 
 ## Building
 

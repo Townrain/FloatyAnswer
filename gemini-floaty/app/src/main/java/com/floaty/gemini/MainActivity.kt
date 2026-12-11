@@ -29,6 +29,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 
@@ -40,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var apiKeyInput: TextInputEditText
     private lateinit var modelInput: TextInputEditText
     private lateinit var promptInput: TextInputEditText
+    private lateinit var drawSwitch: MaterialSwitch
     private lateinit var overlayStatus: TextView
     private lateinit var notificationStatus: TextView
     private lateinit var serviceStatus: TextView
@@ -181,12 +183,14 @@ class MainActivity : AppCompatActivity() {
         apiKeyInput.setText(settings.apiKey)
         modelInput.setText(settings.model)
         promptInput.setText(settings.prompt)
+        drawSwitch.isChecked = settings.drawToSelect
     }
 
     private fun saveSettings(showToast: Boolean) {
         settings.apiKey = apiKeyInput.text?.toString().orEmpty()
         settings.model = modelInput.text?.toString().orEmpty()
         settings.prompt = promptInput.text?.toString().orEmpty()
+        settings.drawToSelect = drawSwitch.isChecked
         if (showToast) {
             modelInput.setText(settings.model)
             promptInput.setText(settings.prompt)
@@ -290,6 +294,15 @@ class MainActivity : AppCompatActivity() {
         promptInput.gravity = Gravity.TOP or Gravity.START
         settingsBox.addView(promptLayout)
 
+        drawSwitch = MaterialSwitch(this).apply {
+            text = "Draw to select: tapping the bubble lets you circle/doodle the part of the screen to ask about"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setOnCheckedChangeListener { _, checked -> settings.drawToSelect = checked }
+        }
+        settingsBox.addView(drawSwitch, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
+
         val settingsButtons = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -356,7 +369,8 @@ class MainActivity : AppCompatActivity() {
             text = "How to use:\n" +
                 "1. Tap Start and allow screen capture (choose \"Entire screen\").\n" +
                 "2. Open any app with a question on screen.\n" +
-                "3. Tap the bubble – the answer appears in a floating card.\n" +
+                "3. Tap the bubble, then circle or doodle over what you want to ask about " +
+                "(or tap a quick action / type a question). The answer appears in a floating card.\n" +
                 "4. Drag the bubble to move it; long-press it to stop."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(10), 0, 0)

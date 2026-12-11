@@ -37,6 +37,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_PROMPT, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_PROMPT
         set(value) = prefs.edit().putString(KEY_PROMPT, value.trim().ifEmpty { DEFAULT_PROMPT }).apply()
 
+    /** When true, tapping the bubble opens the draw-to-select screen instead of sending the whole screen. */
+    var drawToSelect: Boolean
+        get() = prefs.getBoolean(KEY_DRAW_TO_SELECT, true)
+        set(value) = prefs.edit().putBoolean(KEY_DRAW_TO_SELECT, value).apply()
+
     var bubbleX: Int
         get() = prefs.getInt(KEY_BUBBLE_X, 0)
         set(value) = prefs.edit().putInt(KEY_BUBBLE_X, value).apply()
@@ -98,6 +103,7 @@ class SettingsStore(context: Context) {
         private const val KEY_API_KEY = "api_key_enc"
         private const val KEY_MODEL = "model"
         private const val KEY_PROMPT = "prompt"
+        private const val KEY_DRAW_TO_SELECT = "draw_to_select"
         private const val KEY_BUBBLE_X = "bubble_x"
         private const val KEY_BUBBLE_Y = "bubble_y"
 
