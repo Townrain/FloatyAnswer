@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Version can be overridden from CI (or a local shell) without editing this file.
+val versionCodeOverride = System.getenv("FLOATY_VERSION_CODE")?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+val versionNameOverride = System.getenv("FLOATY_VERSION_NAME")?.trim()?.takeIf { it.isNotEmpty() }
+
 android {
     namespace = "com.floaty.gemini"
     compileSdk = 35
@@ -11,15 +15,19 @@ android {
         applicationId = "com.floaty.gemini"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = versionCodeOverride ?: 3
+        versionName = versionNameOverride ?: "1.2.0"
     }
 
     signingConfigs {
-        // Optional release keystore supplied through environment variables (CI secrets).
-        // When absent, the release build is signed with the debug key so the APK is installable.
-        val storePath = System.getenv("FLOATY_KEYSTORE_PATH")
-        if (!storePath.isNullOrBlank() && file(storePath).exists()) {
+        // Release keystore supplied through environment variables (CI secrets):
+        // FLOATY_KEYSTORE_PATH, FLOATY_KEYSTORE_PASSWORD, FLOATY_KEY_ALIAS, FLOATY_KEY_PASSWORD.
+        // Without them the release APK is unsigned; it never silently uses the debug key.
+        val storePath = System.getenv("FLOATY_KEYSTORE_PATH")?.trim()
+        if (!storePath.isNullOrEmpty()) {
+            require(file(storePath).isFile) {
+                "FLOATY_KEYSTORE_PATH is set but does not point to a file: $storePath"
+            }
             create("release") {
                 storeFile = file(storePath)
                 storePassword = System.getenv("FLOATY_KEYSTORE_PASSWORD")
@@ -37,7 +45,19 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            val releaseSigning = signingConfigs.findByName("release")
+            // Explicit local opt-in only: FLOATY_ALLOW_DEBUG_SIGNING=true signs the release
+            // build with the debug key. Otherwise a missing keystore yields an unsigned APK.
+            val allowDebugSigning =
+                System.getenv("FLOATY_ALLOW_DEBUG_SIGNING")?.trim()?.equals("true", ignoreCase = true) == true
+            signingConfig = when {
+                releaseSigning != null -> releaseSigning
+                allowDebugSigning -> signingConfigs.getByName("debug")
+                else -> null
+            }
+            if (releaseSigning == null && !allowDebugSigning) {
+                logger.warn("Floaty Gemini: no FLOATY_KEYSTORE_PATH configured; release APK will be unsigned.")
+            }
         }
         debug {
             applicationIdSuffix = ".debug"
@@ -51,9 +71,6 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
-    }
-    buildFeatures {
-        buildConfig = true
     }
 }
 

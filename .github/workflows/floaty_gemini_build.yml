@@ -2,57 +2,145 @@ name: Floaty Gemini APK
 
 on:
   push:
-    branches: [ "claude/**", "main", "master" ]
+    branches: [ "main", "master" ]
     paths:
       - "gemini-floaty/**"
       - ".github/workflows/floaty_gemini_build.yml"
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: floaty-gemini-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Version injected into the build (app/build.gradle.kts reads FLOATY_VERSION_CODE / FLOATY_VERSION_NAME).
+  FLOATY_VERSION_CODE: ${{ github.run_number }}
+  FLOATY_VERSION_NAME: 1.2.0-build.${{ github.run_number }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
     defaults:
       run:
         working-directory: gemini-floaty
+    outputs:
+      release_signed: ${{ steps.keystore.outputs.release_signed }}
+      version_name: ${{ steps.version.outputs.name }}
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           java-version: "17"
           distribution: "temurin"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+
+      - name: Import release keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FLOATY_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.FLOATY_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FLOATY_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.FLOATY_KEY_PASSWORD }}
+        working-directory: ${{ github.workspace }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning title=Release signing not configured::No FLOATY_KEYSTORE_BASE64 secret is configured; the release APK will be UNSIGNED and no pre-release will be published."
+            echo "release_signed=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing: no keystore secret configured; the release APK is unsigned and no pre-release is published. Configure FLOATY_KEYSTORE_BASE64, FLOATY_KEYSTORE_PASSWORD, FLOATY_KEY_ALIAS and FLOATY_KEY_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/floaty-release.keystore"
+          chmod 600 "$RUNNER_TEMP/floaty-release.keystore"
+          echo "FLOATY_KEYSTORE_PATH=$RUNNER_TEMP/floaty-release.keystore" >> "$GITHUB_ENV"
+          echo "FLOATY_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "FLOATY_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "FLOATY_KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "release_signed=true" >> "$GITHUB_OUTPUT"
 
       - name: Build debug and release APKs
+        env:
+          # Never let an unsigned/CI build silently fall back to the debug signing key.
+          FLOATY_ALLOW_DEBUG_SIGNING: "false"
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon assembleDebug assembleRelease
 
+      - name: Check release APK signing
+        if: steps.keystore.outputs.release_signed == 'true'
+        run: |
+          set -euo pipefail
+          BUILDTOOLS_DIR="$(ls -d "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/* | sort -V | tail -n 1)"
+          APKSIGNER="$BUILDTOOLS_DIR/apksigner"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          CERTS=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null | grep -E '^Signer #1 certificate (DN|SHA-256 digest):' || true)
+          echo "$CERTS"
+          echo "$CERTS" >> "$GITHUB_STEP_SUMMARY"
+          echo "$CERTS" | grep -q 'CN=Android Debug' && { echo "::error title=Release signing failed::Release APK is signed with the Android debug key"; exit 1; }
+          echo "$CERTS" | grep -q 'Signer #1 certificate DN:' || { echo "::error title=Release signing failed::Release APK is not signed"; exit 1; }
+
+      - name: Read version
+        id: version
+        run: echo "name=${FLOATY_VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
       - name: Collect APKs
         run: |
           mkdir -p ../dist
-          cp app/build/outputs/apk/release/app-release.apk ../dist/FloatyGemini-v1.2.0.apk
-          cp app/build/outputs/apk/debug/app-debug.apk ../dist/FloatyGemini-v1.2.0-debug.apk
+          if [ -f app/build/outputs/apk/release/app-release-unsigned.apk ]; then
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "../dist/FloatyGemini-v${FLOATY_VERSION_NAME}-unsigned.apk"
+          else
+            cp app/build/outputs/apk/release/app-release.apk "../dist/FloatyGemini-v${FLOATY_VERSION_NAME}.apk"
+          fi
+          cp app/build/outputs/apk/debug/app-debug.apk "../dist/FloatyGemini-v${FLOATY_VERSION_NAME}-debug.apk"
           ls -la ../dist
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: FloatyGemini-apk
           path: dist/*.apk
           retention-days: 30
 
+  publish:
+    needs: build
+    # Only a main/master push or a manual dispatch may publish, and only when the build produced a signed release APK.
+    if: needs.build.outputs.release_signed == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: FloatyGemini-apk
+          path: dist
+
+      - name: Check release APK is signed
+        run: |
+          set -euo pipefail
+          SIGNED="dist/FloatyGemini-v${FLOATY_VERSION_NAME}.apk"
+          if [ ! -f "$SIGNED" ]; then
+            echo "::error title=Release signing failed::No signed release APK was produced (missing keystore secrets). Nothing was published."
+            echo "No signed release APK was produced; nothing was published. Configure FLOATY_KEYSTORE_BASE64, FLOATY_KEYSTORE_PASSWORD, FLOATY_KEY_ALIAS and FLOATY_KEY_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Will publish: $SIGNED"
+
       - name: Publish pre-release with APK
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: floaty-gemini-build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
@@ -61,5 +149,6 @@ jobs:
           files: dist/*.apk
           body: |
             Floaty Gemini – floating Gemini screen assistant.
-            Install `FloatyGemini-v1.2.0.apk` on your phone (allow "Install unknown apps").
+            Install `FloatyGemini-v${{ needs.build.outputs.version_name }}.apk` on your phone (allow "Install unknown apps").
+            Version code ${{ github.run_number }} (1.2.0-build.${{ github.run_number }}).
             Built from ${{ github.sha }}.

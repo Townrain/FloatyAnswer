@@ -68,6 +68,7 @@ import kotlin.math.abs
  * the answer panel. Tapping the bubble captures the current screen (with the overlays hidden),
  * sends it to Gemini and shows the reply in a floating card.
  */
+@SuppressLint("SetTextI18n") // The UI strings are intentionally hardcoded for this single-language helper.
 class OverlayService : LifecycleService() {
 
     private lateinit var windowManager: WindowManager
@@ -83,7 +84,9 @@ class OverlayService : LifecycleService() {
     private var captureHandler: Handler? = null
     private val imageLock = Any()
     private var latestImage: Image? = null
+    @Volatile private var latestTimestamp: Long = 0L
     @Volatile private var frameCounter = 0L
+    @Volatile private var projectionStopped = false
     private var captureWidth = 0
     private var captureHeight = 0
     private var captureDensity = 0
@@ -98,6 +101,7 @@ class OverlayService : LifecycleService() {
     private var resultTitle: TextView? = null
     private var resultLoading: View? = null
     private var resultCopyButton: TextView? = null
+    private var resultIsError: Boolean = false
     private var lastAnswer: String = ""
 
     private var analysisJob: Job? = null
@@ -107,6 +111,9 @@ class OverlayService : LifecycleService() {
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
+            // Set this synchronously: handleStart() may still be running and about to create the
+            // VirtualDisplay on a projection that is already dead.
+            projectionStopped = true
             mainHandler.post {
                 Log.i(TAG, "MediaProjection stopped by the system or user")
                 stopSelf()
@@ -132,7 +139,19 @@ class OverlayService : LifecycleService() {
             ACTION_START -> handleStart(intent)
             else -> {
                 // Restarted without a projection token: nothing can be captured, so shut down.
-                if (mediaProjection == null) stopSelf()
+                if (mediaProjection == null) {
+                    // This service is started with startForegroundService(): enter the foreground
+                    // before stopping so the platform does not treat the early shutdown as a
+                    // 5-second foreground-service timeout.
+                    try {
+                        ServiceCompat.startForeground(
+                            this, NOTIFICATION_ID, buildNotification(), foregroundServiceType()
+                        )
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Unable to enter foreground while shutting down", e)
+                    }
+                    stopSelf()
+                }
             }
         }
         return START_NOT_STICKY
@@ -140,13 +159,8 @@ class OverlayService : LifecycleService() {
 
     private fun handleStart(intent: Intent) {
         // Must be in the foreground with the mediaProjection type before obtaining the projection.
-        val foregroundType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-        } else {
-            0
-        }
         try {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), foregroundType)
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), foregroundServiceType())
         } catch (e: Exception) {
             Log.e(TAG, "Unable to enter foreground", e)
             toast("Could not start the foreground service: ${e.message}")
@@ -170,6 +184,7 @@ class OverlayService : LifecycleService() {
             }
             val projectionManager =
                 getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            projectionStopped = false
             val projection = try {
                 projectionManager.getMediaProjection(resultCode, resultData)
             } catch (e: Exception) {
@@ -182,16 +197,37 @@ class OverlayService : LifecycleService() {
                 return
             }
             mediaProjection = projection
-            startCapturePipeline(projection)
+            val started = try {
+                startCapturePipeline(projection)
+                true
+            } catch (e: Exception) {
+                // The projection can be revoked between consent and createVirtualDisplay()
+                // (lock screen, another capture starting, ...). Clean up and stop instead of
+                // letting the exception escape onStartCommand() and crash the process.
+                Log.e(TAG, "Unable to start screen capture", e)
+                toast("Could not start screen capture: ${e.message ?: e.javaClass.simpleName}")
+                stopSelf()
+                false
+            }
+            if (!started) return
         }
 
         if (bubbleView == null) showBubble()
+        // showBubble() failed (for example the overlay permission was revoked): it already
+        // called stopSelf(), so do not report the service as running.
+        if (bubbleView == null) return
         isRunning = true
     }
 
     // ------------------------------------------------------------------------------------------
     // Screen capture
     // ------------------------------------------------------------------------------------------
+
+    private fun foregroundServiceType(): Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+    } else {
+        0
+    }
 
     private fun startCapturePipeline(projection: MediaProjection) {
         val thread = HandlerThread("FloatyCapture").also { it.start() }
@@ -201,6 +237,11 @@ class OverlayService : LifecycleService() {
 
         // Android 14+ requires the callback to be registered before creating the virtual display.
         projection.registerCallback(projectionCallback, mainHandler)
+        if (projectionStopped) {
+            // The system revoked the projection while we were registering the callback.
+            // onStop() has already posted stopSelf(); do not touch the dead projection.
+            throw IllegalStateException("MediaProjection was stopped before capture started")
+        }
 
         val metrics = currentScreenMetrics()
         captureWidth = metrics.widthPixels
@@ -208,7 +249,12 @@ class OverlayService : LifecycleService() {
         captureDensity = metrics.densityDpi
 
         val reader = createImageReader(captureWidth, captureHeight, handler)
-        imageReader = reader
+        synchronized(imageLock) {
+            latestImage?.close()
+            latestImage = null
+            latestTimestamp = 0L
+            imageReader = reader
+        }
 
         virtualDisplay = projection.createVirtualDisplay(
             "FloatyGeminiCapture",
@@ -231,8 +277,17 @@ class OverlayService : LifecycleService() {
                 null
             } ?: return@setOnImageAvailableListener
             synchronized(imageLock) {
+                // A late callback from a reader that was just replaced must never touch the shared
+                // state: close its image and drop it (the reader itself is closed by the caller).
+                // This check runs under imageLock, the same lock resizeCaptureIfNeeded() holds
+                // while it swaps imageReader and closes the old reader.
+                if (r !== imageReader) {
+                    image.close()
+                    return@setOnImageAvailableListener
+                }
                 latestImage?.close()
                 latestImage = image
+                latestTimestamp = image.timestamp
                 frameCounter++
             }
         }, handler)
@@ -251,16 +306,21 @@ class OverlayService : LifecycleService() {
         captureDensity = metrics.densityDpi
 
         val newReader = createImageReader(captureWidth, captureHeight, handler)
-        val oldReader = imageReader
         display.resize(captureWidth, captureHeight, captureDensity)
-        display.surface = newReader.surface
-        imageReader = newReader
         synchronized(imageLock) {
+            val oldReader = imageReader
+            // Switch the current reader and close the old one in the same critical section as
+            // the onImageAvailable listener. A late callback from oldReader sees r !== imageReader
+            // and is discarded; it can no longer store an Image that oldReader.close() would
+            // close underneath us.
+            imageReader = newReader
             latestImage?.close()
             latestImage = null
+            latestTimestamp = 0L
+            oldReader?.setOnImageAvailableListener(null, null)
+            oldReader?.close()
         }
-        oldReader?.setOnImageAvailableListener(null, null)
-        oldReader?.close()
+        display.surface = newReader.surface
     }
 
     @Suppress("DEPRECATION")
@@ -282,23 +342,45 @@ class OverlayService : LifecycleService() {
      * to a Bitmap. Returns null if no frame is available.
      */
     private suspend fun captureScreen(): Bitmap? {
-        val frameBefore = frameCounter
+        // Snapshot the newest frame *before* the overlays are hidden. Any frame produced after
+        // this point is composed without our windows, so its timestamp is the only reliable way
+        // to tell "a frame without the overlay" from a frame that was already queued before the
+        // hide took effect. Frame timestamps are in the same monotonic clock domain as
+        // frameCounter's producer; fall back to the counter only when the timestamp is unknown.
+        val (preHideTimestamp, frameBefore) = synchronized(imageLock) {
+            Pair(latestTimestamp, frameCounter)
+        }
         setOverlaysHidden(true)
         try {
             // Wait for the compositor to emit a frame without our windows in it.
             var waited = 0L
             delay(MIN_HIDE_DELAY_MS)
             waited += MIN_HIDE_DELAY_MS
-            while (waited < MAX_FRAME_WAIT_MS && frameCounter == frameBefore) {
+            while (waited < MAX_FRAME_WAIT_MS && !hasFreshFrame(preHideTimestamp, frameBefore)) {
                 delay(FRAME_POLL_MS)
                 waited += FRAME_POLL_MS
             }
-            // A static screen may not produce a new frame; fall back to the latest one we have.
+            if (!hasFreshFrame(preHideTimestamp, frameBefore)) {
+                // A static screen may not produce a new frame after the windows disappear. The
+                // latest frame would still contain our overlays, so do not send it; let the
+                // caller report "Capture failed" instead.
+                return null
+            }
             return convertLatestImage()
         } finally {
             setOverlaysHidden(false)
         }
     }
+
+    private fun hasFreshFrame(preHideTimestamp: Long, frameBefore: Long): Boolean =
+        synchronized(imageLock) {
+            if (latestTimestamp != 0L && preHideTimestamp != 0L) {
+                latestTimestamp > preHideTimestamp
+            } else {
+                // Devices that report no frame timestamp: fall back to the arrival counter.
+                frameCounter > frameBefore
+            }
+        }
 
     private suspend fun convertLatestImage(): Bitmap? {
         val handler = captureHandler ?: return null
@@ -307,7 +389,7 @@ class OverlayService : LifecycleService() {
                 val bitmap = synchronized(imageLock) {
                     latestImage?.let { imageToBitmap(it) }
                 }
-                if (cont.isActive) cont.resume(bitmap)
+                if (cont.isActive) cont.resume(bitmap) else bitmap?.recycle()
             }
         }
     }
@@ -341,18 +423,21 @@ class OverlayService : LifecycleService() {
             return
         }
         if (selectionRoot != null) return
-        if (settings.apiKey.isBlank()) {
-            showResult(title = "Setup needed", body = "Open Floaty Gemini and enter your Gemini API key.", isError = true)
-            return
-        }
 
         analysisJob = lifecycleScope.launch {
             removeResultPanel()
+            // Reading the key decrypts it through the Android Keystore, which must not run on
+            // the main thread (and may return "" when no usable key is stored).
+            val apiKey = settings.loadApiKey().orEmpty()
+            if (apiKey.isBlank()) {
+                showResult(title = "Setup needed", body = "Open Floaty Gemini and enter your Gemini API key.", isError = true)
+                return@launch
+            }
             val bitmap = captureScreen()
             if (bitmap == null) {
                 showResult(
                     title = "Capture failed",
-                    body = "No screen frame was available yet. Try again in a moment.",
+                    body = "The screen did not refresh in time. Try again in a moment.",
                     isError = true
                 )
                 return@launch
@@ -360,22 +445,17 @@ class OverlayService : LifecycleService() {
             if (settings.drawToSelect) {
                 showSelectionOverlay(bitmap)
             } else {
-                runAnalysis(bitmap, buildPrompt(question = "", isCrop = false))
+                runAnalysis(bitmap, buildPrompt(isCrop = false), apiKey)
             }
         }
     }
 
-    /** Sends [image] to Gemini, shows the answer, and recycles the bitmap afterwards. */
-    private fun startAnalysis(image: Bitmap, prompt: String) {
-        analysisJob = lifecycleScope.launch { runAnalysis(image, prompt) }
-    }
-
-    private suspend fun runAnalysis(image: Bitmap, prompt: String) {
+    private suspend fun runAnalysis(image: Bitmap, prompt: String, apiKey: String) {
         setBubbleLoading(true)
         showLoadingPanel()
         try {
             val answer = geminiClient.analyzeImage(
-                apiKey = settings.apiKey,
+                apiKey = apiKey,
                 model = settings.model,
                 prompt = prompt,
                 image = image
@@ -395,18 +475,13 @@ class OverlayService : LifecycleService() {
         }
     }
 
-    private fun buildPrompt(question: String, isCrop: Boolean): String {
+    private fun buildPrompt(isCrop: Boolean): String {
         val source = if (isCrop) {
             "The image is a region the user circled on their phone screen."
         } else {
             "The image is a screenshot of the user's phone screen."
         }
-        val q = question.trim()
-        return if (q.isEmpty()) {
-            "${settings.prompt}\n\n$source"
-        } else {
-            "$q\n\n($source Answer the request above about this image, in the same language the request is written in.)"
-        }
+        return "${settings.prompt}\n\n$source"
     }
 
     // ------------------------------------------------------------------------------------------
@@ -463,16 +538,43 @@ class OverlayService : LifecycleService() {
 
         // As soon as the user finishes drawing, send the selected area automatically.
         val autoSend = Runnable {
-            val rect = canvasView.selectionInBitmap() ?: return@Runnable
-            val cropped = Bitmap.createBitmap(screenshot, rect.left, rect.top, rect.width(), rect.height())
-            // createBitmap may return the source itself; the source is recycled below, so copy it.
-            val image: Bitmap? = if (cropped !== screenshot) cropped else screenshot.copy(Bitmap.Config.ARGB_8888, false)
-            dismissSelectionOverlay(recycle = true)
-            if (image == null) {
-                showResult(title = "Error", body = "Could not prepare the image.", isError = true)
+            val rect = canvasView.selectionInBitmap()
+            if (rect == null) {
+                // The selection vanished before the auto-send fired (for example the window was
+                // resized mid-gesture). Do not leave the overlay stuck: close it and tell the user.
+                dismissSelectionOverlay(recycle = true)
+                toast("Selection was lost. Tap the bubble and try again.")
                 return@Runnable
             }
-            startAnalysis(image, buildPrompt(question = "", isCrop = true))
+            analysisJob = lifecycleScope.launch {
+                // The selection overlay is still up: a cancellation here (e.g. the service is
+                // stopped while the key is being read) must not leave it behind.
+                val apiKey = try {
+                    settings.loadApiKey().orEmpty()
+                } catch (e: CancellationException) {
+                    dismissSelectionOverlay(recycle = true)
+                    throw e
+                }
+                val image: Bitmap? = try {
+                    val cropped = Bitmap.createBitmap(screenshot, rect.left, rect.top, rect.width(), rect.height())
+                    // createBitmap may return the source itself; the source is recycled below, so copy it.
+                    if (cropped !== screenshot) cropped else screenshot.copy(Bitmap.Config.ARGB_8888, false)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Unable to crop the selection", e)
+                    null
+                }
+                dismissSelectionOverlay(recycle = true)
+                if (image == null) {
+                    showResult(title = "Error", body = "Could not prepare the image.", isError = true)
+                    return@launch
+                }
+                if (apiKey.isBlank()) {
+                    image.recycle()
+                    showResult(title = "Setup needed", body = "Open Floaty Gemini and enter your Gemini API key.", isError = true)
+                    return@launch
+                }
+                runAnalysis(image, buildPrompt(isCrop = true), apiKey)
+            }
         }
         canvasView.onTouchStarted = {
             mainHandler.removeCallbacks(autoSend)
@@ -481,6 +583,20 @@ class OverlayService : LifecycleService() {
         canvasView.onSelectionFinished = {
             mainHandler.removeCallbacks(autoSend)
             mainHandler.postDelayed(autoSend, AUTO_SEND_DELAY_MS)
+        }
+        canvasView.onGestureCancelled = { hadSelection ->
+            if (hadSelection) {
+                // The view restored the selection that existed before the cancelled gesture
+                // (e.g. a corner drag interrupted by a system gesture): re-arm the pending send.
+                mainHandler.removeCallbacks(autoSend)
+                mainHandler.postDelayed(autoSend, AUTO_SEND_DELAY_MS)
+            } else {
+                // Nothing is selected after the rollback, so the auto-send stays cancelled.
+                // Bring the hint back so the user knows they can draw again.
+                mainHandler.removeCallbacks(autoSend)
+                hintPill.animate().cancel()
+                hintPill.alpha = 1f
+            }
         }
         pendingAutoSend = autoSend
 
@@ -502,18 +618,28 @@ class OverlayService : LifecycleService() {
             }
         }
 
-        bubbleView?.visibility = View.GONE
-        windowManager.addView(root, params)
+        // addView can throw (for example BadTokenException if the overlay permission was revoked
+        // while the service was starting). Recover instead of crashing the service.
+        try {
+            windowManager.addView(root, params)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to show the selection overlay", e)
+            toast("Could not show the selection overlay. Tap the bubble and try again.")
+            pendingAutoSend = null
+            if (!screenshot.isRecycled) screenshot.recycle()
+            return
+        }
         root.requestFocus()
         selectionRoot = root
         selectionScreenshot = screenshot
+        bubbleView?.visibility = View.GONE
     }
 
     private fun dismissSelectionOverlay(recycle: Boolean) {
         pendingAutoSend?.let { mainHandler.removeCallbacks(it) }
         pendingAutoSend = null
         val root = selectionRoot ?: return
-        if (root.isAttachedToWindow) windowManager.removeViewImmediate(root)
+        removeViewSafely(root)
         selectionRoot = null
         if (recycle) selectionScreenshot?.let { if (!it.isRecycled) it.recycle() }
         selectionScreenshot = null
@@ -568,7 +694,15 @@ class OverlayService : LifecycleService() {
 
         attachBubbleTouchHandling(container, params)
 
-        windowManager.addView(container, params)
+        try {
+            windowManager.addView(container, params)
+        } catch (e: Exception) {
+            // For example the overlay permission was revoked while the service was starting.
+            Log.e(TAG, "Unable to show the floating bubble", e)
+            toast("Could not show the floating bubble: ${e.message ?: e.javaClass.simpleName}")
+            stopSelf()
+            return
+        }
         bubbleView = container
         bubbleIcon = icon
         bubbleProgress = progress
@@ -672,8 +806,8 @@ class OverlayService : LifecycleService() {
     private fun isDarkMode(): Boolean =
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    private fun ensureResultPanel() {
-        if (resultView != null) return
+    private fun ensureResultPanel(): Boolean {
+        if (resultView != null) return true
 
         val dark = isDarkMode()
         val bg = if (dark) Color.parseColor("#F01F1F1F") else Color.parseColor("#F7FFFFFF")
@@ -763,12 +897,21 @@ class OverlayService : LifecycleService() {
         )
         positionPanel(params, metrics)
 
-        windowManager.addView(card, params)
+        try {
+            windowManager.addView(card, params)
+        } catch (e: Exception) {
+            // addView can fail after a permission revoke or window-token loss. Never let it
+            // escape into the coroutine / main thread: report and keep the service alive.
+            Log.e(TAG, "Unable to show the result panel", e)
+            toast("Could not show the result: ${e.message ?: e.javaClass.simpleName}")
+            return false
+        }
         resultView = card
         resultTitle = title
         resultText = body
         resultLoading = loading
         resultCopyButton = copy
+        return true
     }
 
     private fun positionPanel(params: WindowManager.LayoutParams, metrics: DisplayMetrics) {
@@ -795,15 +938,20 @@ class OverlayService : LifecycleService() {
     }
 
     private fun showLoadingPanel() {
-        ensureResultPanel()
+        if (!ensureResultPanel()) return
         resultTitle?.text = "Gemini"
         resultLoading?.visibility = View.VISIBLE
         resultText?.visibility = View.GONE
         resultCopyButton?.visibility = View.GONE
+        resultIsError = false
     }
 
     private fun showResult(title: String, body: String, isError: Boolean) {
-        ensureResultPanel()
+        resultIsError = isError
+        // A new result replaces the previous answer. If this one is an error there is nothing
+        // to copy; clearing lastAnswer also stops Copy from ever exposing a stale answer.
+        if (isError) lastAnswer = ""
+        if (!ensureResultPanel()) return
         resultTitle?.text = title
         resultTitle?.setTextColor(if (isError) Color.parseColor("#D93025") else Color.parseColor("#1A73E8"))
         resultLoading?.visibility = View.GONE
@@ -814,14 +962,24 @@ class OverlayService : LifecycleService() {
     }
 
     private fun removeResultPanel() {
-        resultView?.let { view ->
-            if (view.isAttachedToWindow) windowManager.removeViewImmediate(view)
-        }
+        removeViewSafely(resultView)
         resultView = null
         resultText = null
         resultTitle = null
         resultLoading = null
         resultCopyButton = null
+        resultIsError = false
+    }
+
+    /** Removes an overlay window without letting a race with the system (window already gone,
+     *  permission revoked) throw out of a UI callback or onDestroy. */
+    private fun removeViewSafely(view: View?) {
+        if (view == null) return
+        try {
+            if (view.isAttachedToWindow) windowManager.removeViewImmediate(view)
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to remove overlay view", e)
+        }
     }
 
     private fun copyAnswer() {
@@ -921,21 +1079,25 @@ class OverlayService : LifecycleService() {
             val wasLoading = resultLoading?.visibility == View.VISIBLE
             val title = resultTitle?.text?.toString().orEmpty()
             val body = resultText?.text
+            val isError = resultIsError
             removeResultPanel()
             if (wasLoading) {
                 showLoadingPanel()
             } else if (body != null) {
-                ensureResultPanel()
+                if (!ensureResultPanel()) return
                 resultTitle?.text = title
+                resultTitle?.setTextColor(
+                    if (isError) Color.parseColor("#D93025") else Color.parseColor("#1A73E8")
+                )
                 resultLoading?.visibility = View.GONE
                 resultText?.text = body
-                resultCopyButton?.visibility = if (lastAnswer.isNotBlank()) View.VISIBLE else View.GONE
+                resultIsError = isError
+                resultCopyButton?.visibility = if (!isError && lastAnswer.isNotBlank()) View.VISIBLE else View.GONE
             }
         }
     }
 
     private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
@@ -975,25 +1137,34 @@ class OverlayService : LifecycleService() {
 
     override fun onDestroy() {
         isRunning = false
+        // Stop listening for projection revocation before tearing the session down, so an
+        // onStop() delivered by our own mediaProjection.stop() below cannot re-enter stopSelf().
+        mediaProjection?.unregisterCallback(projectionCallback)
         analysisJob?.cancel()
         mainHandler.removeCallbacksAndMessages(null)
 
         dismissSelectionOverlay(recycle = true)
         removeResultPanel()
-        bubbleView?.let { if (it.isAttachedToWindow) windowManager.removeViewImmediate(it) }
+        removeViewSafely(bubbleView)
         bubbleView = null
 
-        virtualDisplay?.release()
+        try {
+            virtualDisplay?.release()
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to release the virtual display", e)
+        }
         virtualDisplay = null
-        imageReader?.setOnImageAvailableListener(null, null)
         synchronized(imageLock) {
+            // Clear the listener, close the outstanding Image and the reader under the same lock
+            // the onImageAvailable callback uses. A callback that is already waiting on the lock
+            // will then see r !== imageReader and drop its (already closed) Image.
+            imageReader?.setOnImageAvailableListener(null, null)
             latestImage?.close()
             latestImage = null
+            imageReader?.close()
+            imageReader = null
         }
-        imageReader?.close()
-        imageReader = null
         mediaProjection?.let {
-            it.unregisterCallback(projectionCallback)
             it.stop()
         }
         mediaProjection = null

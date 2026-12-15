@@ -26,16 +26,21 @@ import kotlin.math.min
  * (circle, scribble or swipe across). The bounds of the stroke become the selection, which is
  * framed with corner brackets that can be dragged to fine-tune it.
  */
+@SuppressLint("ViewConstructor") // Always constructed in code with the screenshot argument.
 class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : View(context) {
-
-    /** Called with the selection in screenshot pixel coordinates, or null when cleared. */
-    var onSelectionChanged: ((Rect?) -> Unit)? = null
 
     /** Called when a finger touches down (a new stroke or a corner drag begins). */
     var onTouchStarted: (() -> Unit)? = null
 
     /** Called when a stroke or corner drag has finished and a selection exists. */
     var onSelectionFinished: (() -> Unit)? = null
+
+    /**
+     * Called when a gesture is cancelled by the system (screen rotation, incoming call, system
+     * gesture, window losing focus). [hadSelectionBeforeDown] is the selection at the time the
+     * gesture started (if any); the caller decides whether to re-arm the pending auto-send.
+     */
+    var onGestureCancelled: ((hadSelectionBeforeDown: Boolean) -> Unit)? = null
 
     private val imageMatrix = Matrix()
     private val inverseMatrix = Matrix()
@@ -53,6 +58,12 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
     private var activeCorner = -1
     private var lastX = 0f
     private var lastY = 0f
+
+    /** Pointer that started the current gesture; extra fingers must not move the stroke. */
+    private var activePointerId = MotionEvent.INVALID_POINTER_ID
+
+    /** Selection as it was when the current gesture began, so a cancelled gesture can be rolled back. */
+    private var selectionBeforeDown: RectF? = null
 
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val dimPaint = Paint().apply { color = Color.argb(140, 0, 0, 0) }
@@ -89,6 +100,34 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
+        // A gesture in progress cannot survive a change of coordinate space: roll it back to what
+        // was selected when the finger went down, drop the in-flight stroke and tell the host.
+        val gestureWasInProgress = mode != Mode.NONE
+        var hadSelectionAfterRollback = false
+        if (gestureWasInProgress) {
+            fadeAnimator?.cancel()
+            strokePath.reset()
+            strokePoints.clear()
+            strokeAlpha = 0
+            selection = selectionBeforeDown
+            selectionBeforeDown = null
+            hadSelectionAfterRollback = selection != null
+            mode = Mode.NONE
+            activeCorner = -1
+            activePointerId = MotionEvent.INVALID_POINTER_ID
+        }
+        // Keep an existing selection when the view is laid out again (e.g. a window resize).
+        // Store it in screenshot pixels so it survives the change of scale and centering.
+        val selectionInBitmap = if (oldw > 0 && oldh > 0) {
+            selection?.let { rect ->
+                val mapped = RectF(rect)
+                inverseMatrix.mapRect(mapped)
+                mapped
+            }
+        } else {
+            null
+        }
+
         // Fit the screenshot to the view while keeping its aspect ratio.
         val scale = min(w.toFloat() / screenshot.width, h.toFloat() / screenshot.height)
         val dx = (w - screenshot.width * scale) / 2f
@@ -98,6 +137,12 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
         imageMatrix.postTranslate(dx, dy)
         imageMatrix.invert(inverseMatrix)
         imageRect.set(dx, dy, dx + screenshot.width * scale, dy + screenshot.height * scale)
+
+        selection = selectionInBitmap?.let { mapped ->
+            val rect = RectF(mapped)
+            imageMatrix.mapRect(rect)
+            rect
+        }
 
         strokePaint.shader = LinearGradient(
             0f, 0f, w.toFloat(), h.toFloat(),
@@ -110,8 +155,12 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
             null,
             Shader.TileMode.CLAMP
         )
-        selection = null
-        onSelectionChanged?.invoke(null)
+        invalidate()
+        if (gestureWasInProgress) {
+            // The host had removed the pending auto-send on touch-down; re-arm it for whatever
+            // selection remains after the resize so a rotated mid-gesture screen still sends.
+            onGestureCancelled?.invoke(hadSelectionAfterRollback && selectionInBitmap() != null)
+        }
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -167,12 +216,16 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val x = event.x
-        val y = event.y
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
+                activePointerId = event.getPointerId(0)
+                // Remember what was selected before this gesture so a system-cancelled gesture
+                // (call, notification shade, system back gesture…) can be rolled back.
+                selectionBeforeDown = selection?.let { RectF(it) }
                 onTouchStarted?.invoke()
+                val x = event.x
+                val y = event.y
                 val corner = findCorner(x, y)
                 if (corner >= 0) {
                     mode = Mode.DRAG_CORNER
@@ -192,10 +245,18 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                // Only the pointer that started the gesture drives the stroke; extra fingers are ignored.
+                val pointerIndex = event.findPointerIndex(activePointerId)
+                if (pointerIndex < 0) return true
+                val x = event.getX(pointerIndex)
+                val y = event.getY(pointerIndex)
                 when (mode) {
                     Mode.DRAWING -> {
                         for (i in 0 until event.historySize) {
-                            addStrokePoint(event.getHistoricalX(i), event.getHistoricalY(i))
+                            addStrokePoint(
+                                event.getHistoricalX(pointerIndex, i),
+                                event.getHistoricalY(pointerIndex, i)
+                            )
                         }
                         addStrokePoint(x, y)
                     }
@@ -205,31 +266,54 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
                 invalidate()
                 return true
             }
-            MotionEvent.ACTION_UP -> {
-                when (mode) {
-                    Mode.DRAWING -> finishStroke()
-                    Mode.DRAG_CORNER -> notifySelection()
-                    Mode.NONE -> Unit
+            MotionEvent.ACTION_POINTER_UP -> {
+                // If the finger that owns the gesture lifts while others remain, finish it now.
+                // The remaining pointers must not jump the stroke or trigger a second completion.
+                val actionIndex = event.actionIndex
+                if (event.getPointerId(actionIndex) == activePointerId) {
+                    finishGesture()
                 }
-                if (selection != null) onSelectionFinished?.invoke()
-                mode = Mode.NONE
-                activeCorner = -1
-                performClick()
-                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (activePointerId != MotionEvent.INVALID_POINTER_ID) finishGesture()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (mode == Mode.DRAWING) {
-                    strokePath.reset()
-                    strokePoints.clear()
-                }
+                if (activePointerId == MotionEvent.INVALID_POINTER_ID) return true
+                fadeAnimator?.cancel()
+                strokePath.reset()
+                strokePoints.clear()
+                strokeAlpha = 0
+                selection = selectionBeforeDown
+                selectionBeforeDown = null
+                val hadSelectionBeforeDown = selection != null
                 mode = Mode.NONE
                 activeCorner = -1
+                activePointerId = MotionEvent.INVALID_POINTER_ID
+                onGestureCancelled?.invoke(hadSelectionBeforeDown)
                 invalidate()
                 return true
             }
         }
         return super.onTouchEvent(event)
+    }
+
+    /** Ends the gesture that owns [activePointerId] and tells the host whether to send it. */
+    private fun finishGesture() {
+        val finishedMode = mode
+        when (finishedMode) {
+            Mode.DRAWING -> finishStroke()
+            Mode.DRAG_CORNER -> Unit
+            Mode.NONE -> Unit
+        }
+        if (finishedMode != Mode.NONE && selection != null) onSelectionFinished?.invoke()
+        mode = Mode.NONE
+        activeCorner = -1
+        activePointerId = MotionEvent.INVALID_POINTER_ID
+        selectionBeforeDown = null
+        performClick()
+        invalidate()
     }
 
     override fun performClick(): Boolean = super.performClick()
@@ -274,7 +358,6 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
         enforceMinimumSize(rect)
         clampToImage(rect)
         selection = rect
-        notifySelection()
 
         fadeAnimator?.cancel()
         fadeAnimator = ValueAnimator.ofInt(255, 0).apply {
@@ -339,20 +422,6 @@ class SelectionOverlayView(context: Context, private val screenshot: Bitmap) : V
         r.right = r.right.coerceIn(imageRect.left, imageRect.right)
         r.top = r.top.coerceIn(imageRect.top, imageRect.bottom)
         r.bottom = r.bottom.coerceIn(imageRect.top, imageRect.bottom)
-    }
-
-    private fun notifySelection() {
-        onSelectionChanged?.invoke(selectionInBitmap())
-    }
-
-    /** Clears the current selection so the whole screen is used. */
-    fun clearSelection() {
-        fadeAnimator?.cancel()
-        selection = null
-        strokePath.reset()
-        strokePoints.clear()
-        invalidate()
-        onSelectionChanged?.invoke(null)
     }
 
     /** Current selection mapped to screenshot pixels, or null when nothing is selected. */
