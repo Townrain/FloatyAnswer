@@ -45,13 +45,15 @@ class GeminiApiClient(
     ): String {
         if (apiKey.isBlank()) throw GeminiException("No Gemini API key set. Open the app and add your key.")
 
+        val modelId = validatedModelId(model)
         val base64Image = withContext(Dispatchers.Default) { encodeImage(image) }
-        val body = buildRequestJson(prompt, base64Image).toString()
+        val body = buildRequestJson(prompt, base64Image, modelId).toString()
             .toRequestBody(JSON_MEDIA_TYPE)
 
-        val modelId = normalizeModelId(model)
-        if (modelId.isEmpty()) throw GeminiException("No model selected. Open the app and tap Choose model.")
-        val url = "$baseUrl/models/$modelId:generateContent".toHttpUrl()
+        val url = baseUrl.trimEnd('/').toHttpUrl().newBuilder()
+            .addPathSegment("models")
+            .addPathSegment("$modelId:generateContent")
+            .build()
         val request = Request.Builder()
             .url(url)
             .header("x-goog-api-key", apiKey.trim())
@@ -158,6 +160,21 @@ class GeminiApiClient(
             })
         }
 
+    /** Normalizes the model name and rejects ids that cannot be a safe URL path segment. */
+    private fun validatedModelId(model: String): String {
+        val id = normalizeModelId(model)
+        if (id.isEmpty()) {
+            throw GeminiException("No Gemini model set. Open the app and tap Choose model.")
+        }
+        if (!MODEL_ID_PATTERN.matches(id)) {
+            throw GeminiException(
+                "Invalid Gemini model name \"$model\". Open the app and tap Choose model " +
+                    "to pick one your API key can use."
+            )
+        }
+        return id
+    }
+
     private fun encodeImage(image: Bitmap): String {
         val scaled = downscale(image, MAX_IMAGE_DIMENSION)
         val out = ByteArrayOutputStream()
@@ -175,7 +192,7 @@ class GeminiApiClient(
         return Bitmap.createScaledBitmap(source, w, h, true)
     }
 
-    private fun buildRequestJson(prompt: String, base64Image: String): JSONObject {
+    private fun buildRequestJson(prompt: String, base64Image: String, modelId: String): JSONObject {
         val parts = JSONArray()
             .put(JSONObject().put("text", prompt))
             .put(
@@ -187,6 +204,13 @@ class GeminiApiClient(
                 )
             )
 
+        val generationConfig = JSONObject()
+            .put("maxOutputTokens", MAX_OUTPUT_TOKENS)
+
+        // temperature/topP/topK are deprecated for Gemini 3.x and ignored (and will be rejected
+        // by later generations), so they are deliberately not sent.
+        thinkingConfigFor(modelId)?.let { generationConfig.put("thinkingConfig", it) }
+
         return JSONObject()
             .put(
                 "contents",
@@ -196,23 +220,41 @@ class GeminiApiClient(
                         .put("parts", parts)
                 )
             )
-            .put(
-                "generationConfig",
-                JSONObject()
-                    .put("temperature", 0.2)
-                    .put("maxOutputTokens", 2048)
-            )
+            .put("generationConfig", generationConfig)
+    }
+
+    /**
+     * Returns a thinkingConfig only for the model families tuned here. Every other model (including
+     * gemini-3.8-flash and Gemini 4 models, which reject "minimal") gets no thinkingConfig, so an
+     * unknown model never receives a field it may not support.
+     *
+     * - gemini-3.5-flash-lite supports "MINIMAL" (and defaults to it).
+     * - Gemini 2.5 Flash models use thinkingBudget; 0 disables thinking. The 2.5 series does not
+     *   accept thinkingLevel.
+     */
+    private fun thinkingConfigFor(modelId: String): JSONObject? {
+        val id = modelId.lowercase()
+        return when {
+            id == "gemini-3.5-flash-lite" -> JSONObject().put("thinkingLevel", "MINIMAL")
+            id.startsWith("gemini-2.5-flash") && !id.contains("image") ->
+                JSONObject().put("thinkingBudget", 0)
+            else -> null
+        }
     }
 
     private fun parseResponse(raw: String): String {
-        val root = try {
-            JSONObject(raw)
+        try {
+            return parseResponseObject(JSONObject(raw))
         } catch (e: JSONException) {
+            // Any malformed response (including a non-object candidate) becomes a safe, generic error.
             throw GeminiException("Unexpected response from Gemini", e)
         }
+    }
 
-        root.optJSONObject("promptFeedback")?.optString("blockReason")?.takeIf { it.isNotEmpty() }?.let {
-            throw GeminiException("Gemini blocked the request ($it).")
+    private fun parseResponseObject(root: JSONObject): String {
+        val blockReason = root.optJSONObject("promptFeedback")?.optNonEmptyString("blockReason")
+        if (blockReason != null) {
+            throw GeminiException("Gemini blocked the request ($blockReason).")
         }
 
         val candidates = root.optJSONArray("candidates")
@@ -220,34 +262,70 @@ class GeminiApiClient(
             throw GeminiException("Gemini returned no answer.")
         }
 
-        val candidate = candidates.getJSONObject(0)
+        // candidateCount is not set, so the API returns a single candidate; only the first is used.
+        val candidate = candidates.optJSONObject(0)
+            ?: throw GeminiException("Unexpected response from Gemini")
+
         val parts = candidate.optJSONObject("content")?.optJSONArray("parts")
         val text = buildString {
             if (parts != null) {
                 for (i in 0 until parts.length()) {
                     val part = parts.optJSONObject(i) ?: continue
                     if (part.optBoolean("thought", false)) continue
-                    val t = part.optString("text")
-                    if (t.isNotEmpty()) {
-                        if (isNotEmpty()) append('\n')
-                        append(t)
-                    }
+                    val t = part.optNonEmptyString("text") ?: continue
+                    if (isNotEmpty()) append('\n')
+                    append(t)
                 }
             }
         }.trim()
 
-        if (text.isNotEmpty()) return text
+        val finishReason = candidate.optNonEmptyString("finishReason")
+        val finishMessage = candidate.optNonEmptyString("finishMessage")?.trim()
+        val reason = finishReason?.uppercase()
 
-        val finishReason = candidate.optString("finishReason")
-        throw GeminiException(
-            when (finishReason) {
-                "SAFETY" -> "Gemini withheld the answer for safety reasons."
-                "MAX_TOKENS" -> "Gemini ran out of output tokens before answering."
-                "RECITATION" -> "Gemini withheld the answer (recitation)."
-                "" -> "Gemini returned an empty answer."
-                else -> "Gemini returned no text (finish reason: $finishReason)."
-            }
-        )
+        // Only STOP (or an absent finishReason) means the text is complete. A partial answer must
+        // not be presented as a finished one, so every other reason is surfaced as an error.
+        if (reason == null || reason == "STOP") {
+            if (text.isNotEmpty()) return text
+            throw GeminiException(withFinishMessage("Gemini returned an empty answer.", finishMessage))
+        }
+
+        throw GeminiException(describeStoppedResponse(reason, finishMessage))
+    }
+
+    /** Describes a non-STOP finish reason; [reason] is upper-case. */
+    private fun describeStoppedResponse(reason: String, finishMessage: String?): String {
+        val explanation = when (reason) {
+            "MAX_TOKENS" ->
+                "Gemini ran out of output tokens and the answer was cut off (MAX_TOKENS). " +
+                    "Try again, or shorten the question or screenshot."
+            "SAFETY", "IMAGE_SAFETY", "IMAGE_PROHIBITED_CONTENT" ->
+                "Gemini withheld the answer for safety reasons ($reason)."
+            "RECITATION", "IMAGE_RECITATION" ->
+                "Gemini withheld the answer because it was flagged for recitation ($reason)."
+            "BLOCKLIST" ->
+                "Gemini stopped before answering because the response contained a blocked term (BLOCKLIST)."
+            "PROHIBITED_CONTENT" ->
+                "Gemini stopped before answering because the response may contain prohibited content (PROHIBITED_CONTENT)."
+            "SPII" ->
+                "Gemini withheld the answer because it may contain sensitive personal information (SPII)."
+            "LANGUAGE" ->
+                "Gemini stopped because the answer used an unsupported language (LANGUAGE)."
+            "OTHER" ->
+                "Gemini stopped before finishing the answer (finish reason: OTHER)."
+            else ->
+                "Gemini stopped before finishing the answer (finish reason: $reason)."
+        }
+        return withFinishMessage(explanation, finishMessage)
+    }
+
+    private fun withFinishMessage(message: String, finishMessage: String?): String =
+        if (finishMessage.isNullOrBlank()) message else "$message Details: $finishMessage"
+
+    /** Returns a non-empty string value, or null when the key is absent, JSON null or not a string. */
+    private fun JSONObject.optNonEmptyString(name: String): String? {
+        if (!has(name) || isNull(name)) return null
+        return (opt(name) as? String)?.takeIf { it.isNotEmpty() }
     }
 
     private fun describeHttpError(code: Int, body: String): String {
@@ -290,6 +368,8 @@ class GeminiApiClient(
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val MAX_IMAGE_DIMENSION = 1600
         private const val JPEG_QUALITY = 85
+        private const val MAX_OUTPUT_TOKENS = 8192
+        private val MODEL_ID_PATTERN = Regex("[A-Za-z0-9][A-Za-z0-9._-]*")
 
         private val defaultClient: OkHttpClient by lazy {
             OkHttpClient.Builder()

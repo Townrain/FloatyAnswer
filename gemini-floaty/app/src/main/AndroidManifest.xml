@@ -9,8 +9,12 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- The draw-to-select overlay cancels on KEYCODE_BACK via dispatchKeyEvent. Android 16
+         (targetSdk 36) stops delivering that key to apps that participate in predictive back,
+         so opt out until the overlay switches to an OnBackInvokedCallback. -->
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"

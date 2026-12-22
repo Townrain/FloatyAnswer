@@ -1,6 +1,7 @@
 package com.floaty.gemini
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -36,7 +37,14 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+@SuppressLint("SetTextI18n") // The UI strings are intentionally hardcoded for this single-language helper.
 class MainActivity : AppCompatActivity() {
 
     private lateinit var settings: SettingsStore
@@ -52,13 +60,28 @@ class MainActivity : AppCompatActivity() {
     private lateinit var startButton: MaterialButton
     private lateinit var stopButton: MaterialButton
     private lateinit var overlayButton: MaterialButton
+    private lateinit var notificationButton: MaterialButton
 
     /** Set when the user pressed Start and we are walking them through the permissions. */
     private var startPending = false
 
+    /** Set after the notification permission dialog has been shown once (survives recreation). */
+    private var notificationAsked = false
+
+    /** Guards onPause saving until the asynchronously loaded API key has been filled in. */
+    private var settingsLoaded = false
+
+    /** True when the saved API key could not be read; the stored value must not be overwritten. */
+    private var apiKeyLoadFailed = false
+
+    /** Whether the overlay-permission screen has been opened on behalf of the pending Start. */
+    private var overlayRequested = false
+
     private val overlayPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             refreshStatus()
+            if (!overlayRequested) return@registerForActivityResult
+            overlayRequested = false
             if (startPending) {
                 if (Settings.canDrawOverlays(this)) {
                     continueStartFlow()
@@ -69,11 +92,17 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+    /** True after a first denial, when Android will no longer show the permission dialog. */
+    private var notificationPermissionDeniedOnce = false
+
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             refreshStatus()
             if (!granted) {
-                toast("Notifications denied: the service still runs, but its notification will be hidden.")
+                notificationPermissionDeniedOnce = true
+                toast("Notifications denied: the service still runs, but its notification will be hidden. You can allow it later from Notification settings.")
+            } else {
+                notificationPermissionDeniedOnce = false
             }
             if (startPending) continueStartFlow()
         }
@@ -100,6 +129,11 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         settings = SettingsStore(this)
+        startPending = savedInstanceState?.getBoolean(STATE_START_PENDING) ?: false
+        notificationAsked = savedInstanceState?.getBoolean(STATE_NOTIFICATION_ASKED) ?: false
+        overlayRequested = savedInstanceState?.getBoolean(STATE_OVERLAY_REQUESTED) ?: false
+        notificationPermissionDeniedOnce =
+            savedInstanceState?.getBoolean(STATE_NOTIFICATION_DENIED_ONCE) ?: false
         setContentView(buildContent())
         loadSettings()
         refreshStatus()
@@ -108,11 +142,26 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        // The Activity can be recreated while the system overlay-permission screen is open, in
+        // which case the launcher result may be delivered to the old instance only. Resume the
+        // pending flow here once the permission has been granted.
+        if (startPending && overlayRequested && Settings.canDrawOverlays(this)) {
+            overlayRequested = false
+            continueStartFlow()
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        if (::apiKeyInput.isInitialized) saveSettings(showToast = false)
+        if (::apiKeyInput.isInitialized && settingsLoaded) saveSettings(showToast = false)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_START_PENDING, startPending)
+        outState.putBoolean(STATE_NOTIFICATION_ASKED, notificationAsked)
+        outState.putBoolean(STATE_OVERLAY_REQUESTED, overlayRequested)
+        outState.putBoolean(STATE_NOTIFICATION_DENIED_ONCE, notificationPermissionDeniedOnce)
     }
 
     // ------------------------------------------------------------------------------------------
@@ -120,15 +169,33 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------------------------------
 
     private fun onStartClicked() {
-        saveSettings(showToast = false)
-        if (settings.apiKey.isBlank()) {
+        if (!settingsLoaded) {
+            // loadSettings() is still decrypting the saved key on an IO thread; do not validate
+            // against a field that has not been filled yet.
+            toast("Still loading settings… tap again in a moment.")
+            return
+        }
+        val key = apiKeyInput.text?.toString().orEmpty()
+        if (key.isBlank()) {
             apiKeyLayout.error = "Enter your Gemini API key"
             apiKeyInput.requestFocus()
             return
         }
         apiKeyLayout.error = null
+        settings.model = modelInput.text?.toString().orEmpty()
+        settings.prompt = promptInput.text?.toString().orEmpty()
+        settings.drawToSelect = drawSwitch.isChecked
         startPending = true
-        continueStartFlow()
+        // Persist the key before walking through the permission dialogs so the service can read
+        // it as soon as screen capture is granted (the save runs on an IO thread).
+        lifecycleScope.launch {
+            if (!settings.saveApiKey(key)) {
+                startPending = false
+                toast("Could not save the API key. Try again.")
+                return@launch
+            }
+            continueStartFlow()
+        }
     }
 
     /** Walks through overlay → notification → screen-capture permissions, one at a time. */
@@ -140,18 +207,17 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED &&
-            !notificationAskedThisSession
+            !notificationAsked
         ) {
-            notificationAskedThisSession = true
+            notificationAsked = true
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             return
         }
         requestScreenCapture()
     }
 
-    private var notificationAskedThisSession = false
-
     private fun requestOverlayPermission() {
+        overlayRequested = true
         val intent = Intent(
             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
             Uri.parse("package:$packageName")
@@ -160,6 +226,41 @@ class MainActivity : AppCompatActivity() {
             overlayPermissionLauncher.launch(intent)
         } catch (e: Exception) {
             overlayPermissionLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION))
+        }
+    }
+
+    /** Lets the user grant notifications again after a previous denial (or from settings). */
+    private fun requestNotificationPermissionOrSettings() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            openNotificationSettings()
+            return
+        }
+        val permission = Manifest.permission.POST_NOTIFICATIONS
+        if (ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED) {
+            openNotificationSettings()
+            return
+        }
+        if (notificationPermissionDeniedOnce) {
+            // Android stops showing the permission dialog after a denial; the system settings page
+            // is the only reliable way for the user to allow notifications again.
+            openNotificationSettings()
+            return
+        }
+        notificationAsked = true
+        notificationPermissionLauncher.launch(permission)
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            })
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            } catch (e2: Exception) {
+                toast("Could not open notification settings")
+            }
         }
     }
 
@@ -184,21 +285,46 @@ class MainActivity : AppCompatActivity() {
     // ------------------------------------------------------------------------------------------
 
     private fun loadSettings() {
-        apiKeyInput.setText(settings.apiKey)
         modelInput.setText(settings.model)
         promptInput.setText(settings.prompt)
         drawSwitch.isChecked = settings.drawToSelect
+        // Reading/decrypting the API key touches the Android Keystore; do it off the main thread.
+        lifecycleScope.launch {
+            val key = settings.loadApiKey()
+            if (key == null) {
+                apiKeyLoadFailed = true
+                toast("Could not read the saved API key. Enter it again and tap Save.")
+                apiKeyLayout.error = "Could not read the saved API key"
+            } else {
+                apiKeyInput.setText(key)
+            }
+            settingsLoaded = true
+        }
     }
 
+    /** Saves all fields. The API key is encrypted on an IO thread; the rest is synchronous. */
     private fun saveSettings(showToast: Boolean) {
-        settings.apiKey = apiKeyInput.text?.toString().orEmpty()
         settings.model = modelInput.text?.toString().orEmpty()
         settings.prompt = promptInput.text?.toString().orEmpty()
         settings.drawToSelect = drawSwitch.isChecked
-        if (showToast) {
-            modelInput.setText(settings.model)
-            promptInput.setText(settings.prompt)
-            toast("Settings saved")
+        val key = apiKeyInput.text?.toString().orEmpty()
+        val model = settings.model
+        val prompt = settings.prompt
+        // If reading the stored key failed and the user has not typed a new one, leave the stored
+        // (possibly still recoverable) value untouched instead of overwriting it with a blank.
+        if (apiKeyLoadFailed && key.isBlank()) return
+        apiKeyLoadFailed = false
+        persistScope.launch {
+            val saved = settings.saveApiKey(key)
+            withContext(Dispatchers.Main) {
+                if (!saved) {
+                    toast("Could not save the API key. Try again.")
+                } else if (showToast) {
+                    modelInput.setText(model)
+                    promptInput.setText(prompt)
+                    toast("Settings saved")
+                }
+            }
         }
     }
 
@@ -257,6 +383,7 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         notificationStatus.text = statusLine("Notifications", notifOk)
+        notificationButton.visibility = if (notifOk) View.GONE else View.VISIBLE
 
         val running = OverlayService.isRunning
         serviceStatus.text = if (running) "● Floating bubble is running" else "○ Floating bubble is stopped"
@@ -399,6 +526,11 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { requestOverlayPermission() }
         }
         permBox.addView(overlayButton)
+        notificationButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "Allow notifications"
+            setOnClickListener { requestNotificationPermissionOrSettings() }
+        }
+        permBox.addView(notificationButton)
         root.addView(permCard)
 
         // --- Control card ---
@@ -486,4 +618,17 @@ class MainActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
+
+    companion object {
+        private const val STATE_START_PENDING = "state_start_pending"
+        private const val STATE_NOTIFICATION_ASKED = "state_notification_asked"
+        private const val STATE_OVERLAY_REQUESTED = "state_overlay_requested"
+        private const val STATE_NOTIFICATION_DENIED_ONCE = "state_notification_denied_once"
+
+        /**
+         * Application-lifetime scope for persisting the API key. It must not be tied to the
+         * Activity: the save started in onPause has to finish even if the Activity is destroyed.
+         */
+        private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    }
 }
