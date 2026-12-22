@@ -31,7 +31,9 @@ class SettingsStore(context: Context) {
 
     var model: String
         get() = prefs.getString(KEY_MODEL, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_MODEL
-        set(value) = prefs.edit().putString(KEY_MODEL, value.trim().ifEmpty { DEFAULT_MODEL }).apply()
+        set(value) = prefs.edit()
+            .putString(KEY_MODEL, GeminiApiClient.normalizeModelId(value).ifEmpty { DEFAULT_MODEL })
+            .apply()
 
     var prompt: String
         get() = prefs.getString(KEY_PROMPT, null)?.takeIf { it.isNotBlank() } ?: DEFAULT_PROMPT

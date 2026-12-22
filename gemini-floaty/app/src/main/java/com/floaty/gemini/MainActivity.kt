@@ -23,6 +23,10 @@ import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -198,6 +202,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Loads the models available to the user's API key and lets them pick one. */
+    private fun chooseModel(button: MaterialButton) {
+        val key = apiKeyInput.text?.toString().orEmpty().trim()
+        if (key.isEmpty()) {
+            apiKeyLayout.error = "Enter your Gemini API key first"
+            apiKeyInput.requestFocus()
+            return
+        }
+        apiKeyLayout.error = null
+        val originalText = button.text
+        button.isEnabled = false
+        button.text = "Loading models…"
+        lifecycleScope.launch {
+            try {
+                val models = GeminiApiClient().listModels(key)
+                if (models.isEmpty()) {
+                    toast("No models available for this API key.")
+                    return@launch
+                }
+                val current = GeminiApiClient.normalizeModelId(modelInput.text?.toString().orEmpty())
+                val labels = models.map { m ->
+                    val mark = if (m.id == current) "✓ " else ""
+                    "$mark${m.displayName}\n${m.id}"
+                }.toTypedArray()
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle("Choose a model (${models.size})")
+                    .setItems(labels) { _, which ->
+                        val chosen = models[which]
+                        modelInput.setText(chosen.id)
+                        settings.model = chosen.id
+                        toast("Model set to ${chosen.displayName}")
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast("Could not load models: ${e.message}")
+            } finally {
+                button.isEnabled = true
+                button.text = originalText
+            }
+        }
+    }
+
     private fun refreshStatus() {
         if (!::overlayStatus.isInitialized) return
         val overlayOk = Settings.canDrawOverlays(this)
@@ -280,10 +329,20 @@ class MainActivity : AppCompatActivity() {
             }
         })
 
-        val modelLayout = textField("Model (e.g. ${SettingsStore.DEFAULT_MODEL})")
+        val modelLayout = textField("Model ID (e.g. ${SettingsStore.DEFAULT_MODEL})")
         modelInput = modelLayout.editText as TextInputEditText
         modelInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         settingsBox.addView(modelLayout)
+
+        val chooseModelButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle)
+        chooseModelButton.apply {
+            text = "Choose model (all models your key can use)"
+            isAllCaps = false
+            setOnClickListener { chooseModel(this) }
+        }
+        settingsBox.addView(chooseModelButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(8) })
 
         val promptLayout = textField("Prompt sent with each screenshot")
         promptInput = promptLayout.editText as TextInputEditText
