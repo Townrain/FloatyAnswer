@@ -12,7 +12,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.floaty.gemini"
+        applicationId = "com.floaty.gemini.offline"
         minSdk = 26
         targetSdk = 35
         versionCode = versionCodeOverride ?: 6

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Floaty Gemini</string>
+    <string name="app_name">Floaty Gemini Offline</string>
     <string name="notif_channel_name">Floating assistant</string>
     <string name="notif_title">Floaty Gemini is running</string>
     <string name="notif_text">Tap the bubble to capture the screen and ask Gemini.</string>
