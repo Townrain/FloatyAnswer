@@ -181,9 +181,11 @@ class OfflineEngine(private val context: Context) {
                         "\"Download offline translator\" sa app."
                 )
             }
-            return text.split("\n\n").joinToString("\n\n") { paragraph ->
-                if (paragraph.isBlank()) paragraph else translator.translate(paragraph).await()
+            val translated = ArrayList<String>()
+            for (paragraph in text.split("\n\n")) {
+                translated.add(if (paragraph.isBlank()) paragraph else translator.translate(paragraph).await())
             }
+            return translated.joinToString("\n\n")
         } finally {
             translator.close()
         }
