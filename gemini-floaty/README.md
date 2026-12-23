@@ -47,3 +47,16 @@ If the `FLOATY_KEYSTORE_*` secrets are not configured (for example in a fork), t
 ### Version
 
 The version defaults to `versionCode` 3 / `versionName` 1.2.0. Override them with the environment variables `FLOATY_VERSION_CODE` (positive integer) and `FLOATY_VERSION_NAME`. The workflow sets `FLOATY_VERSION_CODE=${{ github.run_number }}` and `FLOATY_VERSION_NAME=1.2.0-build.${{ github.run_number }}` and names the artifacts `FloatyGemini-v<versionName>.apk`, `FloatyGemini-v<versionName>-unsigned.apk` and `FloatyGemini-v<versionName>-debug.apk`. Pre-release tags remain `floaty-gemini-build-<run_number>`.
+
+## Offline mode
+
+The **Online / Offline** card picks which engine answers:
+
+- **Auto** (default): uses the Gemini API when there is internet and an API key. Otherwise it uses the on-device engine. If the connection drops during a request, it also falls back to the on-device engine.
+- **Online**: always uses the Gemini API.
+- **Offline**: always uses the on-device engine.
+
+The on-device engine reads the text in the selection with ML Kit OCR. It translates that text to Tagalog, or to English if the text is already Tagalog.
+
+1. While online, tap **Download offline translator** (about 30 MB, ML Kit English ↔ Tagalog). This alone is enough for offline translation, but it sounds literal.
+2. Optional: import **Gemma 3 1B** (`gemma3-1b-it-int4.task`, about 550 MB, from <https://huggingface.co/litert-community/Gemma3-1B-IT>) with **Choose Gemma model file**. Gemma runs on the phone through MediaPipe LLM Inference. It gives natural, emotional translations rather than robotic ones, and it fits a 4 GB phone. If Gemma fails or the phone runs low on memory, ML Kit is used instead.

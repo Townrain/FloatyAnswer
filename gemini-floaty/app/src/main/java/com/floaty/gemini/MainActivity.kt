@@ -107,6 +107,17 @@ class MainActivity : AppCompatActivity() {
             if (startPending) continueStartFlow()
         }
 
+    private lateinit var offlineStatus: TextView
+    private lateinit var downloadTranslatorButton: MaterialButton
+    private lateinit var importModelButton: MaterialButton
+    private lateinit var removeModelButton: MaterialButton
+    private var modelImportRunning = false
+
+    private val modelPickerLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importModel(uri)
+        }
+
     private val screenCaptureLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             startPending = false
@@ -142,6 +153,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        refreshOfflineStatus()
         // The Activity can be recreated while the system overlay-permission screen is open, in
         // which case the launcher result may be delivered to the old instance only. Resume the
         // pending flow here once the permission has been granted.
@@ -176,8 +188,8 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val key = apiKeyInput.text?.toString().orEmpty()
-        if (key.isBlank()) {
-            apiKeyLayout.error = "Enter your Gemini API key"
+        if (key.isBlank() && settings.engineMode == SettingsStore.MODE_ONLINE) {
+            apiKeyLayout.error = "Enter your Gemini API key (or choose Offline / Auto mode below)"
             apiKeyInput.requestFocus()
             return
         }
@@ -509,6 +521,9 @@ class MainActivity : AppCompatActivity() {
         settingsBox.addView(settingsButtons)
         root.addView(settingsCard)
 
+        // --- Offline card ---
+        root.addView(buildOfflineCard())
+
         // --- Permissions card ---
         val permCard = card()
         val permBox = cardContent(permCard, "Permissions")
@@ -573,6 +588,211 @@ class MainActivity : AppCompatActivity() {
         return scroll
     }
 
+    // ------------------------------------------------------------------------------------------
+    // Offline mode
+    // ------------------------------------------------------------------------------------------
+
+    private fun buildOfflineCard(): MaterialCardView {
+        val offlineCard = card()
+        val box = cardContent(offlineCard, "Online / Offline")
+
+        box.addView(TextView(this).apply {
+            text = "Offline mode reads the text on screen and translates it on your phone: " +
+                "to Tagalog, or to English if it is already Tagalog. It works without internet."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, 0, 0, dp(6))
+        })
+
+        val group = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.VERTICAL }
+        val options = listOf(
+            SettingsStore.MODE_AUTO to "Auto: online when there is internet, offline when there isn't",
+            SettingsStore.MODE_ONLINE to "Online: Gemini API (needs API key + internet)",
+            SettingsStore.MODE_OFFLINE to "Offline: always on-device (translation only)"
+        )
+        val current = settings.engineMode
+        options.forEach { (mode, label) ->
+            val rb = com.google.android.material.radiobutton.MaterialRadioButton(this).apply {
+                id = View.generateViewId()
+                text = label
+                tag = mode
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            }
+            group.addView(rb)
+            if (mode == current) rb.isChecked = true
+        }
+        group.setOnCheckedChangeListener { g, checkedId ->
+            val mode = g.findViewById<View>(checkedId)?.tag as? String ?: return@setOnCheckedChangeListener
+            settings.engineMode = mode
+            if (mode != SettingsStore.MODE_ONLINE) apiKeyLayout.error = null
+        }
+        box.addView(group)
+
+        offlineStatus = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        box.addView(offlineStatus)
+
+        val fullWidth = {
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+
+        downloadTranslatorButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "1. Download offline translator (~30 MB, needs internet once)"
+            isAllCaps = false
+            setOnClickListener { downloadTranslator() }
+        }
+        box.addView(downloadTranslatorButton, fullWidth())
+
+        box.addView(TextView(this).apply {
+            text = "Optional, for natural Tagalog that keeps the emotion (not robotic): import the " +
+                "Gemma 3 1B model (file gemma3-1b-it-int4.task, about 550 MB). Download it from " +
+                "Hugging Face (free account; accept the Gemma license), then pick the file here. " +
+                "It fits a 4 GB phone but the first answer can take 10–30 seconds."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(0, dp(10), 0, dp(4))
+        })
+        box.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Open Gemma 3 1B download page"
+            isAllCaps = false
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GEMMA_DOWNLOAD_URL)))
+                } catch (e: Exception) {
+                    toast("No browser available")
+                }
+            }
+        }, fullWidth())
+        importModelButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = "2. Choose Gemma model file (.task)"
+            isAllCaps = false
+            setOnClickListener {
+                if (!modelImportRunning) modelPickerLauncher.launch(arrayOf("*/*"))
+            }
+        }
+        box.addView(importModelButton, fullWidth())
+        removeModelButton = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = "Remove Gemma model (free up space)"
+            isAllCaps = false
+            setOnClickListener {
+                OfflineEngine.modelTarget(this@MainActivity).delete()
+                settings.offlineModelName = ""
+                refreshOfflineStatus()
+            }
+        }
+        box.addView(removeModelButton, fullWidth())
+        return offlineCard
+    }
+
+    private fun refreshOfflineStatus() {
+        if (!::offlineStatus.isInitialized) return
+        lifecycleScope.launch {
+            val translatorReady = OfflineEngine.translatorModelsReady()
+            val model = OfflineEngine.modelFile(this@MainActivity)
+            val modelLine = if (model != null) {
+                val name = settings.offlineModelName.ifBlank { model.name }
+                "✓  Gemma model: $name (${model.length() / (1024 * 1024)} MB)"
+            } else {
+                "○  Gemma model: not imported (ML Kit will be used)"
+            }
+            offlineStatus.text = (if (translatorReady) "✓  Offline translator: ready" else "✗  Offline translator: not downloaded") +
+                "\n" + modelLine
+            downloadTranslatorButton.visibility = if (translatorReady) View.GONE else View.VISIBLE
+            removeModelButton.visibility = if (model != null && !modelImportRunning) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun downloadTranslator() {
+        downloadTranslatorButton.isEnabled = false
+        val original = downloadTranslatorButton.text
+        downloadTranslatorButton.text = "Downloading…"
+        lifecycleScope.launch {
+            try {
+                OfflineEngine.downloadTranslatorModels()
+                toast("Offline translator downloaded")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                toast("Download failed: ${e.message}. Check your internet connection.")
+            } finally {
+                downloadTranslatorButton.isEnabled = true
+                downloadTranslatorButton.text = original
+                refreshOfflineStatus()
+            }
+        }
+    }
+
+    /** Copies the picked model into app storage, because the LLM engine needs a real file path. */
+    private fun importModel(uri: Uri) {
+        val name = queryDisplayName(uri) ?: "model.task"
+        if (!name.endsWith(".task", ignoreCase = true) && !name.endsWith(".bin", ignoreCase = true)) {
+            toast("Please choose a .task model file (e.g. gemma3-1b-it-int4.task).")
+            return
+        }
+        modelImportRunning = true
+        importModelButton.isEnabled = false
+        removeModelButton.visibility = View.GONE
+        val original = importModelButton.text
+        lifecycleScope.launch {
+            try {
+                val target = OfflineEngine.modelTarget(this@MainActivity)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    target.parentFile?.mkdirs()
+                    val total = querySize(uri)
+                    if (total > 0 && target.parentFile!!.usableSpace < total + 50L * 1024 * 1024) {
+                        throw java.io.IOException("Not enough free space (needs ${total / (1024 * 1024)} MB)")
+                    }
+                    val temp = java.io.File(target.parentFile, target.name + ".part")
+                    contentResolver.openInputStream(uri).use { input ->
+                        requireNotNull(input) { "Could not open the file" }
+                        temp.outputStream().use { out ->
+                            val buffer = ByteArray(1024 * 1024)
+                            var copied = 0L
+                            var lastPercent = -1
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                out.write(buffer, 0, n)
+                                copied += n
+                                val percent = if (total > 0) ((copied * 100) / total).toInt() else -1
+                                if (percent != lastPercent) {
+                                    lastPercent = percent
+                                    val label = if (percent >= 0) "Importing… $percent%" else "Importing… ${copied / (1024 * 1024)} MB"
+                                    runOnUiThread { importModelButton.text = label }
+                                }
+                            }
+                        }
+                    }
+                    if (target.exists()) target.delete()
+                    if (!temp.renameTo(target)) throw java.io.IOException("Could not save the model file")
+                }
+                settings.offlineModelName = name
+                toast("Gemma model imported. Offline translations will now sound natural.")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                java.io.File(OfflineEngine.modelTarget(this@MainActivity).path + ".part").delete()
+                toast("Import failed: ${e.message}")
+            } finally {
+                modelImportRunning = false
+                importModelButton.isEnabled = true
+                importModelButton.text = original
+                refreshOfflineStatus()
+            }
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? =
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+
+    private fun querySize(uri: Uri): Long =
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
+            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
+        } ?: -1L
+
     private fun card(): MaterialCardView = MaterialCardView(this).apply {
         radius = dp(16).toFloat()
         cardElevation = dp(1).toFloat()
@@ -622,6 +842,7 @@ class MainActivity : AppCompatActivity() {
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value.toFloat(), resources.displayMetrics).toInt()
 
     companion object {
+        private const val GEMMA_DOWNLOAD_URL = "https://huggingface.co/litert-community/Gemma3-1B-IT"
         private const val STATE_START_PENDING = "state_start_pending"
         private const val STATE_NOTIFICATION_ASKED = "state_notification_asked"
         private const val STATE_OVERLAY_REQUESTED = "state_overlay_requested"

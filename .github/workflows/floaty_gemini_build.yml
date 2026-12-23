@@ -18,7 +18,7 @@ concurrency:
 env:
   # Version injected into the build (app/build.gradle.kts reads FLOATY_VERSION_CODE / FLOATY_VERSION_NAME).
   FLOATY_VERSION_CODE: ${{ github.run_number }}
-  FLOATY_VERSION_NAME: 1.4.0-build.${{ github.run_number }}
+  FLOATY_VERSION_NAME: 1.5.0-build.${{ github.run_number }}
 
 jobs:
   build:
@@ -150,5 +150,5 @@ jobs:
           body: |
             Floaty Gemini – floating Gemini screen assistant.
             Install `FloatyGemini-v${{ needs.build.outputs.version_name }}.apk` on your phone (allow "Install unknown apps").
-            Version code ${{ github.run_number }} (1.4.0-build.${{ github.run_number }}).
+            Version code ${{ github.run_number }} (1.5.0-build.${{ github.run_number }}).
             Built from ${{ github.sha }}.

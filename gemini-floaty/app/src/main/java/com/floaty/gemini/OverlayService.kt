@@ -74,6 +74,7 @@ class OverlayService : LifecycleService() {
     private lateinit var windowManager: WindowManager
     private lateinit var settings: SettingsStore
     private val geminiClient = GeminiApiClient()
+    private val offlineEngine by lazy { OfflineEngine(applicationContext) }
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // --- Screen capture state ---
@@ -437,8 +438,12 @@ class OverlayService : LifecycleService() {
             // Reading the key decrypts it through the Android Keystore, which must not run on
             // the main thread (and may return "" when no usable key is stored).
             val apiKey = settings.loadApiKey().orEmpty()
-            if (apiKey.isBlank()) {
-                showResult(title = "Setup needed", body = "Open Floaty Gemini and enter your Gemini API key.", isError = true)
+            if (settings.engineMode == SettingsStore.MODE_ONLINE && apiKey.isBlank()) {
+                showResult(
+                    title = "Setup needed",
+                    body = "Open Floaty Gemini and enter your Gemini API key, or switch to Offline/Auto mode.",
+                    isError = true
+                )
                 return@launch
             }
             val bitmap = captureScreen()
@@ -462,14 +467,33 @@ class OverlayService : LifecycleService() {
         setBubbleLoading(true)
         showLoadingPanel()
         try {
-            val answer = geminiClient.analyzeImage(
-                apiKey = apiKey,
-                model = settings.model,
-                prompt = prompt,
-                image = image
-            )
-            lastAnswer = answer
-            showResult(title = "Gemini", body = answer, isError = false)
+            val mode = settings.engineMode
+            val goOffline = when (mode) {
+                SettingsStore.MODE_OFFLINE -> true
+                SettingsStore.MODE_ONLINE -> false
+                else -> apiKey.isBlank() || !OfflineEngine.isOnline(this)
+            }
+            if (goOffline) {
+                runOffline(image)
+            } else {
+                try {
+                    val answer = geminiClient.analyzeImage(
+                        apiKey = apiKey,
+                        model = settings.model,
+                        prompt = prompt,
+                        image = image
+                    )
+                    lastAnswer = answer
+                    showResult(title = "Gemini", body = answer, isError = false)
+                } catch (e: GeminiException) {
+                    // In Auto mode a dropped connection falls back to the on-device engine.
+                    if (mode == SettingsStore.MODE_AUTO && e.cause is java.io.IOException) {
+                        runOffline(image)
+                    } else {
+                        throw e
+                    }
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: GeminiException) {
@@ -481,6 +505,12 @@ class OverlayService : LifecycleService() {
             image.recycle()
             setBubbleLoading(false)
         }
+    }
+
+    private suspend fun runOffline(image: Bitmap) {
+        val result = offlineEngine.analyze(image)
+        lastAnswer = result.text
+        showResult(title = result.engineLabel, body = result.text, isError = false)
     }
 
     private fun buildPrompt(isCrop: Boolean): String {
@@ -1183,7 +1213,14 @@ class OverlayService : LifecycleService() {
             .build()
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // On a 4 GB phone the offline LLM is the biggest thing we hold; drop it under pressure.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) offlineEngine.closeWhenIdle()
+    }
+
     override fun onDestroy() {
+        offlineEngine.closeWhenIdle()
         isRunning = false
         // Stop listening for projection revocation before tearing the session down, so an
         // onStop() delivered by our own mediaProjection.stop() below cannot re-enter stopSelf().
