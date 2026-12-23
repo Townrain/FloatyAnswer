@@ -95,6 +95,8 @@ class OverlayService : LifecycleService() {
     private var bubbleView: FrameLayout? = null
     private var bubbleIcon: ImageView? = null
     private var bubbleProgress: ProgressBar? = null
+    private var bubbleBadge: View? = null
+    private var resultCollapsed = false
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var resultView: View? = null
     private var resultText: TextView? = null
@@ -418,6 +420,12 @@ class OverlayService : LifecycleService() {
     // ------------------------------------------------------------------------------------------
 
     private fun onBubbleClicked() {
+        // While an answer card exists, the bubble only hides/shows it. The card stays until
+        // the user closes it with ✕; only then does a tap start a new scan.
+        if (resultView != null && selectionRoot == null) {
+            setResultCollapsed(!resultCollapsed)
+            return
+        }
         if (analysisJob?.isActive == true) {
             toast("Still working on the last screenshot…")
             return
@@ -677,6 +685,18 @@ class OverlayService : LifecycleService() {
             visibility = View.GONE
         }
         container.addView(progress, FrameLayout.LayoutParams(size - dp(10), size - dp(10), Gravity.CENTER))
+        val badge = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#34A853"))
+                setStroke(dp(2), Color.WHITE)
+            }
+            visibility = View.GONE
+        }
+        container.addView(badge, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(3)
+            marginEnd = dp(3)
+        })
 
         val metrics = currentScreenMetrics()
         val params = WindowManager.LayoutParams(
@@ -706,6 +726,7 @@ class OverlayService : LifecycleService() {
         bubbleView = container
         bubbleIcon = icon
         bubbleProgress = progress
+        bubbleBadge = badge
         bubbleParams = params
     }
 
@@ -794,9 +815,26 @@ class OverlayService : LifecycleService() {
     }
 
     private fun setOverlaysHidden(hidden: Boolean) {
-        val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-        bubbleView?.visibility = visibility
-        resultView?.visibility = visibility
+        bubbleView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        resultView?.visibility = if (hidden || resultCollapsed) View.GONE else View.VISIBLE
+    }
+
+    /** Hides or shows the answer card without discarding it. */
+    private fun setResultCollapsed(collapsed: Boolean) {
+        val view = resultView ?: return
+        resultCollapsed = collapsed
+        if (collapsed) {
+            view.animate().alpha(0f).setDuration(120).withEndAction {
+                if (resultCollapsed) view.visibility = View.GONE
+            }.start()
+        } else {
+            view.animate().cancel()
+            view.alpha = 0f
+            view.visibility = View.VISIBLE
+            view.animate().alpha(1f).setDuration(120).start()
+        }
+        // A small dot on the bubble shows that a hidden answer is waiting.
+        bubbleBadge?.visibility = if (collapsed) View.VISIBLE else View.GONE
     }
 
     // ------------------------------------------------------------------------------------------
@@ -952,6 +990,8 @@ class OverlayService : LifecycleService() {
         // to copy; clearing lastAnswer also stops Copy from ever exposing a stale answer.
         if (isError) lastAnswer = ""
         if (!ensureResultPanel()) return
+        // A new answer always shows itself, even if the card was hidden while loading.
+        if (resultCollapsed) setResultCollapsed(false)
         resultTitle?.text = title
         resultTitle?.setTextColor(if (isError) Color.parseColor("#D93025") else Color.parseColor("#1A73E8"))
         resultLoading?.visibility = View.GONE
@@ -962,6 +1002,8 @@ class OverlayService : LifecycleService() {
     }
 
     private fun removeResultPanel() {
+        resultCollapsed = false
+        bubbleBadge?.visibility = View.GONE
         removeViewSafely(resultView)
         resultView = null
         resultText = null
@@ -1080,6 +1122,7 @@ class OverlayService : LifecycleService() {
             val title = resultTitle?.text?.toString().orEmpty()
             val body = resultText?.text
             val isError = resultIsError
+            val wasCollapsed = resultCollapsed
             removeResultPanel()
             if (wasLoading) {
                 showLoadingPanel()
@@ -1093,6 +1136,11 @@ class OverlayService : LifecycleService() {
                 resultText?.text = body
                 resultIsError = isError
                 resultCopyButton?.visibility = if (!isError && lastAnswer.isNotBlank()) View.VISIBLE else View.GONE
+            }
+            if (wasCollapsed) {
+                resultView?.visibility = View.GONE
+                resultCollapsed = true
+                bubbleBadge?.visibility = View.VISIBLE
             }
         }
     }
@@ -1147,6 +1195,7 @@ class OverlayService : LifecycleService() {
         removeResultPanel()
         removeViewSafely(bubbleView)
         bubbleView = null
+        bubbleBadge = null
 
         try {
             virtualDisplay?.release()

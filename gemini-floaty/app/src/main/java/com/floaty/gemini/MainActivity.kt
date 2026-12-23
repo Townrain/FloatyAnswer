@@ -562,7 +562,9 @@ class MainActivity : AppCompatActivity() {
                 "2. Open any app with a question on screen.\n" +
                 "3. Tap the bubble, then circle or doodle over what you want to ask about. " +
                 "It is sent automatically and the answer appears in a floating card. Press Back to cancel.\n" +
-                "4. Drag the bubble to move it; long-press it to stop."
+                "4. While an answer is open, tap the bubble to hide it and tap again to show it. " +
+                "The answer stays until you press ✕; after that, a tap scans again.\n" +
+                "5. Drag the bubble to move it; long-press it to stop."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(10), 0, 0)
         })

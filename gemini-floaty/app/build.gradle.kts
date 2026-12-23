@@ -15,8 +15,8 @@ android {
         applicationId = "com.floaty.gemini"
         minSdk = 26
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 4
-        versionName = versionNameOverride ?: "1.3.0"
+        versionCode = versionCodeOverride ?: 5
+        versionName = versionNameOverride ?: "1.4.0"
     }
 
     signingConfigs {
