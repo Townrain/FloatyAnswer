@@ -1,6 +1,5 @@
 package com.hwb.aianswerer.models
 
-import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.providers.ProviderStorage
 
 /**
@@ -9,7 +8,7 @@ import com.hwb.aianswerer.providers.ProviderStorage
  *
  * 判断优先级：
  * 1. 用户在模型页面自定义的单模型配置（CustomModelConfig）
- * 2. 上游 deepseek-ai/deepseek-harness 同步的目录元数据（provider_data.json）
+ * 2. 单一模型目录元数据（assets/provider_data.json 及在线同步结果）
  * 3. 内置正则白名单兜底
  *
  * 上游同步命令: node scripts/sync_deepseek_harness_catalog.mjs
@@ -149,54 +148,11 @@ object ModelCapabilityChecker {
         RegexOption.IGNORE_CASE
     )
 
-    // 缓存动态白名单，避免每次都从 AppConfig 读取
-    private var cachedDynamicModels: List<String>? = null
-    private var cachedDynamicExcluded: List<String>? = null
-
     /**
-     * 获取合并后的视觉模型白名单（硬编码 + 动态更新）
-     */
-    private fun getAllowedModels(): List<String> {
-        val dynamic = getDynamicModels()
-        return if (dynamic.isEmpty()) {
-            VISION_ALLOWED_MODELS
-        } else {
-            VISION_ALLOWED_MODELS + dynamic
-        }
-    }
-
-    /**
-     * 获取合并后的排除列表（硬编码 + 动态更新）
-     */
-    private fun getExcludedModels(): List<String> {
-        val dynamic = getDynamicExcluded()
-        return if (dynamic.isEmpty()) {
-            VISION_EXCLUDED_MODELS
-        } else {
-            VISION_EXCLUDED_MODELS + dynamic
-        }
-    }
-
-    private fun getDynamicModels(): List<String> {
-        if (cachedDynamicModels == null) {
-            cachedDynamicModels = AppConfig.getDynamicVisionModels()
-        }
-        return cachedDynamicModels ?: emptyList()
-    }
-
-    private fun getDynamicExcluded(): List<String> {
-        if (cachedDynamicExcluded == null) {
-            cachedDynamicExcluded = AppConfig.getDynamicVisionExcluded()
-        }
-        return cachedDynamicExcluded ?: emptyList()
-    }
-
-    /**
-     * 清除缓存，当动态白名单更新后调用
+     * 清除能力判断相关缓存（保留公共入口供目录同步后调用）
      */
     fun invalidateCache() {
-        cachedDynamicModels = null
-        cachedDynamicExcluded = null
+        // 单一数据源架构下目录索引由 ProviderStorage 自动随写入刷新，此处保留兼容性入口
     }
 
     /**
@@ -208,7 +164,7 @@ object ModelCapabilityChecker {
 
     /**
      * 判断是否支持视觉（多模态模型，同时支持语言和视觉）
-     * 优先级：1. 用户在模型设置中显式勾选的 inputModalities；2. deepseek-harness 上游目录元数据；3. 正则白名单兜底
+     * 优先级：1. 用户在模型设置中显式勾选的 inputModalities；2. 上游目录元数据；3. 正则白名单兜底
      */
     fun isVisionModel(modelId: String): Boolean {
         if (modelId.isBlank()) return false
@@ -220,10 +176,8 @@ object ModelCapabilityChecker {
             ?.let { return it.any { m -> m.equals("image", ignoreCase = true) } }
 
         val normalizedId = getLowerBaseModelName(modelId)
-        val allowed = getAllowedModels()
-        val excluded = getExcludedModels()
         val regex = Regex(
-            "\\b(?!(?:${excluded.joinToString("|")})\\b)(${allowed.joinToString("|")})\\b",
+            "\\b(?!(?:${VISION_EXCLUDED_MODELS.joinToString("|")})\\b)(${VISION_ALLOWED_MODELS.joinToString("|")})\\b",
             RegexOption.IGNORE_CASE
         )
         return regex.containsMatchIn(normalizedId)

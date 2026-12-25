@@ -232,9 +232,11 @@ class FloatingWindowViewModel : ViewModel() {
         override fun onTextRecognized(text: String, visionResult: VisionFilterResult?) {
             onTextRecognized(text, visionResult, answerFetcher)
         }
-        override fun onDirectAnswersReady(answers: List<AIAnswer>) {
+        override fun captureCurrentGeneration(): Int = captureGeneration
+
+        override fun onDirectAnswersReady(answers: List<AIAnswer>, expectedGeneration: Int?) {
             val autoCopy = AppConfig.getAutoCopy()
-            val gen = nextGeneration()
+            val gen = expectedGeneration ?: captureGeneration
             vmScope.launch {
                 if (!isCurrentGeneration(gen)) {
                     AppLog.d("VM", "drop stale direct VLM answer (gen=$gen, current=$captureGeneration)")

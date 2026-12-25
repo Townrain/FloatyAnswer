@@ -1203,21 +1203,24 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         val gapPx = (FWDims.quickPanelGap.value * density).toInt()
 
         val bP = windowMgr.bParams ?: return
-        val bW = bP.width.coerceAtLeast(1)
-        val bH = bP.height.coerceAtLeast(1)
+        val estW = ((FWDims.quickBtnSize.value * 5 + FWDims.quickBtnSpacing.value * 4 +
+            FWDims.quickPanelHPadding.value * 2 + FWDims.quickPanelGap.value + 8f) * density).toInt()
+        val estH = ((FWDims.quickBtnSize.value + FWDims.quickPanelVPadding.value * 2 + 16f) * density).toInt()
+        val effectiveW = if (bP.width > 0) bP.width else estW
+        val effectiveH = if (bP.height > 0) bP.height else estH
 
         val bX = if (isLeft) {
             aParams.x + aParams.width + gapPx
         } else {
-            aParams.x - bW - gapPx
+            aParams.x - effectiveW - gapPx
         }
-        val bY = aParams.y + (aParams.height - bH) / 2
+        val bY = aParams.y + (aParams.height - effectiveH) / 2
 
         windowMgr.updateLayoutB(
             windowX = bX,
             windowY = bY,
-            width = bW,
-            height = bH,
+            width = if (bP.width > 0) bP.width else android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            height = if (bP.height > 0) bP.height else android.view.WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
             screenW = screenW,
             screenH = screenH

@@ -30,11 +30,16 @@ class JsonAnswerExtractor(
         }
 
         // 统一出口：剥离 answer 值中的题号前缀（模型按录制 prompt 标注题号但常放错位置，如 answer:"第2题：C"）
+        // 同时防御 Gson 缺失字段导致 ai.answer / ai.question 为 null 的情况
         fun List<AIAnswer>.sanitized(): List<AIAnswer> = map { ai ->
-            val clean = stripQuestionNumberPrefix(ai.answer)
+            @Suppress("SENSELESS_COMPARISON")
+            val safeAnswer = if (ai.answer == null) "" else ai.answer
+            @Suppress("SENSELESS_COMPARISON")
+            val safeQuestion = if (ai.question == null) "" else ai.question
+            val clean = stripQuestionNumberPrefix(safeAnswer)
             // 不用 copy()：gson 缺失字段时 questionType 可能为 null，copy 会 NPE
-            if (clean == ai.answer) ai
-            else AIAnswer(ai.question, ai.questionType, clean, ai.options)
+            if (clean == ai.answer && safeQuestion == ai.question) ai
+            else AIAnswer(safeQuestion, ai.questionType, clean, ai.options)
         }
 
         // 策略1：直接解析原文（AI 通常返回干净 JSON）

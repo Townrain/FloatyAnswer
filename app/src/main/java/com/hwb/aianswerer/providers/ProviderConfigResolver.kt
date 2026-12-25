@@ -33,10 +33,13 @@ object ProviderConfigResolver {
                     val resolved = mergedProviders.firstOrNull { it.id == target.id }
                         ?: target.takeIf { it.apiHost.isNotBlank() && it.apiKey.isNotBlank() }
                     if (resolved != null) return resolved
-                    // 目标厂商不完整时，只允许回退到同样持有该模型的厂商：
+                    // 目标厂商不完整时，只允许回退到同样持有该模型的有效厂商（兼容内置目录与自定义厂商）：
                     // 否则会拿别的厂商的 Host/Key 去请求一个它并未选择的模型
                     mergedProviders.firstOrNull { it.selectedModels.contains(modelName) }
                         ?.let { return it }
+                    userConfigs.firstOrNull {
+                        it.selectedModels.contains(modelName) && it.apiHost.isNotBlank() && it.apiKey.isNotBlank()
+                    }?.let { return it }
                     return null
                 }
             }
@@ -117,6 +120,9 @@ object ProviderConfigResolver {
                     if (resolved != null) return resolved
                     allProviders.firstOrNull { it.selectedModels.contains(visionModel) }
                         ?.let { return it }
+                    userConfigs.firstOrNull {
+                        it.selectedModels.contains(visionModel) && it.apiHost.isNotBlank() && it.apiKey.isNotBlank()
+                    }?.let { return it }
                     return null
                 }
             }

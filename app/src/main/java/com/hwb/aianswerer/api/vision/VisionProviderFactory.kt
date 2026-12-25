@@ -45,7 +45,8 @@ object VisionProviderFactory {
         return when (providerId) {
             "openai_compat", "custom" -> {
                 val visionModel = AppConfig.getVisionModelName()
-                val modelOverride = ProviderStorage.findModelConfig(visionModel)
+                val activeProviderId = com.hwb.aianswerer.providers.ProviderConfigResolver.resolveVisionProvider()?.id
+                val modelOverride = ProviderStorage.findModelConfig(visionModel, activeProviderId)
                 val config = OpenAIVisionConfig(
                     baseUrl = AppConfig.getVisionBaseUrl(),
                     apiKey = AppConfig.getVisionApiKey(),

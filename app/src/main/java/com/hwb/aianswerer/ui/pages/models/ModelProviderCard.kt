@@ -112,24 +112,28 @@ internal fun ModelProviderCard(
                         Spacer(Modifier.weight(1f))
                         Text("点击任意行展开自定义参数", style = DW.LabelSmall.copy(color = t.osv.copy(alpha = 0.7f), fontSize = 10.sp))
                     }
+                    val selectedSet = ps.selectedModels.toSet()
                     ps.selectedModels.forEach { model ->
-                        EditableModelRow(
-                            t = t,
-                            modelId = model,
-                            config = ps.modelConfigs[model],
-                            expanded = expandedModelId == model,
-                            onToggleExpand = { expandedModelId = if (expandedModelId == model) null else model },
-                            onUpdateModel = { oldId, updated ->
-                                if (expandedModelId == oldId && updated.id != oldId) expandedModelId = updated.id
-                                onUpdateModel(oldId, updated)
-                            },
-                            onResetConfig = onResetModelConfig,
-                            onRemove = {
-                                if (expandedModelId == model) expandedModelId = null
-                                onRemoveModel(model)
-                            }
-                        )
-                        Spacer(Modifier.height(6.dp))
+                        key(model) {
+                            EditableModelRow(
+                                t = t,
+                                modelId = model,
+                                existingModelIds = selectedSet,
+                                config = ps.modelConfigs[model],
+                                expanded = expandedModelId == model,
+                                onToggleExpand = { expandedModelId = if (expandedModelId == model) null else model },
+                                onUpdateModel = { oldId, updated ->
+                                    if (expandedModelId == oldId && updated.id != oldId) expandedModelId = updated.id
+                                    onUpdateModel(oldId, updated)
+                                },
+                                onResetConfig = onResetModelConfig,
+                                onRemove = {
+                                    if (expandedModelId == model) expandedModelId = null
+                                    onRemoveModel(model)
+                                }
+                            )
+                            Spacer(Modifier.height(6.dp))
+                        }
                     }
                     Spacer(Modifier.height(4.dp))
                 }

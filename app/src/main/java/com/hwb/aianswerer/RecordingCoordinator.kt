@@ -286,10 +286,12 @@ class RecordingCoordinator(
         if (AppConfig.isVlmSameAsLlm()) {
             AppLog.enter("REC", "recordingProcessWithVlmDirect Q$captureIndex")
             activeJobCount.incrementAndGet()
+            var offlineFailed = false
             val directResult = try {
                 vlmSemaphore?.withPermit {
                     if (gen != sessionGeneration.get()) return@withPermit null
                     if (!OpenAIClient.isNetworkAvailable()) {
+                        offlineFailed = true
                         return@withPermit Result.failure<List<AIAnswer>>(Exception("网络不可用"))
                     }
                     val questionTypes = AppConfig.getQuestionTypes()
@@ -306,7 +308,10 @@ class RecordingCoordinator(
             } finally {
                 activeJobCount.getAndUpdate { if (it > 0) it - 1 else 0 }
             }
-            if (directResult == null) return
+            if (directResult == null) {
+                bitmap.recycle()
+                return
+            }
             directResult
                 .onSuccess { aiAnswers ->
                     bitmap.recycle()
@@ -332,6 +337,15 @@ class RecordingCoordinator(
                     }
                 }
                 .onFailure {
+                    if (offlineFailed) {
+                        bitmap.recycle()
+                        AppLog.w("REC", "VLM直答失败（网络不可用），跳过无意义的 OCR 降级")
+                        _failedCount.incrementAndGet()
+                        withContext(Dispatchers.Main) {
+                            callbacks.onError(callbacks.getString(R.string.error_network_unavailable))
+                        }
+                        return@onFailure
+                    }
                     AppLog.w("REC", "VLM直答失败，降级为OCR: ${it.message}")
                     withContext(Dispatchers.Main) {
                         callbacks.onError(callbacks.getString(R.string.status_vision_fallback))

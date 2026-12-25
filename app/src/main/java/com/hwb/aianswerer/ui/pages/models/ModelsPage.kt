@@ -8,10 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,9 +29,10 @@ import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.providers.ProviderSyncManager
+import com.hwb.aianswerer.ui.components.PremiumDialog
 import com.hwb.aianswerer.ui.pages.TestState
 import com.hwb.aianswerer.ui.theme.*
-import com.hwb.aianswerer.utils.ModelWhitelistUpdater
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -80,21 +81,24 @@ private fun persistProviderState(ps: ProviderState) {
     )
 }
 
-private fun buildInitialProviders(): List<ProviderState> {
+/**
+ * 从单一数据源（ProviderStorage 持有的 provider_data.json + 用户自定义配置）构建厂商列表。
+ * [draftOverrides] 用于在在线更新目录后保留用户尚未点击「保存」的 API Key / Custom Host 编辑态。
+ */
+private fun buildInitialProviders(
+    draftOverrides: Map<String, Pair<String, String>> = emptyMap()
+): List<ProviderState> {
     val catalogData = try { ProviderStorage.getProviderData() } catch (_: Exception) { null }
     val catalogById = catalogData?.providers?.associateBy { it.id } ?: emptyMap()
-    val dynamicProviderModels = try { AppConfig.getDynamicProviderModels() } catch (_: Exception) { emptyMap() }
-    val dynamicProviderConfigs = try { AppConfig.getDynamicProviderConfigs() } catch (_: Exception) { emptyList() }
-    val userCustomProviders = ProviderStorage.getCustomUserProviders()
+    val allUserConfigs = try { ProviderStorage.getAllUserConfigs() } catch (_: Exception) { emptyMap() }
+    val userCustomProviders = allUserConfigs.filter { (_, cfg) -> cfg.isCustomProvider }.toList()
 
     val defs = mutableListOf<Pair<ProviderDef, Boolean>>()
     val addedIds = mutableSetOf<String>()
 
     // 1. 默认自定义兼容入口置顶
-    MODEL_PROVIDERS.find { it.id == "custom" }?.let {
-        defs.add(it to false)
-        addedIds.add(it.id)
-    }
+    defs.add(DEFAULT_CUSTOM_PROVIDER to false)
+    addedIds.add(DEFAULT_CUSTOM_PROVIDER.id)
 
     // 2. 用户新建的多个自定义厂商紧随其后
     for ((cid, cfg) in userCustomProviders) {
@@ -112,62 +116,50 @@ private fun buildInitialProviders(): List<ProviderState> {
         }
     }
 
-    // 3. 上游 deepseek-harness provider_data.json 厂商（已按常用优先级排序）
+    // 3. 单一目录源 provider_data.json（已按常用优先级排序）
     for (entry in catalogData?.providers ?: emptyList()) {
         if (entry.id !in addedIds) {
-            val staticDef = MODEL_PROVIDERS.find { it.id == entry.id }
-            val catalogModels = entry.models.map { it.id }
-            val mergedModels = (catalogModels + (staticDef?.availableModels ?: emptyList())).distinct()
             defs.add(
                 ProviderDef(
                     id = entry.id,
                     name = entry.name,
                     type = mapProviderType(entry.type),
-                    apiHost = entry.apiHost.ifBlank { staticDef?.apiHost ?: "" },
-                    availableModels = mergedModels,
-                    officialUrl = entry.websites?.official ?: staticDef?.officialUrl,
-                    apiKeyUrl = entry.websites?.apiKey ?: staticDef?.apiKeyUrl
+                    apiHost = entry.apiHost,
+                    availableModels = entry.models.map { it.id },
+                    officialUrl = entry.websites?.official,
+                    apiKeyUrl = entry.websites?.apiKey
                 ) to false
             )
             addedIds.add(entry.id)
         }
     }
 
-    // 4. 其余静态预设厂商兜底
-    for (def in MODEL_PROVIDERS) {
-        if (def.id !in addedIds) {
-            defs.add(def to false)
-            addedIds.add(def.id)
-        }
-    }
-
-    // 5. 动态同步厂商
-    for (config in dynamicProviderConfigs) {
-        if (config.id !in addedIds) {
-            val dynamicModels = dynamicProviderModels[config.id] ?: emptyList()
+    // 4. 兜底保留用户已配置但不在目录中的历史厂商 ID，确保升级不丢配置
+    for ((uid, cfg) in allUserConfigs) {
+        if (uid !in addedIds) {
             defs.add(
                 ProviderDef(
-                    id = config.id,
-                    name = config.name,
-                    type = mapProviderType(config.type),
-                    apiHost = config.apiHost,
-                    availableModels = dynamicModels
-                ) to false
+                    id = uid,
+                    name = cfg.customDisplayName?.takeIf { it.isNotBlank() } ?: uid,
+                    type = mapProviderType(cfg.customProviderType),
+                    apiHost = cfg.customApiHost ?: "",
+                    availableModels = cfg.availableModels
+                ) to cfg.isCustomProvider
             )
-            addedIds.add(config.id)
+            addedIds.add(uid)
         }
     }
 
     return defs.map { (def, isCustom) ->
-        val saved = try { ProviderStorage.getUserConfig(def.id) } catch (_: Exception) { ProviderStorage.UserProviderConfig() }
-        val apiKey = try { ProviderStorage.getUserApiKey(def.id) } catch (_: Exception) { "" }
+        val saved = allUserConfigs[def.id] ?: ProviderStorage.UserProviderConfig()
+        val storedApiKey = try { ProviderStorage.getUserApiKey(def.id) } catch (_: Exception) { "" }
+        val draft = draftOverrides[def.id]
         val catalogModels = catalogById[def.id]?.models?.map { it.id } ?: emptyList()
-        val dynamicModels = dynamicProviderModels[def.id] ?: emptyList()
-        val allModels = (catalogModels + def.availableModels + saved.availableModels + dynamicModels).distinct()
+        val allModels = (catalogModels + def.availableModels + saved.availableModels + saved.selectedModels).distinct()
         ProviderState(
             def = def.copy(availableModels = allModels),
-            apiKey = apiKey,
-            customHost = saved.customApiHost ?: "",
+            apiKey = draft?.first ?: storedApiKey,
+            customHost = draft?.second ?: (saved.customApiHost ?: ""),
             enabled = saved.enabled,
             selectedModels = saved.selectedModels,
             modelConfigs = saved.modelConfigs,
@@ -184,7 +176,7 @@ private fun buildInitialProviders(): List<ProviderState> {
 fun ModelsPage(t: Th, onBack: () -> Unit) {
     var searchText by remember { mutableStateOf("") }
     var expandedId by remember { mutableStateOf<String?>(null) }
-    var whitelistUpdate by remember { mutableStateOf<WhitelistUpdateState>(WhitelistUpdateState.Idle) }
+    var catalogSync by remember { mutableStateOf<CatalogSyncState>(CatalogSyncState.Idle) }
     val scope = rememberCoroutineScope()
 
     val providers = remember { mutableStateListOf(*buildInitialProviders().toTypedArray()) }
@@ -194,9 +186,14 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
     var pickerProviderId by remember { mutableStateOf<String?>(null) }
     var manualAddProviderId by remember { mutableStateOf<String?>(null) }
     var showAddProviderDialog by remember { mutableStateOf(false) }
+    var pendingDeleteProvider by remember { mutableStateOf<ProviderState?>(null) }
 
-    val filtered = providers.filter {
-        searchText.isBlank() || it.def.name.contains(searchText, ignoreCase = true) || it.def.id.contains(searchText, ignoreCase = true)
+    val filtered = remember(providers.toList(), searchText) {
+        val q = searchText.trim()
+        if (q.isEmpty()) providers.toList()
+        else providers.filter {
+            it.def.name.contains(q, ignoreCase = true) || it.def.id.contains(q, ignoreCase = true)
+        }
     }
 
     val bringIntoViewRequesters = remember { mutableMapOf<String, BringIntoViewRequester>() }
@@ -231,7 +228,7 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
             ModelsSearchBar(t, searchText) { searchText = it }
             Spacer(Modifier.height(6.dp))
 
-            // 上游目录同步卡片（来源：deepseek-ai/deepseek-harness）
+            // 在线更新模型目录卡片
             Box(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)) {
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -255,32 +252,34 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
                         if (pressed) scale.snapTo(0.85f)
                         else scale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
                     }
-                    val isChecking = whitelistUpdate is WhitelistUpdateState.Checking
+                    val isChecking = catalogSync is CatalogSyncState.Checking
                     Box(
                         Modifier.scale(scale.value).clip(RoundedCornerShape(12.dp))
                             .background(if (isChecking) t.p.copy(alpha = 0.15f) else t.p.copy(alpha = if (t.isLight) 0.1f else 0.15f))
                             .border(1.dp, t.p.copy(alpha = if (t.isLight) 0.3f else 0.2f), RoundedCornerShape(12.dp))
                             .clickable(interactionSource = interaction, indication = null) {
                                 if (!isChecking) {
-                                    whitelistUpdate = WhitelistUpdateState.Checking
+                                    catalogSync = CatalogSyncState.Checking
                                     scope.launch {
-                                        val result = ModelWhitelistUpdater.checkUpdate()
+                                        val result = ProviderSyncManager.syncCatalog()
                                         if (result.success) {
                                             ModelCapabilityChecker.invalidateCache()
                                             catalogMeta = try { ProviderStorage.getProviderData() } catch (_: Exception) { null }
+                                            // 保留当前卡片中尚未点击「保存」的 API Key / Host 草稿
+                                            val unsavedDrafts = providers.associate { it.def.id to (it.apiKey to it.customHost) }
                                             providers.clear()
-                                            providers.addAll(buildInitialProviders())
-                                            whitelistUpdate = WhitelistUpdateState.Success(
-                                                result.visionCount,
-                                                result.excludedCount,
-                                                result.totalCount,
-                                                result.languageCount,
-                                                result.providerCount,
-                                                result.newProviderCount,
-                                                result.newModelCount
+                                            providers.addAll(buildInitialProviders(unsavedDrafts))
+                                            catalogSync = CatalogSyncState.Success(
+                                                alreadyUpToDate = result.alreadyUpToDate,
+                                                visionCount = result.visionCount,
+                                                totalCount = result.totalCount,
+                                                languageCount = result.languageCount,
+                                                providerCount = result.providerCount,
+                                                newProviderCount = result.newProviderCount,
+                                                newModelCount = result.newModelCount
                                             )
                                         } else {
-                                            whitelistUpdate = WhitelistUpdateState.Fail(result.message)
+                                            catalogSync = CatalogSyncState.Fail(result.message)
                                         }
                                     }
                                 }
@@ -297,26 +296,38 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
                 }
             }
 
-            when (val state = whitelistUpdate) {
-                is WhitelistUpdateState.Success -> {
-                    val providerInfo = if (state.newProviderCount > 0) "新增 ${state.newProviderCount} 个厂商" else "共 ${state.providerCount} 厂商"
-                    val modelInfo = if (state.newModelCount > 0) "新增 ${state.newModelCount} 个模型" else "共 ${state.totalCount} 模型（已是最新）"
-                    Text("同步完成：$providerInfo，$modelInfo",
+            when (val state = catalogSync) {
+                is CatalogSyncState.Success -> {
+                    val text = if (state.alreadyUpToDate) {
+                        "已是最新目录：共 ${state.providerCount} 厂商，${state.totalCount} 模型"
+                    } else {
+                        val providerInfo = if (state.newProviderCount > 0) "新增 ${state.newProviderCount} 个厂商" else "共 ${state.providerCount} 厂商"
+                        val modelInfo = if (state.newModelCount > 0) "新增 ${state.newModelCount} 个模型" else "共 ${state.totalCount} 模型"
+                        "同步完成：$providerInfo，$modelInfo"
+                    }
+                    Text(
+                        text,
                         style = DW.BodySmall.copy(color = t.ok, fontSize = 11.sp),
-                        modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 4.dp))
+                        modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 4.dp)
+                    )
                 }
-                is WhitelistUpdateState.Fail -> {
-                    Text("同步失败：${state.msg}",
+                is CatalogSyncState.Fail -> {
+                    Text(
+                        "同步失败：${state.msg}",
                         style = DW.BodySmall.copy(color = t.err, fontSize = 11.sp),
-                        modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 4.dp))
+                        modifier = Modifier.padding(start = 24.dp, top = 4.dp, bottom = 4.dp)
+                    )
                 }
                 else -> {}
             }
 
             Spacer(Modifier.height(4.dp))
 
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 32.dp)) {
-                filtered.forEach { ps ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 32.dp)
+            ) {
+                items(items = filtered, key = { it.def.id }) { ps ->
                     val requester = bringIntoViewRequesters.getOrPut(ps.def.id) { BringIntoViewRequester() }
                     ModelProviderCard(
                         t = t,
@@ -377,12 +388,21 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
                             if (idx >= 0) {
                                 val current = providers[idx]
                                 val newId = updatedConfig.id.trim().ifEmpty { oldId }
-                                val newSelected = current.selectedModels.map { if (it == oldId) newId else it }.distinct()
+                                // 防止重命名碰撞误删其他已选模型
+                                if (newId != oldId && newId in current.selectedModels) {
+                                    return@ModelProviderCard
+                                }
+                                val newSelected = current.selectedModels.map { if (it == oldId) newId else it }
                                 val newConfigs = current.modelConfigs.toMutableMap().apply {
                                     remove(oldId)
                                     put(newId, updatedConfig.copy(id = newId))
                                 }
-                                val newAvailable = (current.def.availableModels + newId).distinct()
+                                // 仅在模型 ID 真正重命名时替换 availableModels 中的对应项，不累积残缺前缀
+                                val newAvailable = if (newId != oldId) {
+                                    (current.def.availableModels.map { if (it == oldId) newId else it } + newId).distinct()
+                                } else {
+                                    current.def.availableModels
+                                }
                                 val updated = current.copy(
                                     selectedModels = newSelected,
                                     modelConfigs = newConfigs,
@@ -390,6 +410,13 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
                                 )
                                 providers[idx] = updated
                                 persistProviderState(updated)
+                                // 若当前激活的 LLM 或 VLM 模型正好是被重命名的模型，同步更新 AppConfig
+                                if (newId != oldId) {
+                                    try {
+                                        if (AppConfig.getModelName() == oldId) AppConfig.saveModelName(newId)
+                                        if (AppConfig.getVisionModelName() == oldId) AppConfig.saveVisionModelName(newId)
+                                    } catch (_: Exception) {}
+                                }
                             }
                         },
                         onResetModelConfig = { targetModelId ->
@@ -414,11 +441,7 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
                             }
                         },
                         onDeleteProvider = if (ps.isUserCustomProvider) {
-                            {
-                                providers.removeAll { it.def.id == ps.def.id }
-                                ProviderStorage.deleteUserConfig(ps.def.id)
-                                if (expandedId == ps.def.id) expandedId = null
-                            }
+                            { pendingDeleteProvider = ps }
                         } else null
                     )
                 }
@@ -456,7 +479,6 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
                         val idx = providers.indexOfFirst { it.def.id == pid }
                         if (idx >= 0) {
                             val current = providers[idx]
-                            // 保留已有的预设目录模型 + 新拉取模型，避免未点刷新时清空预设列表
                             val mergedAvailable = (fetchedModels + current.def.availableModels + selected).distinct()
                             val keptConfigs = current.modelConfigs.filterKeys { it in selected }
                             val updated = current.copy(
@@ -512,13 +534,29 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
                         enabled = true,
                         isUserCustomProvider = true
                     )
-                    // 插入到默认 "custom" 卡片之后
                     val insertIdx = (providers.indexOfFirst { it.def.id == "custom" } + 1).coerceIn(0, providers.size)
                     providers.add(insertIdx, newState)
                     persistProviderState(newState)
                     expandedId = newId
                     showAddProviderDialog = false
                 }
+            )
+        }
+
+        pendingDeleteProvider?.let { target ->
+            PremiumDialog(
+                onDismiss = { pendingDeleteProvider = null },
+                title = "删除自定义厂商",
+                message = "确定要删除「${target.def.name}」及其 API Key 和自定义模型配置吗？",
+                confirmText = "删除",
+                onConfirm = {
+                    providers.removeAll { it.def.id == target.def.id }
+                    ProviderStorage.deleteUserConfig(target.def.id)
+                    if (expandedId == target.def.id) expandedId = null
+                    pendingDeleteProvider = null
+                },
+                dismissText = "取消",
+                onDismissAction = { pendingDeleteProvider = null }
             )
         }
     }

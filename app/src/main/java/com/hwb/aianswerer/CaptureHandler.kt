@@ -58,10 +58,16 @@ interface CaptureHandlerCallbacks {
     fun onTextRecognized(text: String, visionResult: VisionFilterResult?)
 
     /**
+     * Captures the current generation token before starting an async direct-VLM call
+     * so stale responses can be discarded without mutating generation counters on arrival.
+     */
+    fun captureCurrentGeneration(): Int = 0
+
+    /**
      * Called when VLM and LLM are the same model and the screenshot was answered directly
      * in a single multimodal call without forwarding a second time.
      */
-    fun onDirectAnswersReady(answers: List<AIAnswer>) {}
+    fun onDirectAnswersReady(answers: List<AIAnswer>, expectedGeneration: Int? = null) {}
 
     /** Called for recording captures — delegates directly to coordinator. */
     fun onRecordingBitmap(bitmap: Bitmap)
@@ -147,7 +153,6 @@ class CaptureHandler(
                 callbacks.showToast(msg)
                 return
             }
-            callbacks.setCaptureInProgress(true)
             callbacks.setCaptureInProgress(true)
             callbacks.setShowAnswer(false)
             // Accessibility text mode: read screen directly when capture mode is
@@ -603,7 +608,8 @@ class CaptureHandler(
 
     /** Called when ImageCropActivity result arrives (normal mode). */
     fun handleCroppedImage(imagePath: String, cropRect: CropRect) {
-        serviceScope.launch {
+        callbacks.getCurrentFetchJob()?.cancel()
+        val job = serviceScope.launch {
             try {
                 val bitmap = ImageCropUtil.loadBitmapFromFile(imagePath)
                 try {
@@ -620,6 +626,7 @@ class CaptureHandler(
                 ImageCropUtil.deleteTempFile(imagePath)
             }
         }
+        callbacks.setCurrentFetchJob(job)
     }
 
     // ── Crop activity ─────────────────────────────────────────────────
@@ -687,6 +694,7 @@ class CaptureHandler(
     private suspend fun processBitmapWithVlm(bitmap: Bitmap) {
         // 当视觉模型与语言模型是同一个模型时，直接用 VLM 单次多模态作答，不再做二次转发
         if (AppConfig.isVlmSameAsLlm()) {
+            val expectedGen = callbacks.captureCurrentGeneration()
             callbacks.setStatus(FloatingStatus.GettingAnswer)
             callbacks.setStatusMessage("视觉模型直接答题中…")
             pipeline.askVlmDirect(bitmap, AppConfig.getQuestionTypes())
@@ -696,7 +704,7 @@ class CaptureHandler(
                         callbacks.showError("未识别到题目")
                         return
                     }
-                    callbacks.onDirectAnswersReady(answers)
+                    callbacks.onDirectAnswersReady(answers, expectedGen)
                 }
                 .onFailure { e ->
                     AppLog.w("CaptureHandler", "VLM直答失败，降级为OCR模式", e)

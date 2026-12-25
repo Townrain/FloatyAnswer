@@ -1,12 +1,12 @@
 {
-  "version": 3,
-  "generatedAt": "2026-12-25T17:54:42Z",
+  "version": 4,
+  "generatedAt": "2026-12-25T19:25:37Z",
   "source": "deepseek-harness",
   "upstreamRepo": "deepseek-ai/deepseek-harness",
   "upstreamCommit": "d6cf8b68e3e8",
   "piAiVersion": "1.11.0",
-  "providerCount": 42,
-  "modelCount": 1392,
+  "providerCount": 72,
+  "modelCount": 1439,
   "providers": [
     {
       "id": "deepseek",
@@ -14169,6 +14169,286 @@
       }
     },
     {
+      "id": "ai302",
+      "name": "302.AI",
+      "type": "openai",
+      "apiHost": "https://api.302.ai/v1",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "deepseek-chat",
+          "name": "DeepSeek Chat",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "deepseek-reasoner",
+          "name": "DeepSeek Reasoner",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gpt-4o",
+          "name": "GPT-4o",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "claude-sonnet-4-20250514",
+          "name": "Claude Sonnet 4",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gemini-2.5-pro",
+          "name": "Gemini 2.5 Pro",
+          "group": "Gemini",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "websites": {
+        "official": "https://302.ai",
+        "apiKey": "https://dash.302.ai/apis",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "aihubmix",
+      "name": "AiHubMix",
+      "type": "openai",
+      "apiHost": "https://aihubmix.com/v1",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "gpt-5",
+          "name": "GPT-5",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gpt-4o",
+          "name": "GPT-4o",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "claude-sonnet-4-20250514",
+          "name": "Claude Sonnet 4",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gemini-2.5-pro",
+          "name": "Gemini 2.5 Pro",
+          "group": "Gemini",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "websites": {
+        "official": "https://aihubmix.com",
+        "apiKey": "https://aihubmix.com/token",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "aionly",
+      "name": "AIOnly",
+      "type": "openai",
+      "apiHost": "https://api.aiionly.com",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "claude-opus-4-6",
+          "name": "Claude Opus 4.6",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "claude-sonnet-4-6",
+          "name": "Claude Sonnet 4.6",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gpt-5.4",
+          "name": "GPT-5.4",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gemini-3.1-pro-preview",
+          "name": "Gemini 3.1 Pro Preview",
+          "group": "Gemini",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "websites": {
+        "official": "https://www.aiionly.com",
+        "apiKey": "https://maas.aiionly.com/keyApi",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "alayanew",
+      "name": "AlayaNew",
+      "type": "openai",
+      "apiHost": "https://deepseek.alayanew.com",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://www.alayanew.com",
+        "apiKey": "https://www.alayanew.com/backend/register",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "azure-openai",
+      "name": "Azure OpenAI",
+      "type": "azure",
+      "apiHost": "https://{resource}.openai.azure.com/openai/deployments/{deployment}",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "gpt-4o",
+          "name": "GPT-4o",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "gpt-4",
+          "name": "GPT-4",
+          "group": "GPT",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "gpt-35-turbo",
+          "name": "GPT-3.5 Turbo",
+          "group": "GPT",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://azure.microsoft.com/products/ai-services/openai-service",
+        "apiKey": null,
+        "docs": null,
+        "models": null
+      }
+    },
+    {
       "id": "baseten",
       "name": "Baseten",
       "type": "openai",
@@ -14460,6 +14740,188 @@
         }
       ],
       "websites": null
+    },
+    {
+      "id": "burncloud",
+      "name": "BurnCloud",
+      "type": "openai",
+      "apiHost": "https://api.burncloud.com/v1",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "claude-opus-4-5-20251101",
+          "name": "Claude Opus 4.5",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "claude-sonnet-4-5-20250929",
+          "name": "Claude Sonnet 4.5",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gemini-2.5-flash",
+          "name": "Gemini 2.5 Flash",
+          "group": "Gemini",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "deepseek-chat",
+          "name": "DeepSeek Chat",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://burncloud.com",
+        "apiKey": "https://burncloud.com/panel",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "cephalon",
+      "name": "Cephalon",
+      "type": "openai",
+      "apiHost": "https://cephalon.cloud/user-center/v1/model",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "DeepSeek-R1",
+          "name": "DeepSeek R1",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "DeepSeek-V3",
+          "name": "DeepSeek V3",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "Qwen3-235B-A22B-Instruct-2507",
+          "name": "Qwen3 235B",
+          "group": "Qwen",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "kimi-k2-0711-preview",
+          "name": "Kimi K2",
+          "group": "Kimi",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://cephalon.cloud",
+        "apiKey": "https://cephalon.cloud/api",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "cherryin",
+      "name": "CherryIN",
+      "type": "openai",
+      "apiHost": "https://open.cherryin.cc",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://open.cherryin.ai",
+        "apiKey": "https://open.cherryin.ai/console/token",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "dmxapi",
+      "name": "DMXAPI",
+      "type": "openai",
+      "apiHost": "https://www.dmxapi.cn",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "Qwen/Qwen2.5-7B-Instruct",
+          "name": "Qwen2.5-7B-Instruct",
+          "group": "Qwen",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "ERNIE-Speed-128K",
+          "name": "ERNIE Speed 128K",
+          "group": "ERNIE",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "gpt-4o",
+          "name": "GPT-4o",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://www.dmxapi.cn",
+        "apiKey": "https://www.dmxapi.cn/register",
+        "docs": null,
+        "models": null
+      }
     },
     {
       "id": "copilot",
@@ -15016,6 +15478,73 @@
       "websites": null
     },
     {
+      "id": "github",
+      "name": "GitHub Models",
+      "type": "openai",
+      "apiHost": "https://models.github.ai/inference",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "gpt-4o",
+          "name": "GPT-4o",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://github.com/marketplace/models",
+        "apiKey": "https://github.com/settings/tokens",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "hyperbolic",
+      "name": "Hyperbolic",
+      "type": "openai",
+      "apiHost": "https://api.hyperbolic.xyz",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://app.hyperbolic.xyz",
+        "apiKey": "https://app.hyperbolic.xyz/settings",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "infini",
+      "name": "Infini",
+      "type": "openai",
+      "apiHost": "https://cloud.infini-ai.com/maas",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://cloud.infini-ai.com",
+        "apiKey": "https://cloud.infini-ai.com/iam/secret/key",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "jina",
+      "name": "Jina AI",
+      "type": "openai",
+      "apiHost": "https://api.jina.ai",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://jina.ai",
+        "apiKey": null,
+        "docs": null,
+        "models": null
+      }
+    },
+    {
       "id": "moonshotai",
       "name": "Kimi (国际)",
       "type": "openai",
@@ -15124,6 +15653,67 @@
         }
       ],
       "websites": null
+    },
+    {
+      "id": "lanyun",
+      "name": "LANYUN (蓝云)",
+      "type": "openai",
+      "apiHost": "https://maas-api.lanyun.net",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "deepseek-ai/DeepSeek-R1",
+          "name": "DeepSeek R1",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "deepseek-ai/DeepSeek-V3",
+          "name": "DeepSeek V3",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "Qwen2.5-72B-Instruct",
+          "name": "Qwen2.5-72B-Instruct",
+          "group": "Qwen",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://maas-api.lanyun.net",
+        "apiKey": "https://maas-api.lanyun.net/#/system/apiKey",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "longcat",
+      "name": "LongCat",
+      "type": "openai",
+      "apiHost": "https://api.longcat.chat/openai",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://longcat.chat",
+        "apiKey": "https://longcat.chat/platform/api_keys",
+        "docs": null,
+        "models": null
+      }
     },
     {
       "id": "meta",
@@ -15559,6 +16149,68 @@
         }
       ],
       "websites": null
+    },
+    {
+      "id": "modelscope",
+      "name": "ModelScope",
+      "type": "openai",
+      "apiHost": "https://api-inference.modelscope.cn/v1",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://modelscope.cn",
+        "apiKey": "https://modelscope.cn/my/myaccesstoken",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "ocoolai",
+      "name": "ocoolAI",
+      "type": "openai",
+      "apiHost": "https://api.ocoolai.com",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "deepseek-chat",
+          "name": "DeepSeek Chat",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "deepseek-reasoner",
+          "name": "DeepSeek Reasoner",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gpt-4o",
+          "name": "GPT-4o",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://one.ocoolai.com",
+        "apiKey": "https://one.ocoolai.com/token",
+        "docs": null,
+        "models": null
+      }
     },
     {
       "id": "opencode-go",
@@ -17813,6 +18465,100 @@
       }
     },
     {
+      "id": "ph8",
+      "name": "PH8",
+      "type": "openai",
+      "apiHost": "https://ph8.co",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "deepseek-v3-241226",
+          "name": "DeepSeek V3",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "deepseek-r1-250120",
+          "name": "DeepSeek R1",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "websites": {
+        "official": "https://ph8.co",
+        "apiKey": "https://ph8.co/apiKey",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "poe",
+      "name": "Poe",
+      "type": "openai",
+      "apiHost": "https://api.poe.com/v1",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://poe.com",
+        "apiKey": "https://poe.com/api/keys",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "ppio",
+      "name": "PPIO",
+      "type": "openai",
+      "apiHost": "https://api.ppio.ai/v1",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "deepseek/deepseek-v3.2",
+          "name": "DeepSeek V3.2",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "minimax/minimax-m2",
+          "name": "MiniMax M2",
+          "group": "MiniMax",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "qwen/qwen3-235b-a22b-instruct-2507",
+          "name": "Qwen3 235B",
+          "group": "Qwen",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://ppio.ai",
+        "apiKey": "https://ppio.ai/console",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
       "id": "qwen-token-plan",
       "name": "Qwen Token Plan (国际)",
       "type": "openai",
@@ -18377,6 +19123,84 @@
         }
       ],
       "websites": null
+    },
+    {
+      "id": "sophnet",
+      "name": "SophNet",
+      "type": "openai",
+      "apiHost": "https://www.sophnet.com/api/open-apis/v1",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://sophnet.com",
+        "apiKey": null,
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "tokenflux",
+      "name": "TokenFlux",
+      "type": "openai",
+      "apiHost": "https://api.tokenflux.ai/openai/v1",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "gpt-4.1",
+          "name": "GPT-4.1",
+          "group": "GPT",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "claude-sonnet-4",
+          "name": "Claude Sonnet 4",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "gemini-2.5-pro",
+          "name": "Gemini 2.5 Pro",
+          "group": "Gemini",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "deepseek-v3",
+          "name": "DeepSeek V3",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://tokenflux.ai",
+        "apiKey": null,
+        "docs": null,
+        "models": null
+      }
     },
     {
       "id": "vercel-ai-gateway",
@@ -23258,6 +24082,137 @@
       "websites": null
     },
     {
+      "id": "voyageai",
+      "name": "Voyage AI",
+      "type": "openai",
+      "apiHost": "https://api.voyageai.com",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://www.voyageai.com",
+        "apiKey": "https://dashboard.voyageai.com/organization/api-keys",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "qiniu",
+      "name": "七牛云",
+      "type": "openai",
+      "apiHost": "https://api.qnaigc.com",
+      "anthropicApiHost": null,
+      "models": [
+        {
+          "id": "deepseek-r1",
+          "name": "DeepSeek R1",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "deepseek-v3",
+          "name": "DeepSeek V3",
+          "group": "DeepSeek",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        },
+        {
+          "id": "qwq-32b",
+          "name": "QwQ 32B",
+          "group": "Qwen",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ]
+        },
+        {
+          "id": "qwen2.5-72b-instruct",
+          "name": "Qwen2.5-72B-Instruct",
+          "group": "Qwen",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": false
+        }
+      ],
+      "websites": {
+        "official": "https://qiniu.com",
+        "apiKey": "https://portal.qiniu.com/ai-inference/api-key",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "xirang",
+      "name": "天翼云 (息壤)",
+      "type": "openai",
+      "apiHost": "https://wishub-x1.ctyun.cn",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://www.ctyun.cn",
+        "apiKey": null,
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "baichuan",
+      "name": "百川智能",
+      "type": "openai",
+      "apiHost": "https://api.baichuan-ai.com",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://www.baichuan-ai.com",
+        "apiKey": "https://platform.baichuan-ai.com/console/apikey",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "baidu-cloud",
+      "name": "百度千帆",
+      "type": "openai",
+      "apiHost": "https://qianfan.baidubce.com/v2",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://cloud.baidu.com",
+        "apiKey": "https://console.bce.baidu.com/iam/#/iam/apikey/list",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "tencent-cloud-ti",
+      "name": "腾讯云 TI",
+      "type": "openai",
+      "apiHost": "https://api.lkeap.cloud.tencent.com",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://cloud.tencent.com/product/ti",
+        "apiKey": "https://console.cloud.tencent.com/lkeap/api",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
       "id": "ant-ling",
       "name": "蚂蚁百灵",
       "type": "openai",
@@ -23567,6 +24522,34 @@
         }
       ],
       "websites": null
+    },
+    {
+      "id": "stepfun",
+      "name": "阶跃星辰",
+      "type": "openai",
+      "apiHost": "https://api.stepfun.com",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://platform.stepfun.com",
+        "apiKey": "https://platform.stepfun.com/interface-key",
+        "docs": null,
+        "models": null
+      }
+    },
+    {
+      "id": "yi",
+      "name": "零一万物",
+      "type": "openai",
+      "apiHost": "https://api.lingyiwanwu.com",
+      "anthropicApiHost": null,
+      "models": [],
+      "websites": {
+        "official": "https://platform.lingyiwanwu.com",
+        "apiKey": "https://platform.lingyiwanwu.com/apikeys",
+        "docs": null,
+        "models": null
+      }
     }
   ]
 }

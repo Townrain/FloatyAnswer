@@ -19,18 +19,14 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * 厂商数据同步管理
+ * 厂商与模型目录唯一同步管理器（替代旧版 ModelWhitelistUpdater）
  *
- * 同步流程：
- * 1. 首次启动或应用更新携带更新版本目录 → 从 assets/provider_data.json 加载到 MMKV
- * 2. 后续启动 → fetch 远程 JSON（带 ETag/If-Modified-Since）
- *    - 304 Not Modified → 跳过
- *    - 200 OK → 解析 JSON → 比较版本号与生成时间 → upsert 到 MMKV
- *    - 主地址失败 → 回退到仓库 main 分支 assets/provider_data.json
- *    - 网络失败 → 使用本地数据
- *
- * 数据来源：deepseek-ai/deepseek-harness（@earendil-works/pi-ai + DeepSeek 官方目录 + 国内常用预设）
- * 同步只覆盖厂商 metadata，保留用户 apiKey / enabled / 单模型自定义配置
+ * 同步策略：
+ * 1. 内置兜底：首次启动或应用升级携带更新版本目录时，从 assets/provider_data.json 加载到 MMKV；
+ * 2. 在线同步：优先拉取最新 GitHub Release 资产 [DEFAULT_SYNC_URL]，若不可用或版本落后于本地，
+ *    自动尝试仓库 main 分支兜底源 [FALLBACK_SYNC_URL]；
+ * 3. 版本防降级：严格比较 (version, generatedAt)，绝不用旧版目录覆盖本地更新的目录；
+ * 4. 同步仅更新目录元数据（ProviderDataJson），完整保留用户 API Key、启用状态与单模型自定义配置。
  */
 object ProviderSyncManager {
 
@@ -63,12 +59,166 @@ object ProviderSyncManager {
         data class Error(val message: String) : SyncResult()
     }
 
+    data class CatalogSyncResult(
+        val success: Boolean,
+        val message: String,
+        val alreadyUpToDate: Boolean = false,
+        val visionCount: Int = 0,
+        val totalCount: Int = 0,
+        val languageCount: Int = 0,
+        val providerCount: Int = 0,
+        val newProviderCount: Int = 0,
+        val newModelCount: Int = 0
+    )
+
     /**
-     * 执行同步（应该在后台线程调用）
+     * 判断远端目录是否比本地目录更新（防止旧版 Release 覆盖新版目录）
+     */
+    internal fun isNewerCatalog(remote: ProviderDataJson, local: ProviderDataJson?): Boolean {
+        if (local == null) return true
+        return remote.version > local.version ||
+            (remote.version == local.version && remote.generatedAt > local.generatedAt)
+    }
+
+    /**
+     * 计算目录同步统计结果（纯逻辑，便于单元测试）
+     */
+    internal fun buildCatalogSyncResult(
+        previousData: ProviderDataJson?,
+        remoteData: ProviderDataJson,
+        alreadyUpToDate: Boolean = false
+    ): CatalogSyncResult {
+        val previousProviderIds = previousData?.providers?.map { it.id }?.toSet() ?: emptySet()
+        val previousModelsByProvider = previousData?.providers
+            ?.associate { provider -> provider.id to provider.models.map { it.id }.toSet() }
+            ?: emptyMap()
+
+        val newProviderCount = if (alreadyUpToDate) 0 else remoteData.providers.count { it.id !in previousProviderIds }
+        val newModelCount = if (alreadyUpToDate) 0 else remoteData.providers.sumOf { provider ->
+            val prevModels = previousModelsByProvider[provider.id] ?: emptySet()
+            provider.models.count { it.id !in prevModels }
+        }
+
+        val allModels = remoteData.providers.flatMap { it.models }
+        val visionCount = allModels.count { model ->
+            model.inputModalities?.any { it.equals("image", ignoreCase = true) } == true
+        }
+        val totalCount = allModels.size
+        val languageCount = (totalCount - visionCount).coerceAtLeast(0)
+        val statusMsg = if (alreadyUpToDate) {
+            "目录已是最新 (v${remoteData.version})"
+        } else {
+            "目录已更新至 v${remoteData.version}"
+        }
+
+        return CatalogSyncResult(
+            success = true,
+            message = statusMsg,
+            alreadyUpToDate = alreadyUpToDate,
+            visionCount = visionCount,
+            totalCount = totalCount,
+            languageCount = languageCount,
+            providerCount = remoteData.providers.size,
+            newProviderCount = newProviderCount,
+            newModelCount = newModelCount
+        )
+    }
+
+    /**
+     * 由「模型厂商」页面手动触发的在线目录检查与更新：
+     * - 可随协程取消立即中断请求（awaitCancellable）；
+     * - 严格校验版本号与生成时间，绝不降级；
+     * - 若主源失败或版本落后于本地，自动尝试兜底源。
+     */
+    suspend fun syncCatalog(
+        primaryUrl: String = DEFAULT_SYNC_URL,
+        fallbackUrl: String? = FALLBACK_SYNC_URL
+    ): CatalogSyncResult = withContext(Dispatchers.IO) {
+        try {
+            val previousData = ProviderStorage.getProviderData()
+            val urls = listOfNotNull(primaryUrl, fallbackUrl?.takeIf { it != primaryUrl })
+            var newestCandidate: Pair<ProviderDataJson, Pair<String?, String?>>? = null
+            var lastError: Exception? = null
+
+            for (url in urls) {
+                try {
+                    val fetched = fetchCatalogRaw(url)
+                    if (isNewerCatalog(fetched.first, previousData)) {
+                        if (newestCandidate == null || isNewerCatalog(fetched.first, newestCandidate.first)) {
+                            newestCandidate = fetched
+                        }
+                        // 主源已拿到比本地更新的目录，无需再查兜底源
+                        break
+                    } else {
+                        AppLog.d(
+                            "ProviderSyncManager: Remote $url v${fetched.first.version} (${fetched.first.generatedAt}) " +
+                                "is not newer than local v${previousData?.version} (${previousData?.generatedAt})"
+                        )
+                        if (newestCandidate == null) {
+                            newestCandidate = fetched
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
+                    AppLog.w("ProviderSyncManager: Failed fetching $url: ${e.message}")
+                }
+            }
+
+            val candidate = newestCandidate
+                ?: throw (lastError ?: IOException("同步源暂时不可用"))
+
+            val (remoteData, headers) = candidate
+            if (!isNewerCatalog(remoteData, previousData) && previousData != null) {
+                return@withContext buildCatalogSyncResult(previousData, previousData, alreadyUpToDate = true)
+            }
+
+            ProviderStorage.saveProviderData(remoteData)
+            ProviderStorage.saveSyncMeta(etag = headers.first, lastModified = headers.second)
+            buildCatalogSyncResult(previousData, remoteData, alreadyUpToDate = false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: java.net.UnknownHostException) {
+            CatalogSyncResult(false, "网络连接失败，请检查网络")
+        } catch (_: java.net.ConnectException) {
+            CatalogSyncResult(false, "无法连接到 GitHub")
+        } catch (_: java.net.SocketTimeoutException) {
+            CatalogSyncResult(false, "连接超时，请稍后重试")
+        } catch (e: Exception) {
+            CatalogSyncResult(false, "检查失败: ${e.message}")
+        }
+    }
+
+    private suspend fun fetchCatalogRaw(url: String): Pair<ProviderDataJson, Pair<String?, String?>> {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "FloatyAnswer")
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .get()
+            .build()
+        val response = httpClient.newCall(request).awaitCancellable()
+        return response.use { resp ->
+            if (!resp.isSuccessful) {
+                val msg = if (resp.code == 404) "同步源暂时不可用（资源未找到）" else "HTTP ${resp.code}"
+                throw IOException(msg)
+            }
+            val body = resp.body?.string()?.takeIf { it.isNotBlank() }
+                ?: throw IOException("响应内容为空")
+            val parsed = JsonUtil.gson.fromJson(body, ProviderDataJson::class.java)
+            if (parsed == null || parsed.providers.isEmpty()) {
+                throw IOException("解析模型目录失败")
+            }
+            parsed to (resp.header("ETag") to resp.header("Last-Modified"))
+        }
+    }
+
+    /**
+     * 执行后台同步（应该在后台线程调用）
      *
      * @param context 用于读取 assets
      * @param syncUrl 远程 JSON URL，默认使用最新 Release 的 provider_data.json
-     * @param force 强制同步，忽略 ETag 缓存
+     * @param force 强制同步，忽略 ETag 缓存（但仍不降级覆盖更新版本）
      */
     suspend fun sync(
         context: Context,
@@ -112,10 +262,7 @@ object ProviderSyncManager {
             val json = context.assets.open(ASSETS_FILE).bufferedReader().use { it.readText() }
             val data = JsonUtil.gson.fromJson(json, ProviderDataJson::class.java) ?: return
             val existing = ProviderStorage.getProviderData()
-            val shouldLoad = existing == null ||
-                data.version > existing.version ||
-                (data.version == existing.version && data.generatedAt > existing.generatedAt)
-            if (shouldLoad) {
+            if (isNewerCatalog(data, existing)) {
                 ProviderStorage.saveProviderData(data)
                 AppLog.i("ProviderSyncManager: Loaded from assets: v${data.version}, ${data.providerCount} providers")
             }
@@ -125,7 +272,7 @@ object ProviderSyncManager {
     }
 
     /**
-     * 从远程拉取数据，带 ETag/Last-Modified 缓存
+     * 从远程拉取数据，带 ETag/Last-Modified 缓存与防降级校验
      */
     private suspend fun fetchRemoteData(url: String, force: Boolean): SyncResult {
         val requestBuilder = Request.Builder()
@@ -164,10 +311,7 @@ object ProviderSyncManager {
                     }
 
                     val localData = ProviderStorage.getProviderData()
-                    val isNewer = localData == null ||
-                        remoteData.version > localData.version ||
-                        (remoteData.version == localData.version && remoteData.generatedAt > localData.generatedAt)
-                    if (!isNewer && !force) {
+                    if (!isNewerCatalog(remoteData, localData)) {
                         AppLog.d("ProviderSyncManager: Local v${localData?.version} (${localData?.generatedAt}) >= remote v${remoteData.version} (${remoteData.generatedAt}), skipping")
                         return@use SyncResult.UpToDate
                     }

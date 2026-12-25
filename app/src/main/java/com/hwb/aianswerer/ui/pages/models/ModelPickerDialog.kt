@@ -1,6 +1,5 @@
 package com.hwb.aianswerer.ui.pages.models
 
-import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,22 +7,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -31,11 +30,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.ui.theme.*
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // =============================================================================
-// Model Picker Dialog
+// Model Picker Dialog（LazyColumn 按需虚拟化渲染，400+ 模型零卡顿）
 // =============================================================================
 @Composable
 internal fun ModelPickerDialog(
@@ -50,6 +48,7 @@ internal fun ModelPickerDialog(
     var loadError by remember { mutableStateOf<String?>(null) }
     var hasFetched by remember { mutableStateOf(availableModels.isNotEmpty()) }
     val selected = remember { mutableStateListOf(*initiallySelected.toTypedArray()) }
+    val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
     val scope = rememberCoroutineScope()
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnConfirm by rememberUpdatedState(onConfirm)
@@ -75,13 +74,13 @@ internal fun ModelPickerDialog(
         }
     }
 
-    // No auto-fetch; user clicks refresh to load models
-    LaunchedEffect(Unit) { /* no-op: models loaded on demand */ }
-
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(
         interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss
     )) {
-        Box(Modifier.align(Alignment.Center).padding(horizontal = 24.dp)) {
+        Box(
+            Modifier.align(Alignment.Center).padding(horizontal = 24.dp)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+        ) {
             Column(
                 Modifier.clip(RoundedCornerShape(24.dp))
                     .background(
@@ -173,7 +172,6 @@ internal fun ModelPickerDialog(
                         }
                         Spacer(Modifier.height(10.dp))
 
-                        // 按厂商/系列分组
                         val filteredModels = remember(models, searchQuery) {
                             val q = searchQuery.trim()
                             if (q.isEmpty()) models else models.filter { it.contains(q, ignoreCase = true) }
@@ -184,69 +182,61 @@ internal fun ModelPickerDialog(
                                 Text("没有匹配的模型，可关闭弹窗后点击「+ 手动填写模型」", style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp))
                             }
                         } else {
-                        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                            groups.forEach { (groupName, groupModels) ->
-                                var groupExpanded by remember(groupName) { mutableStateOf(true) }
-                                val chevronRot by animateFloatAsState(if (groupExpanded) 0f else -90f, tween(200), label = "gcr")
-                                // Group header
-                                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                    .background(t.ac.copy(alpha = 0.06f))
-                                    .clickable { groupExpanded = !groupExpanded }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically) {
-                                    Text("\u25BE", style = DW.LabelSmall.copy(color = t.osv),
-                                        modifier = Modifier.graphicsLayer { rotationZ = chevronRot })
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(groupName, style = DW.LabelSmall.copy(color = t.osv, fontWeight = FontWeight.Medium))
-                                    Spacer(Modifier.weight(1f))
-                                    Text("${groupModels.size}", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
-                                }
-                                Spacer(Modifier.height(2.dp))
-                                // Group models
-                                AnimatedVisibility(visible = groupExpanded, enter = expandVertically(tween(200)), exit = shrinkVertically(tween(150))) {
-                                    Column {
-                                        groupModels.forEach { model ->
+                            LazyColumn(
+                                modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                groups.forEach { (groupName, groupModels) ->
+                                    val isExpanded = collapsedGroups[groupName] != true
+                                    item(key = "header_$groupName") {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(8.dp))
+                                                .background(t.ac.copy(alpha = 0.06f))
+                                                .clickable { collapsedGroups[groupName] = isExpanded }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                if (isExpanded) "\u25BE" else "\u25B8",
+                                                style = DW.LabelSmall.copy(color = t.osv)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(groupName, style = DW.LabelSmall.copy(color = t.osv, fontWeight = FontWeight.Medium))
+                                            Spacer(Modifier.weight(1f))
+                                            Text("${groupModels.size}", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
+                                        }
+                                    }
+                                    if (isExpanded) {
+                                        items(items = groupModels, key = { "model_${groupName}_$it" }) { model ->
                                             val isSelected = model in selected
-                                            val bg by animateColorAsState(
-                                                if (isSelected) t.p.copy(alpha = 0.12f) else Color.Transparent, tween(200), label = "ibg"
-                                            )
-                                            val checkScale by animateFloatAsState(
-                                                if (isSelected) 1f else 0.6f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "cs"
-                                            )
-                                            val checkBg by animateColorAsState(
-                                                if (isSelected) t.p else Color.Transparent, tween(200), label = "cbg"
-                                            )
-                                            val checkBorder by animateColorAsState(
-                                                if (isSelected) t.p else t.osv.copy(alpha = 0.4f), tween(200), label = "cbr"
-                                            )
-                                            val checkAlpha by animateFloatAsState(
-                                                if (isSelected) 1f else 0f, tween(200), label = "ca"
-                                            )
-                                            val textColor by animateColorAsState(
-                                                if (isSelected) t.ob else t.osv, tween(200), label = "itc"
-                                            )
+                                            val bg = if (isSelected) t.p.copy(alpha = 0.12f) else Color.Transparent
+                                            val checkBg = if (isSelected) t.p else Color.Transparent
+                                            val checkBorder = if (isSelected) t.p else t.osv.copy(alpha = 0.4f)
+                                            val textColor = if (isSelected) t.ob else t.osv
 
                                             Row(
                                                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(bg)
                                                     .clickable { if (isSelected) selected.remove(model) else selected.add(model) }
-                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                    .padding(horizontal = 14.dp, vertical = 11.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Box(Modifier.size(22.dp).scale(checkScale).clip(RoundedCornerShape(6.dp))
-                                                    .background(checkBg).border(1.5.dp, checkBorder, RoundedCornerShape(6.dp)),
-                                                    contentAlignment = Alignment.Center) {
-                                                    Text("\u2713", style = TextStyle(fontSize = 14.sp, color = Color.White.copy(alpha = checkAlpha), fontWeight = FontWeight.Bold))
+                                                Box(
+                                                    Modifier.size(22.dp).clip(RoundedCornerShape(6.dp))
+                                                        .background(checkBg).border(1.5.dp, checkBorder, RoundedCornerShape(6.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (isSelected) {
+                                                        Text("\u2713", style = TextStyle(fontSize = 14.sp, color = Color.White, fontWeight = FontWeight.Bold))
+                                                    }
                                                 }
                                                 Spacer(Modifier.width(12.dp))
                                                 Text(model, style = DW.BodyMedium.copy(color = textColor), modifier = Modifier.weight(1f))
-                                                // 模型能力标签
                                                 ModelCapabilityTags(model, t)
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
                         }
                     }
                 }
@@ -289,9 +279,6 @@ internal fun ModelPickerDialog(
 
 /**
  * 将模型列表按厂商/系列分组。
- * 如 "deepseek-ai/DeepSeek-V4-Flash" → "DeepSeek"
- *    "Qwen/Qwen3-235B" → "Qwen"
- *    无前缀的直接模型名 → "其他"
  */
 private fun groupModels(models: List<String>): List<Pair<String, List<String>>> {
     val groups = linkedMapOf<String, MutableList<String>>()
@@ -306,7 +293,7 @@ private fun groupModels(models: List<String>): List<Pair<String, List<String>>> 
             model.contains("kimi", ignoreCase = true) || model.contains("moonshot", ignoreCase = true) -> "Kimi"
             model.contains("doubao", ignoreCase = true) || model.contains("skylark", ignoreCase = true) -> "豆包"
             model.contains("hunyuan", ignoreCase = true) -> "混元"
-            model.contains("yi-", ignoreCase = true) || model.contains("yi-", ignoreCase = true) -> "零一"
+            model.contains("yi-", ignoreCase = true) -> "零一"
             model.contains("llama", ignoreCase = true) -> "Llama"
             model.contains("mistral", ignoreCase = true) || model.contains("mixtral", ignoreCase = true) -> "Mistral"
             model.contains("grok", ignoreCase = true) -> "Grok"
@@ -319,7 +306,6 @@ private fun groupModels(models: List<String>): List<Pair<String, List<String>>> 
         }
         groups.getOrPut(key) { mutableListOf() }.add(model)
     }
-    // 把"其他"组放到最后
     val result = groups.toList().toMutableList()
     val otherIdx = result.indexOfFirst { it.first == "其他" }
     if (otherIdx >= 0) {

@@ -118,18 +118,7 @@ object AppConfig {
     fun saveCustomThemes(json: String) = UIConfig.saveCustomThemes(json)
     fun getCustomThemes(): String = UIConfig.getCustomThemes()
 
-    // ── Model Whitelist ──
-    fun saveDynamicVisionModels(models: List<String>) = ModelWhitelistConfig.saveDynamicVisionModels(models)
-    fun getDynamicVisionModels(): List<String> = ModelWhitelistConfig.getDynamicVisionModels()
-    fun saveDynamicVisionExcluded(models: List<String>) = ModelWhitelistConfig.saveDynamicVisionExcluded(models)
-    fun getDynamicVisionExcluded(): List<String> = ModelWhitelistConfig.getDynamicVisionExcluded()
-    fun saveDynamicProviderModels(providerModels: Map<String, List<String>>) = ModelWhitelistConfig.saveDynamicProviderModels(providerModels)
-    fun getDynamicProviderModels(): Map<String, List<String>> = ModelWhitelistConfig.getDynamicProviderModels()
-    fun getDynamicProviderModels(providerId: String): List<String> = ModelWhitelistConfig.getDynamicProviderModels(providerId)
-    fun saveDynamicProviderConfigs(configs: List<com.hwb.aianswerer.utils.ModelWhitelistUpdater.ProviderConfig>) = ModelWhitelistConfig.saveDynamicProviderConfigs(configs)
-    fun getDynamicProviderConfigs(): List<com.hwb.aianswerer.utils.ModelWhitelistUpdater.ProviderConfig> = ModelWhitelistConfig.getDynamicProviderConfigs()
-
     // ── Debug ──
     fun isDebugLogEnabled(): Boolean = UIConfig.isDebugLogEnabled()
     fun saveDebugLogEnabled(enabled: Boolean) = UIConfig.saveDebugLogEnabled(enabled)
-    }
+}

@@ -24,11 +24,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -56,12 +57,15 @@ private val REASONING_CHOICES = listOf(
  * 可展开编辑的模型行：
  * - 折叠态展示模型 ID、别名与能力标签（视觉/语言/联网/推理/容量）；
  * - 点击展开后可自由自定义模型 ID、显示名称、上下文窗口（支持 128K / 1M）、
- *   最大输出 Token、输入模态（文本 / 图片视觉）、工具调用开关、推理强度与温度覆盖。
+ *   最大输出 Token、输入模态（文本 / 图片视觉）、工具调用开关、推理强度与温度覆盖；
+ * - 文本草稿状态仅以 (modelId, resetNonce) 为 key，避免小数/容量输入中途被回写清空；
+ * - 模型 ID 修改仅在失焦或点击「应用」时提交，避免逐字改名污染列表或因重名误删模型。
  */
 @Composable
 internal fun EditableModelRow(
     t: Th,
     modelId: String,
+    existingModelIds: Set<String>,
     config: CustomModelConfig?,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
@@ -89,28 +93,31 @@ internal fun EditableModelRow(
     val maxTokHint = ModelCapacityFormat.format(catalogEntry?.maxTokens).ifEmpty { "16K" }
     val chevronRot by animateFloatAsState(if (expanded) 90f else 0f, tween(180), label = "mr_chev")
 
-    // 草稿编辑状态（按 modelId + expanded 重置，避免输入过程中跳动）
-    var draftId by remember(modelId) { mutableStateOf(modelId) }
-    var draftName by remember(modelId, config?.displayName) { mutableStateOf(config?.displayName ?: "") }
-    var draftContext by remember(modelId, config?.contextWindow) {
+    // 草稿编辑状态：仅在 modelId 变化或显式点击「恢复默认」时重置，避免输入 "0.3" / "1.5M" 时因中间态无法解析而清空
+    var resetNonce by remember(modelId) { mutableIntStateOf(0) }
+    var draftId by remember(modelId, resetNonce) { mutableStateOf(modelId) }
+    var idError by remember(modelId, resetNonce) { mutableStateOf<String?>(null) }
+    var idHasFocused by remember(modelId, resetNonce) { mutableStateOf(false) }
+    var draftName by remember(modelId, resetNonce) { mutableStateOf(config?.displayName ?: "") }
+    var draftContext by remember(modelId, resetNonce) {
         mutableStateOf(ModelCapacityFormat.format(config?.contextWindow))
     }
-    var draftMaxTokens by remember(modelId, config?.maxTokens) {
+    var draftMaxTokens by remember(modelId, resetNonce) {
         mutableStateOf(ModelCapacityFormat.format(config?.maxTokens))
     }
-    var draftTemp by remember(modelId, config?.temperature) {
+    var draftTemp by remember(modelId, resetNonce) {
         mutableStateOf(config?.temperature?.toString() ?: "")
     }
 
     fun emitUpdated(
-        newId: String = draftId.trim().ifEmpty { modelId },
+        newId: String = modelId,
         displayName: String? = draftName.trim().ifEmpty { null },
         inputModalities: List<String>? = config?.inputModalities,
         supportsTools: Boolean? = config?.supportsTools,
-        contextWindow: Int? = ModelCapacityFormat.parse(draftContext),
-        maxTokens: Int? = ModelCapacityFormat.parse(draftMaxTokens),
+        contextWindow: Int? = if (draftContext.isBlank()) null else ModelCapacityFormat.parse(draftContext) ?: config?.contextWindow,
+        maxTokens: Int? = if (draftMaxTokens.isBlank()) null else ModelCapacityFormat.parse(draftMaxTokens) ?: config?.maxTokens,
         reasoningEffort: String? = config?.reasoningEffort,
-        temperature: Double? = draftTemp.trim().toDoubleOrNull()?.coerceIn(0.0, 2.0)
+        temperature: Double? = if (draftTemp.isBlank()) null else draftTemp.trim().toDoubleOrNull()?.coerceIn(0.0, 2.0) ?: config?.temperature
     ) {
         onUpdateModel(
             modelId,
@@ -125,6 +132,24 @@ internal fun EditableModelRow(
                 temperature = temperature
             )
         )
+    }
+
+    fun commitIdRename() {
+        val candidate = draftId.trim()
+        if (candidate.isEmpty()) {
+            idError = "模型 ID 不能为空"
+            return
+        }
+        if (candidate == modelId) {
+            idError = null
+            return
+        }
+        if (candidate in existingModelIds) {
+            idError = "已存在同名模型：$candidate"
+            return
+        }
+        idError = null
+        emitUpdated(newId = candidate)
     }
 
     Column(
@@ -200,14 +225,45 @@ internal fun EditableModelRow(
                 HorizontalDivider(color = t.ac.copy(alpha = 0.12f), thickness = 0.5.dp)
                 Spacer(Modifier.height(10.dp))
 
-                // 模型 ID + 显示名称
-                CompactTextField(
-                    t = t,
-                    label = "模型 ID（请求时发送的 wire id）",
-                    hint = "如 deepseek-flash / gpt-5",
-                    value = draftId,
-                    onValueChange = { draftId = it; if (it.isNotBlank()) emitUpdated(newId = it.trim()) }
-                )
+                // 模型 ID（编辑完成后点「应用」或失焦提交，避免逐字写盘与同名冲突误删）
+                val idDirty = draftId.trim() != modelId
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        Modifier.weight(1f).onFocusChanged { focusState ->
+                            if (focusState.isFocused) {
+                                idHasFocused = true
+                            } else if (idHasFocused && draftId.trim() != modelId) {
+                                commitIdRename()
+                            }
+                        }
+                    ) {
+                        CompactTextField(
+                            t = t,
+                            label = "模型 ID（接口请求标识）",
+                            hint = "如 deepseek-flash / gpt-5",
+                            value = draftId,
+                            onValueChange = { draftId = it; idError = null }
+                        )
+                    }
+                    if (idDirty) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(10.dp))
+                                .background(t.p.copy(alpha = if (t.isLight) 0.15f else 0.25f))
+                                .border(1.dp, t.p.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .clickable { commitIdRename() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Text("应用", style = DW.LabelSmall.copy(color = t.p, fontSize = 11.sp))
+                        }
+                    }
+                }
+                if (idError != null) {
+                    Text(idError!!, style = DW.LabelSmall.copy(color = t.err, fontSize = 10.sp), modifier = Modifier.padding(top = 3.dp))
+                }
                 Spacer(Modifier.height(8.dp))
                 CompactTextField(
                     t = t,
@@ -218,7 +274,7 @@ internal fun EditableModelRow(
                 )
                 Spacer(Modifier.height(8.dp))
 
-                // 上下文窗口 + 最大输出 Token（支持 128K / 1M 写法）
+                // 上下文窗口 + 最大输出 Token（支持 128K / 1.5M 写法，输入中间态不清空草稿）
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(Modifier.weight(1f)) {
                         CompactTextField(
@@ -226,7 +282,13 @@ internal fun EditableModelRow(
                             label = "上下文窗口",
                             hint = ctxHint,
                             value = draftContext,
-                            onValueChange = { draftContext = it; emitUpdated(contextWindow = ModelCapacityFormat.parse(it)) }
+                            onValueChange = {
+                                draftContext = it
+                                val parsed = ModelCapacityFormat.parse(it)
+                                if (it.isBlank() || parsed != null) {
+                                    emitUpdated(contextWindow = parsed)
+                                }
+                            }
                         )
                     }
                     Box(Modifier.weight(1f)) {
@@ -235,7 +297,13 @@ internal fun EditableModelRow(
                             label = "最大输出 Token",
                             hint = maxTokHint,
                             value = draftMaxTokens,
-                            onValueChange = { draftMaxTokens = it; emitUpdated(maxTokens = ModelCapacityFormat.parse(it)) }
+                            onValueChange = {
+                                draftMaxTokens = it
+                                val parsed = ModelCapacityFormat.parse(it)
+                                if (it.isBlank() || parsed != null) {
+                                    emitUpdated(maxTokens = parsed)
+                                }
+                            }
                         )
                     }
                 }
@@ -307,7 +375,15 @@ internal fun EditableModelRow(
                             keyboardType = KeyboardType.Decimal,
                             onValueChange = {
                                 draftTemp = it
-                                emitUpdated(temperature = it.trim().toDoubleOrNull()?.coerceIn(0.0, 2.0))
+                                val trimmed = it.trim()
+                                // 允许输入 "0." / ".5" 等小数中间态而不覆写草稿
+                                if (trimmed.isEmpty()) {
+                                    emitUpdated(temperature = null)
+                                } else if (!trimmed.endsWith(".")) {
+                                    trimmed.toDoubleOrNull()?.let { num ->
+                                        emitUpdated(temperature = num.coerceIn(0.0, 2.0))
+                                    }
+                                }
                             }
                         )
                     }
@@ -316,11 +392,8 @@ internal fun EditableModelRow(
                             Modifier.clip(RoundedCornerShape(10.dp))
                                 .background(t.ac.copy(alpha = 0.12f))
                                 .clickable {
-                                    draftName = ""
-                                    draftContext = ""
-                                    draftMaxTokens = ""
-                                    draftTemp = ""
                                     onResetConfig(modelId)
+                                    resetNonce++
                                 }
                                 .padding(horizontal = 10.dp, vertical = 9.dp)
                         ) {
@@ -348,7 +421,8 @@ internal fun ManualAddModelDialog(
     var displayName by remember { mutableStateOf("") }
     var contextText by remember { mutableStateOf("") }
     var maxTokensText by remember { mutableStateOf("") }
-    var supportsVision by remember { mutableStateOf(false) }
+    // null = 自动识别（继承目录/正则）；true = 强制支持视觉；false = 强制纯文本
+    var visionMode by remember { mutableStateOf<Boolean?>(null) }
     var supportsTools by remember { mutableStateOf<Boolean?>(null) }
     var reasoningEffort by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
@@ -395,16 +469,12 @@ internal fun ManualAddModelDialog(
                 }
                 Spacer(Modifier.height(12.dp))
 
-                Text("输入类型", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
+                Text("视觉 / 图片输入", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
                 Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SelectableChip("✓ 文本", true, Color(0xFF34C759), t) {}
-                    SelectableChip(
-                        if (supportsVision) "✓ 图片 / 视觉" else "+ 图片 / 视觉",
-                        supportsVision,
-                        Color(0xFF4A90D9),
-                        t
-                    ) { supportsVision = !supportsVision }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(null to "自动识别", true to "支持视觉", false to "仅纯文本").forEach { (flag, label) ->
+                        SelectableChip(label, visionMode == flag, Color(0xFF4A90D9), t) { visionMode = flag }
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
 
@@ -447,11 +517,16 @@ internal fun ManualAddModelDialog(
                                     errorMsg = "请填写模型 ID"
                                     return@clickable
                                 }
+                                val modalities = when (visionMode) {
+                                    true -> listOf("text", "image")
+                                    false -> listOf("text")
+                                    null -> null
+                                }
                                 onAdd(
                                     CustomModelConfig(
                                         id = trimmedId,
                                         displayName = displayName.trim().ifEmpty { null },
-                                        inputModalities = if (supportsVision) listOf("text", "image") else listOf("text"),
+                                        inputModalities = modalities,
                                         supportsTools = supportsTools,
                                         contextWindow = ModelCapacityFormat.parse(contextText),
                                         maxTokens = ModelCapacityFormat.parse(maxTokensText),

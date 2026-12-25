@@ -115,8 +115,10 @@ internal fun QuickToggles(
                 translationX = slideOffset
             }
             .padding(
-                start = if (isLeftSide) FWDims.quickPanelGap else 0.dp,
-                end = if (isLeftSide) 0.dp else FWDims.quickPanelGap
+                start = if (isLeftSide) FWDims.quickPanelGap else 8.dp,
+                end = if (isLeftSide) 8.dp else FWDims.quickPanelGap,
+                top = 8.dp,
+                bottom = 8.dp
             )
     ) {
         Row(

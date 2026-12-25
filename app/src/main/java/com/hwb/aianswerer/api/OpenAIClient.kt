@@ -178,7 +178,8 @@ class OpenAIClient {
                     tools = null
                 }
                 AppLog.d("TOOL", "round $rounds: sending chat request (messages=${messages.size}, tools=${tools != null})")
-                val modelOverride = ProviderStorage.findModelConfig(modelName)
+                val activeProviderId = com.hwb.aianswerer.providers.ProviderConfigResolver.resolveApiProvider()?.id
+                val modelOverride = ProviderStorage.findModelConfig(modelName, activeProviderId)
                 val effectiveTemp = modelOverride?.temperature ?: AppConfig.getLlmTemperature()
                 val effectiveMaxTokens = modelOverride?.maxTokens ?: 16384
                 val effectiveReasoning = when (val effort = modelOverride?.reasoningEffort?.trim()) {
@@ -420,7 +421,8 @@ class OpenAIClient {
                     tools = null
                 }
 
-                val modelOverride = ProviderStorage.findModelConfig(modelName)
+                val activeProviderId = com.hwb.aianswerer.providers.ProviderConfigResolver.resolveApiProvider()?.id
+                val modelOverride = ProviderStorage.findModelConfig(modelName, activeProviderId)
                 val effectiveTemp = modelOverride?.temperature ?: AppConfig.getLlmTemperature()
                 val effectiveMaxTokens = modelOverride?.maxTokens ?: 16384
                 val effectiveReasoning = when (val effort = modelOverride?.reasoningEffort?.trim()) {
@@ -509,7 +511,18 @@ class OpenAIClient {
             val result: Result<List<AIAnswer>> = if (containsToolCallMarkers(answerContent) && sanitizedAnswer.isBlank()) {
                 Result.success(emptyList())
             } else {
-                Result.success(answerExtractor.parseJsonAnswers(sanitizedAnswer))
+                val parsed = answerExtractor.parseJsonAnswers(sanitizedAnswer)
+                val parseErrPlaceholder = MyApplication.getString(R.string.error_parse_question_failed)
+                // 若 VLM 返回非 JSON 拒绝/散文导致仅解析出失败占位符，按失败返回以触发上层 OCR 降级
+                if (parsed.size == 1 &&
+                    parsed[0].question == parseErrPlaceholder &&
+                    parsed[0].answer == parseErrPlaceholder
+                ) {
+                    AppLog.w("API", "analyzeImageQuestion 返回非结构化占位结果，按失败返回以触发 OCR 降级")
+                    Result.failure(IOException(parseErrPlaceholder))
+                } else {
+                    Result.success(parsed)
+                }
             }
 
             AppLog.leave("API", "analyzeImageQuestion", _start)
@@ -520,11 +533,27 @@ class OpenAIClient {
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            AppLog.e("API", "analyzeImageQuestion IOException: ${e.message}")
-            Result.failure(e)
+            val msg = e.message ?: ""
+            AppLog.e("API", "analyzeImageQuestion IOException: $msg")
+            val userMsg = when {
+                msg.contains("stream returned empty content") ->
+                    MyApplication.getString(R.string.error_api_empty_stream)
+                msg.startsWith("HTTP") -> {
+                    val code = msg.removePrefix("HTTP ").split(" ").firstOrNull()?.toIntOrNull() ?: 0
+                    MyApplication.getString(R.string.error_api_http_status, code)
+                }
+                msg.contains("Unable to resolve host") || msg.contains("UnknownHost") ->
+                    MyApplication.getString(R.string.error_api_unknown_host)
+                msg.contains("timeout") || msg.contains("timed out") ->
+                    MyApplication.getString(R.string.error_api_timeout)
+                msg.contains("SSL") || msg.contains("certificate") ->
+                    MyApplication.getString(R.string.error_api_ssl)
+                else -> MyApplication.getString(R.string.error_llm_unknown, msg)
+            }
+            Result.failure(IOException(userMsg))
         } catch (e: Exception) {
             AppLog.e("API", "analyzeImageQuestion unexpected: ${e.message}", e)
-            Result.failure(e)
+            Result.failure(Exception(MyApplication.getString(R.string.error_llm_unknown, e.message ?: "未知错误")))
         }
     }
 

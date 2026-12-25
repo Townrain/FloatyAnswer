@@ -59,10 +59,8 @@ class FloatingWindowManager(private val context: Context) {
                 size to size
             }
             WindowId.B -> {
-                // Estimated size for 5 toggles (40dp each + spacing). Actual size from windowBContent onMeasuredSize.
-                val estW = ((FWDims.quickBtnSize.value * 5 + FWDims.quickBtnSpacing.value * 4 + FWDims.quickPanelHPadding.value * 2) * density).toInt()
-                val estH = ((FWDims.quickBtnSize.value + FWDims.quickPanelVPadding.value * 2) * density).toInt()
-                estW.coerceAtLeast(50) to estH.coerceAtLeast(40)
+                // 窗口 B: 宽/高均使用 WRAP_CONTENT，避免胶囊内边距、quickPanelGap 与 8dp 阴影被裁剪
+                WindowManager.LayoutParams.WRAP_CONTENT to WindowManager.LayoutParams.WRAP_CONTENT
             }
             WindowId.C -> {
                 // 窗口 C: 宽度固定，高度 WRAP_CONTENT —— 窗口自动包裹内容
@@ -79,12 +77,7 @@ class FloatingWindowManager(private val context: Context) {
         return WindowManager.LayoutParams(
             width,
             height,
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else {
-                @Suppress("DEPRECATION")
-                WindowManager.LayoutParams.TYPE_PHONE
-            },
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             flags,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -185,8 +178,10 @@ class FloatingWindowManager(private val context: Context) {
         val p = bParams ?: return
         p.width = width
         p.height = height
-        p.x = windowX.coerceIn(0, maxOf(0, screenW.toInt() - p.width))
-        p.y = windowY.coerceIn(0, maxOf(0, screenH.toInt() - p.height))
+        val clampW = if (p.width > 0) p.width else 0
+        val clampH = if (p.height > 0) p.height else 0
+        p.x = windowX.coerceIn(0, maxOf(0, screenW.toInt() - clampW))
+        p.y = windowY.coerceIn(0, maxOf(0, screenH.toInt() - clampH))
         p.alpha = alpha
         try {
             windowManager.updateViewLayout(view, p)

@@ -77,26 +77,23 @@ object DynamicApiClient {
     }
 
     /**
-     * 拼接完整的模型列表 URL
+     * 拼接完整的模型列表 URL（先剥离 /chat/completions 等后缀，再根据干净基址推导 /models 路径）
      */
     private fun buildModelListUrl(apiHost: String, type: String): String {
         val host = apiHost.trimEnd('/')
-        val path = modelListPath(type, apiHost)
 
-        // Strip known endpoint paths to get clean base
+        // Strip known endpoint paths BEFORE inferring modelListPath so full URLs like
+        // .../api/paas/v4/chat/completions or .../v1beta/openai/chat/completions resolve cleanly.
         val cleanHost = host
             .removeSuffix("/chat/completions")
             .removeSuffix("/completions")
             .removeSuffix("/models")
             .removeSuffix("/v1/messages")
             .removeSuffix("/messages")
+            .trimEnd('/')
 
-        val base = when {
-            cleanHost.endsWith("/v1") -> cleanHost
-            cleanHost.endsWith("/v1/") -> cleanHost.trimEnd('/')
-            else -> cleanHost
-        }
-        return "$base$path"
+        val path = modelListPath(type, cleanHost)
+        return "$cleanHost$path"
     }
 
     /**
