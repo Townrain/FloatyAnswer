@@ -1,6 +1,7 @@
 package com.hwb.aianswerer.utils
 
 import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -10,9 +11,13 @@ import com.hwb.aianswerer.config.AppConfig
 import io.mockk.*
 import org.junit.*
 import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.Locale
 
-@Suppress("DEPRECATION")
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [30], application = Application::class)
 class LanguageUtilTest {
 
     private lateinit var mockContext: Context
@@ -28,7 +33,6 @@ class LanguageUtilTest {
         mockResources = mockk(relaxed = true)
         every { mockResources.configuration } returns config
         every { mockResources.displayMetrics } returns DisplayMetrics()
-        every { mockResources.updateConfiguration(any(), any()) } just Runs
         mockContext = mockk(relaxed = true)
         every { mockContext.resources } returns mockResources
     }
@@ -68,39 +72,45 @@ class LanguageUtilTest {
         assertEquals("en", LanguageUtil.getCurrentLanguage())
     }
 
-    // ── updateConfigurationContext (via reflection) ──
+    // ── updateConfigurationContext (Android 10+ createConfigurationContext path) ──
 
     @Test
     fun `updateConfigurationContext zh - returns context with Chinese locale`() {
         val configSlot = slot<Configuration>()
-        every { mockResources.updateConfiguration(capture(configSlot), any()) } just Runs
+        val updatedCtx = mockk<Context>(relaxed = true)
+        every { mockContext.createConfigurationContext(capture(configSlot)) } returns updatedCtx
 
         val result = invokeUpdateConfiguration(mockContext, "zh")
 
-        assertSame(mockContext, result)
-        assertEquals(Locale.SIMPLIFIED_CHINESE, configSlot.captured.locale)
+        assertSame(updatedCtx, result)
+        assertEquals(Locale.SIMPLIFIED_CHINESE, configSlot.captured.locales[0])
+        assertEquals(Locale.SIMPLIFIED_CHINESE, Locale.getDefault())
     }
 
     @Test
     fun `updateConfigurationContext en - returns context with English locale`() {
         val configSlot = slot<Configuration>()
-        every { mockResources.updateConfiguration(capture(configSlot), any()) } just Runs
+        val updatedCtx = mockk<Context>(relaxed = true)
+        every { mockContext.createConfigurationContext(capture(configSlot)) } returns updatedCtx
 
         val result = invokeUpdateConfiguration(mockContext, "en")
 
-        assertSame(mockContext, result)
-        assertEquals(Locale.ENGLISH, configSlot.captured.locale)
+        assertSame(updatedCtx, result)
+        assertEquals(Locale.ENGLISH, configSlot.captured.locales[0])
+        assertEquals(Locale.ENGLISH, Locale.getDefault())
     }
 
     @Test
     fun `updateConfigurationContext unknown code - falls back to English locale`() {
         val configSlot = slot<Configuration>()
-        every { mockResources.updateConfiguration(capture(configSlot), any()) } just Runs
+        val updatedCtx = mockk<Context>(relaxed = true)
+        every { mockContext.createConfigurationContext(capture(configSlot)) } returns updatedCtx
 
         val result = invokeUpdateConfiguration(mockContext, "xx")
 
-        assertSame(mockContext, result)
-        assertEquals(Locale.ENGLISH, configSlot.captured.locale)
+        assertSame(updatedCtx, result)
+        assertEquals(Locale.ENGLISH, configSlot.captured.locales[0])
+        assertEquals(Locale.ENGLISH, Locale.getDefault())
     }
 
     // ── restartActivity ──

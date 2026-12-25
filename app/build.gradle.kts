@@ -21,14 +21,14 @@ fun getProperty(key: String, defaultValue: String = ""): String =
 
 android {
     namespace = "com.hwb.aianswerer"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.hwb.aianswerer"
         minSdk = 29
-        targetSdk = 34
-        versionCode = 20
-        versionName = "1.8.0"
+        targetSdk = 35
+        versionCode = 21
+        versionName = "1.8.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -44,12 +44,6 @@ android {
                     test.maxParallelForks = 2
                 }
             }
-        }
-
-        ndk {
-            //noinspection ChromeOsAbiSupport
-            // 支持arm64-v8a(真机)和x86_64(模拟器)
-            abiFilters += setOf("arm64-v8a", "x86_64")
         }
 
         // BuildConfig字段 - 从local.properties读取
@@ -98,10 +92,20 @@ android {
             isDebuggable = true
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            ndk {
+                // Debug 保留 arm64-v8a (真机) 与 x86_64 (模拟器)
+                //noinspection ChromeOsAbiSupport
+                abiFilters += setOf("arm64-v8a", "x86_64")
+            }
         }
         release {
             isMinifyEnabled = true  // 启用R8代码混淆和优化
             isShrinkResources = true  // 启用资源压缩
+            ndk {
+                // Release 仅保留 64 位真机架构，减少 ~11.6 MB 模拟器原生库体积
+                //noinspection ChromeOsAbiSupport
+                abiFilters += setOf("arm64-v8a")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -131,7 +135,6 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.androidx.activity)
-    implementation(libs.androidx.constraintlayout)
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
     testImplementation(libs.mockwebserver)

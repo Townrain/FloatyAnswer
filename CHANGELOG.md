@@ -4,6 +4,29 @@ All notable changes to FloatyAnswer will be documented in this file.
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-26
+
+### Added
+- **Per-model customization & multi-custom providers**: expandable per-model editor supporting custom wire Model ID (committed on apply/blur with duplicate collision checks), display alias, context window & max output tokens (`128K` / `1M` shorthand), vision/text modality override, tool-calling toggle, reasoning effort, and temperature override; plus manual model entry and multiple user-defined custom providers
+- **Single-pass same-model VLM direct answering**: when vision and language use the same model with VLM enabled, screenshots are answered directly in one multimodal call (preserving web search tool calling and visual/chart details) with automatic OCR fallback on failure
+- **Upstream catalog sync & automated release workflow**: upgraded bundled single-source `provider_data.json` to `v4` (72 providers / 1,439 models) with scheduled upstream checks and dual-timezone timestamped releases
+
+### Size Reduction & Architecture Consolidation
+- **Release APK nearly halved (34.2 MB → 19.4 MB, -43.4%)**:
+  - Release builds now ship `arm64-v8a` only while Debug retains `x86_64` for emulators
+  - Narrowed overly broad ProGuard `-keep` rules for ML Kit, GMS, TensorFlow, OkHttp, Okio, and Gson so R8 uses each library's consumer rules to strip unused code
+  - Compressed launcher foreground icon from 993 KB PNG to 12.8 KB `432×432` WebP and removed redundant Play Store icon and obsolete pre-API-26 launcher PNGs
+- **Single-source provider architecture**: removed legacy `ModelWhitelistUpdater`, `ModelWhitelistConfig`, and the duplicated static provider table in `ModelsData`; unified catalog storage and sync under `ProviderStorage` + `ProviderSyncManager` and eliminated the inverted storage→UI dependency
+- **Dead code & unused resource cleanup**: deleted 3 unreachable legacy Activities (`VisionProviderSettingsActivity`, `ModelSettingsActivity`, `ConfirmTextActivity` — 1,204 lines), `activity_main.xml`, and unused `constraintlayout` dependency; pruned 218+ unused strings and all obsolete SDK checks, cutting Android Lint warnings from 276 down to 60 (0 errors)
+- **Repository focus**: archived standalone `gemini-floaty/` to branch `archive/floaty-gemini` and removed it from `main`
+
+### Fixed & Platform Upgrades
+- **Android 14/15 screen capture hardening & `targetSdk 35`**: bumped `compileSdk` / `targetSdk` to 35; enforced single-use `MediaProjection` token semantics on Android 14+, added in-place `VirtualDisplay.resize` + `ImageReader` swap on display rotation using `WindowManager.maximumWindowMetrics`, made `imageToBitmap` immune to negative `rowPadding`, and cleared listeners / recycled undelivered bitmaps on timeout or cancellation
+- **Model picker & provider list performance**: added `@Volatile` in-memory caches and O(1) model index in `ProviderStorage`, and switched `ModelPickerDialog` and `ModelsPage` to keyed `LazyColumn`s to eliminate main-thread JSON re-parsing stalls and Compose state bleed
+- **Floating quick toggles visibility & clipping**: gave the long-press 5-button quick panel a high-contrast opaque capsule surface and changed Window B to `WRAP_CONTENT` with shadow clearance so the 5th button and shadow are never clipped
+- **Editor, sync & API bug fixes**: fixed decimal/capacity typing (`0.3`, `1.5M`) being cleared mid-entry; added `(version, generatedAt)` anti-downgrade protection and cancellable HTTP to catalog sync; scoped `findModelConfig` to the active enabled provider; fixed custom-provider fallback in `ProviderConfigResolver`, full `/chat/completions` URL stripping in `DynamicApiClient`, OCR fallback for unstructured VLM replies, null-answer NPE guard in `JsonAnswerExtractor`, and direct-VLM generation tracking
+- **CI/CD security hardening**: split `sync_upstream_models.yml` into an unprivileged read-only `sync` job and a clean `build-and-release` job with strict semver validation, brace-balanced TypeScript parsing, exact-SHA tagging, and signed-only APK publishing guards
+
 ## [1.8.0] - 2026-12-26
 
 ### Added

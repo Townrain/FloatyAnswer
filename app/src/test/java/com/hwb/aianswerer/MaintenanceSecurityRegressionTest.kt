@@ -24,10 +24,22 @@ class MaintenanceSecurityRegressionTest {
     }
 
     @Test
-    fun `ModelWhitelistUpdater must never disable TLS verification`() {
-        val src = mainSource("utils/ModelWhitelistUpdater.kt")
+    fun `ProviderSyncManager must never disable TLS verification and legacy ModelWhitelistUpdater is removed`() {
+        val src = mainSource("providers/ProviderSyncManager.kt")
         assertFalse("禁止存在自定义 X509TrustManager", src.contains("X509TrustManager"))
         assertFalse("禁止修改全局默认 SSLSocketFactory", src.contains("setDefaultSSLSocketFactory"))
+        val legacyCandidates = listOf(
+            "src/main/java/com/hwb/aianswerer/utils/ModelWhitelistUpdater.kt",
+            "app/src/main/java/com/hwb/aianswerer/utils/ModelWhitelistUpdater.kt"
+        )
+        assertTrue("旧版 ModelWhitelistUpdater 应已彻底移除", legacyCandidates.none { File(it).exists() })
+    }
+
+    @Test
+    fun `ProviderStorage has single-source architecture without UI layer dependency`() {
+        val src = mainSource("providers/ProviderStorage.kt")
+        assertFalse("ProviderStorage 不得反向依赖 UI 层 MODEL_PROVIDERS", src.contains("MODEL_PROVIDERS"))
+        assertFalse("ProviderStorage 不得维护重复的 PROVIDER_DISPLAY_NAMES", src.contains("PROVIDER_DISPLAY_NAMES"))
     }
 
     @Test
@@ -95,5 +107,21 @@ class MaintenanceSecurityRegressionTest {
         assertEquals("/models", method.invoke(DynamicApiClient, "openai", "https://ark.cn-beijing.volces.com/api/v3"))
         assertEquals("/models", method.invoke(DynamicApiClient, "gemini", "https://generativelanguage.googleapis.com/v1beta/openai"))
         assertEquals("/v1/models", method.invoke(DynamicApiClient, "openai", "https://api.groq.com/openai"))
+
+        val buildUrl = DynamicApiClient::class.java.getDeclaredMethod(
+            "buildModelListUrl", String::class.java, String::class.java
+        ).apply { isAccessible = true }
+        assertEquals(
+            "https://open.bigmodel.cn/api/paas/v4/models",
+            buildUrl.invoke(DynamicApiClient, "https://open.bigmodel.cn/api/paas/v4/chat/completions", "openai")
+        )
+        assertEquals(
+            "https://ark.cn-beijing.volces.com/api/v3/models",
+            buildUrl.invoke(DynamicApiClient, "https://ark.cn-beijing.volces.com/api/v3/chat/completions", "openai")
+        )
+        assertEquals(
+            "https://generativelanguage.googleapis.com/v1beta/openai/models",
+            buildUrl.invoke(DynamicApiClient, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini")
+        )
     }
 }

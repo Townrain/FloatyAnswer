@@ -1,9 +1,5 @@
 package com.hwb.aianswerer.models
 
-import com.hwb.aianswerer.config.AppConfig
-import io.mockk.every
-import io.mockk.mockkObject
-import io.mockk.unmockkObject
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -14,16 +10,12 @@ class DeepSeekVisionModelTest {
 
     @Before
     fun setUp() {
-        mockkObject(AppConfig)
-        every { AppConfig.getDynamicVisionModels() } returns emptyList()
-        every { AppConfig.getDynamicVisionExcluded() } returns emptyList()
         ModelCapabilityChecker.invalidateCache()
     }
 
     @After
     fun tearDown() {
         ModelCapabilityChecker.invalidateCache()
-        unmockkObject(AppConfig)
     }
 
     @Test

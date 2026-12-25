@@ -55,15 +55,11 @@ class FloatingWindowManagerTest {
     }
 
     @Test
-    fun `createLayoutParams Window B returns estimated toggle panel dimensions`() {
-        val density = 2f
-        val expectedW = ((FWDims.quickBtnSize.value * 5 + FWDims.quickBtnSpacing.value * 4 + FWDims.quickPanelHPadding.value * 2) * density).toInt()
-        val expectedH = ((FWDims.quickBtnSize.value + FWDims.quickPanelVPadding.value * 2) * density).toInt()
-
+    fun `createLayoutParams Window B uses wrap content to avoid clipping toggle capsule and shadow`() {
         val params = wm.createLayoutParams(FloatingWindowManager.WindowId.B, 40, false)
 
-        assertEquals(expectedW, params.width)
-        assertEquals(expectedH, params.height)
+        assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, params.width)
+        assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, params.height)
     }
 
     @Test

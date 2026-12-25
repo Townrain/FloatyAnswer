@@ -185,7 +185,7 @@ class VlmDirectAndQuickPanelTest {
 
         coVerify(exactly = 1) { pipeline.askVlmDirect(any(), setOf("选择题"), null) }
         coVerify(exactly = 0) { pipeline.recognizeVlm(any()) }
-        verify(exactly = 1) { cb.onDirectAnswersReady(directAnswers) }
+        verify(exactly = 1) { cb.onDirectAnswersReady(directAnswers, any()) }
         verify(exactly = 0) { cb.onTextRecognized(any(), any()) }
     }
 
@@ -222,7 +222,7 @@ class VlmDirectAndQuickPanelTest {
         coVerify(exactly = 1) { pipeline.askVlmDirect(any(), any(), any()) }
         coVerify(exactly = 1) { pipeline.recognizeOcr(any()) }
         verify(exactly = 1) { cb.onTextRecognized("1. 降级识别题目？", null) }
-        verify(exactly = 0) { cb.onDirectAnswersReady(any()) }
+        verify(exactly = 0) { cb.onDirectAnswersReady(any(), any()) }
     }
 
     @Test

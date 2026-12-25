@@ -1,9 +1,7 @@
 package com.hwb.aianswerer.providers
 
-import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.utils.JsonUtil
-import com.hwb.aianswerer.utils.ModelWhitelistUpdater
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
@@ -13,14 +11,13 @@ import org.junit.Test
 import java.io.File
 
 /**
- * 覆盖 deepseek-harness 上游目录同步与仿 deepseek-harness 模型自定义能力的单元测试
+ * 覆盖单一模型目录同步与自定义模型配置能力的单元测试
  */
 class ModelCustomizationTest {
 
     @After
     fun tearDown() {
         try { unmockkObject(ProviderStorage) } catch (_: Exception) {}
-        try { unmockkObject(AppConfig) } catch (_: Exception) {}
         ModelCapabilityChecker.invalidateCache()
     }
 
@@ -80,14 +77,11 @@ class ModelCustomizationTest {
     @Test
     fun `ModelCapabilityChecker 优先尊重单模型自定义配置，其次上游目录元数据`() {
         mockkObject(ProviderStorage)
-        mockkObject(AppConfig)
-        every { AppConfig.getDynamicVisionModels() } returns emptyList()
-        every { AppConfig.getDynamicVisionExcluded() } returns emptyList()
-        every { ProviderStorage.findModelConfig(any()) } returns null
+        every { ProviderStorage.findModelConfig(any(), any()) } returns null
         every { ProviderStorage.findCatalogModel(any()) } returns null
 
         // 1. 自定义模态覆盖：私有模型开启 image -> 识别为视觉模型
-        every { ProviderStorage.findModelConfig("my-private-vlm-2026") } returns CustomModelConfig(
+        every { ProviderStorage.findModelConfig("my-private-vlm-2026", any()) } returns CustomModelConfig(
             id = "my-private-vlm-2026",
             inputModalities = listOf("text", "image"),
             supportsTools = true,
@@ -98,7 +92,7 @@ class ModelCustomizationTest {
         assertTrue(ModelCapabilityChecker.isReasoningModel("my-private-vlm-2026"))
 
         // 2. 自定义显式关闭视觉/工具/推理：即使原本命中正则也被覆盖
-        every { ProviderStorage.findModelConfig("gpt-4o") } returns CustomModelConfig(
+        every { ProviderStorage.findModelConfig("gpt-4o", any()) } returns CustomModelConfig(
             id = "gpt-4o",
             inputModalities = listOf("text"),
             supportsTools = false,
@@ -120,10 +114,10 @@ class ModelCustomizationTest {
         assertTrue(ModelCapabilityChecker.isReasoningModel("catalog-vlm-x"))
     }
 
-    // ── ModelWhitelistUpdater 新上游统计与源码不变式 ────────────────────────────
+    // ── ProviderSyncManager 统计与防降级校验 ───────────────────────────────────
 
     @Test
-    fun `ModelWhitelistUpdater buildCheckResult 准确统计厂商、视觉与新增模型数`() {
+    fun `ProviderSyncManager buildCatalogSyncResult 准确统计厂商、视觉与新增模型数`() {
         val prev = ProviderDataJson(
             version = 3,
             generatedAt = "2026-12-25T00:00:00Z",
@@ -177,28 +171,24 @@ class ModelCustomizationTest {
             )
         )
 
-        val result = ModelWhitelistUpdater.buildCheckResult(prev, remote)
+        val result = ProviderSyncManager.buildCatalogSyncResult(prev, remote)
         assertTrue(result.success)
+        assertFalse(result.alreadyUpToDate)
         assertEquals(2, result.providerCount)
         assertEquals(1, result.newProviderCount)
         assertEquals(3, result.totalCount)
         assertEquals(2, result.newModelCount)
         assertEquals(2, result.visionCount)
         assertEquals(1, result.languageCount)
-        assertTrue(result.message.contains("deepseek-harness"))
+        assertTrue(ProviderSyncManager.isNewerCatalog(remote, prev))
+        assertFalse(ProviderSyncManager.isNewerCatalog(prev, remote))
+        assertFalse(ProviderSyncManager.isNewerCatalog(remote, remote))
     }
 
-    @Test
-    fun `ModelWhitelistUpdater 已移除旧版 CherryHQ 上游地址`() {
-        val src = locateRepoFile("src/main/java/com/hwb/aianswerer/utils/ModelWhitelistUpdater.kt").readText()
-        assertFalse("不应继续依赖 CherryHQ/cherry-studio 上游", src.contains("CherryHQ/cherry-studio"))
-        assertTrue("应复用 ProviderSyncManager 上游地址", src.contains("ProviderSyncManager.DEFAULT_SYNC_URL"))
-    }
-
-    // ── 内置 assets/provider_data.json 完整性检查 ──────────────────────────────
+    // ── 内置 assets/provider_data.json 单一数据源完整性检查 ─────────────────────
 
     @Test
-    fun `内置 provider_data json 符合 deepseek-harness 结构且包含关键模型元数据`() {
+    fun `内置 provider_data json 覆盖全部主流与国内厂商并包含关键模型元数据`() {
         val json = locateRepoFile("src/main/assets/provider_data.json").readText()
         val data = JsonUtil.gson.fromJson(json, ProviderDataJson::class.java)
 
@@ -209,18 +199,21 @@ class ModelCustomizationTest {
         assertFalse(data.piAiVersion.isNullOrBlank())
         assertEquals(data.providers.size, data.providerCount)
         assertEquals(data.providers.sumOf { it.models.size }, data.modelCount)
-        assertTrue("应包含至少 30 家厂商，实际: ${data.providerCount}", data.providerCount >= 30)
-        assertTrue("应包含至少 500 个模型，实际: ${data.modelCount}", data.modelCount >= 500)
+        assertTrue("单一数据源应包含至少 60 家厂商，实际: ${data.providerCount}", data.providerCount >= 60)
+        assertTrue("应包含至少 1000 个模型，实际: ${data.modelCount}", data.modelCount >= 1000)
 
-        val deepseek = data.providers.find { it.id == "deepseek" }
+        val byId = data.providers.associateBy { it.id }
+        val deepseek = byId["deepseek"]
         assertNotNull("应包含 deepseek 厂商", deepseek)
         val deepseekFlash = deepseek!!.models.find { it.id == "deepseek-flash" }
         assertNotNull("deepseek 应包含官方 deepseek-flash", deepseekFlash)
         assertTrue(deepseekFlash!!.inputModalities?.contains("image") == true)
         assertEquals(1_048_576, deepseekFlash.contextWindow)
 
-        val mimo = data.providers.find { it.id == "mimo" }
-        assertNotNull("应包含 mimo 厂商", mimo)
-        assertEquals("https://api.xiaomimimo.com/v1", mimo!!.apiHost)
+        // 验证原先仅存于 ModelsData.kt 的高频国内与兼容厂商已全部收口进单一目录
+        for (expectedId in listOf("mimo", "silicon", "dashscope", "zhipu", "moonshot", "doubao", "ai302", "azure-openai", "baidu-cloud", "modelscope", "github")) {
+            assertNotNull("单一目录应包含 $expectedId", byId[expectedId])
+        }
+        assertEquals("https://api.xiaomimimo.com/v1", byId["mimo"]!!.apiHost)
     }
 }
