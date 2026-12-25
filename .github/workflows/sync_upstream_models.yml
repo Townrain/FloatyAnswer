@@ -20,16 +20,24 @@ permissions:
   contents: read
 
 jobs:
-  sync-and-release:
+  # Job 1: 无特权同步作业（仅读权限、无签名密钥），隔离第三方 npm 包加载
+  sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+    outputs:
+      has_changes: ${{ steps.sync.outputs.has_changes }}
+      should_release: ${{ steps.sync.outputs.should_release }}
+      catalog_version: ${{ steps.sync.outputs.catalog_version }}
+      ts_tag: ${{ steps.sync.outputs.ts_tag }}
+      ts_cn: ${{ steps.sync.outputs.ts_cn }}
+      ts_utc: ${{ steps.sync.outputs.ts_utc }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
-          fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -40,13 +48,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node scripts/sync_deepseek_harness_catalog.mjs --summary-out /tmp/sync_summary.json
+          mkdir -p /tmp/catalog_out
+          cp app/src/main/assets/provider_data.json /tmp/catalog_out/provider_data.json
+          node scripts/sync_deepseek_harness_catalog.mjs \
+            --output /tmp/catalog_out/provider_data.json \
+            --summary-out /tmp/catalog_out/sync_summary.json
 
           TS_TAG=$(TZ=Asia/Shanghai date +'%Y%m%d-%H%M')
           TS_CN=$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S (UTC+8)')
           TS_UTC=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 
-          if git diff --quiet -- app/src/main/assets/provider_data.json; then
+          if cmp -s app/src/main/assets/provider_data.json /tmp/catalog_out/provider_data.json; then
             HAS_CHANGES="false"
           else
             HAS_CHANGES="true"
@@ -58,7 +70,16 @@ jobs:
             SHOULD_RELEASE="false"
           fi
 
-          CATALOG_VER=$(node -e "const s = JSON.parse(require('fs').readFileSync('/tmp/sync_summary.json','utf8')); console.log(s.version)")
+          CATALOG_VER=$(node -e "
+            const fs = require('fs');
+            const data = JSON.parse(fs.readFileSync('/tmp/catalog_out/provider_data.json', 'utf8'));
+            const summary = JSON.parse(fs.readFileSync('/tmp/catalog_out/sync_summary.json', 'utf8'));
+            if (!Number.isInteger(data.version) || !Array.isArray(data.providers) || data.providers.length < 20) {
+              throw new Error('Invalid provider_data.json schema');
+            }
+            console.log(summary.version);
+          ")
+
           echo "has_changes=${HAS_CHANGES}" >> "$GITHUB_OUTPUT"
           echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
           echo "catalog_version=${CATALOG_VER}" >> "$GITHUB_OUTPUT"
@@ -75,24 +96,67 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Upload validated catalog artifact
+        if: steps.sync.outputs.should_release == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catalog-sync-bundle
+          path: |
+            /tmp/catalog_out/provider_data.json
+            /tmp/catalog_out/sync_summary.json
+          retention-days: 3
+
+  # Job 2: 干净环境校验、编译、提交与发版（仅消费 JSON 产物，不执行任何第三方 npm 代码）
+  build-and-release:
+    needs: sync
+    if: needs.sync.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Download validated catalog artifact
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: catalog-sync-bundle
+          path: /tmp/catalog_in
+
+      - name: Validate & apply provider_data.json
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          data = json.loads(pathlib.Path('/tmp/catalog_in/provider_data.json').read_text(encoding='utf-8'))
+          summary = json.loads(pathlib.Path('/tmp/catalog_in/sync_summary.json').read_text(encoding='utf-8'))
+          assert isinstance(data, dict) and isinstance(data.get('version'), int)
+          providers = data.get('providers')
+          assert isinstance(providers, list) and len(providers) >= 20
+          for p in providers:
+              assert isinstance(p.get('id'), str) and p['id']
+              assert isinstance(p.get('models'), list)
+          assert isinstance(summary, dict) and isinstance(summary.get('version'), int)
+          PY
+          cp /tmp/catalog_in/provider_data.json app/src/main/assets/provider_data.json
+
       # 本地用国内镜像加速，CI runner 在海外改用官方源，避免卡在 215MB 镜像下载
       - name: Use official Gradle distribution
-        if: steps.sync.outputs.should_release == 'true'
         run: |
           sed -i 's|^distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip|' gradle/wrapper/gradle-wrapper.properties
           sed -i 's|^networkTimeout=.*|networkTimeout=60000|' gradle/wrapper/gradle-wrapper.properties
 
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: steps.sync.outputs.should_release == 'true'
         with:
           java-version: '17'
           distribution: 'temurin'
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
-        if: steps.sync.outputs.should_release == 'true'
 
       - name: Verify & build Release APK
-        if: steps.sync.outputs.should_release == 'true'
+        id: build
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -103,7 +167,7 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           echo "api.url=https://api.openai.com/v1/chat/completions" >> local.properties
           echo "api.model=gpt-4" >> local.properties
-          if [ -n "$KEYSTORE_B64" ]; then
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
             mkdir -p keystore
             echo "$KEYSTORE_B64" | base64 -d > keystore/release.jks
             chmod 600 keystore/release.jks
@@ -111,8 +175,10 @@ jobs:
             echo "signing.storePassword=$KEYSTORE_PASS" >> local.properties
             echo "signing.keyAlias=$KEY_ALIAS" >> local.properties
             echo "signing.keyPassword=$KEY_PASS" >> local.properties
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice::KEYSTORE_BASE64 not configured; building unsigned release APK."
+            echo "::warning::Signing secrets incomplete; will skip publishing unsigned APK to Release."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
           fi
           ./gradlew lintDebug testDebugUnitTest assembleRelease
 
@@ -128,102 +194,108 @@ jobs:
 
       # 先确保 Lint、单测与 Release 打包全部通过，再提交推送到 main，避免失败时丢失重试机会
       - name: Commit & push updated provider_data.json
-        if: steps.sync.outputs.has_changes == 'true'
+        if: needs.sync.outputs.has_changes == 'true'
         run: |
           git checkout -- gradle/wrapper/gradle-wrapper.properties
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add app/src/main/assets/provider_data.json
-          git commit -m "chore(models): 同步 deepseek-harness 上游模型目录 (v${{ steps.sync.outputs.catalog_version }}, ${{ steps.sync.outputs.ts_tag }})"
+          git commit -m "chore(models): 同步 deepseek-harness 上游模型目录 (v${{ needs.sync.outputs.catalog_version }}, ${{ needs.sync.outputs.ts_tag }})"
           git pull --rebase origin main
           git push origin main
 
       - name: Prepare timestamped release assets & notes
         id: release_meta
-        if: steps.sync.outputs.should_release == 'true'
         env:
-          TS_TAG: ${{ steps.sync.outputs.ts_tag }}
-          TS_CN: ${{ steps.sync.outputs.ts_cn }}
-          TS_UTC: ${{ steps.sync.outputs.ts_utc }}
+          TS_TAG: ${{ needs.sync.outputs.ts_tag }}
+          TS_CN: ${{ needs.sync.outputs.ts_cn }}
+          TS_UTC: ${{ needs.sync.outputs.ts_utc }}
+          SIGNED: ${{ steps.build.outputs.signed }}
         run: |
           RAW_VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)
           [ -n "$RAW_VER" ] || { echo "::error::Failed to read versionName"; exit 1; }
           TAG_NAME="v${RAW_VER}-models-${TS_TAG}"
           RELEASE_TITLE="Models Sync v${RAW_VER} (${TS_CN})"
+          RELEASE_SHA=$(git rev-parse HEAD)
 
           mkdir -p dist
-          APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-          [ -n "$APK_SRC" ] || { echo "::error::Release APK not found"; exit 1; }
-          cp "$APK_SRC" "dist/FloatyAnswer_v${RAW_VER}_models_${TS_TAG}.apk"
+          if [ "$SIGNED" = "true" ]; then
+            APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+            [ -n "$APK_SRC" ] || { echo "::error::Signed Release APK not found"; exit 1; }
+            cp "$APK_SRC" "dist/FloatyAnswer_v${RAW_VER}_models_${TS_TAG}.apk"
+          fi
+          cp app/src/main/assets/provider_data.json dist/provider_data.json
 
           echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "RELEASE_TITLE=${RELEASE_TITLE}" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_SHA=${RELEASE_SHA}" >> "$GITHUB_OUTPUT"
 
-          TAG_NAME="$TAG_NAME" node - <<'NODE'
-          const fs = require('fs')
-          const summary = JSON.parse(fs.readFileSync('/tmp/sync_summary.json', 'utf8'))
-          const tagName = process.env.TAG_NAME
-          const tsCn = process.env.TS_CN
-          const tsUtc = process.env.TS_UTC
+          TAG_NAME="$TAG_NAME" python3 - <<'PY'
+          import json, os, pathlib
 
-          const lines = [
-            `## FloatyAnswer ${tagName} — 上游模型目录自动更新`,
-            '',
-            `> 打包发布时间：${tsCn} / \`${tsUtc}\``,
-            '',
-            '### 上游目录信息',
-            `- 上游仓库：[${summary.upstreamRepo}](https://github.com/${summary.upstreamRepo}) @ [\`${summary.upstreamCommit}\`](https://github.com/${summary.upstreamRepo}/commit/${summary.upstreamCommitFull})`,
-            `- 目录依赖：\`@earendil-works/pi-ai@${summary.piAiVersion}\``,
-            `- 目录版本：\`v${summary.version}\`（生成时间：\`${summary.generatedAt}\`）`,
-            `- 收录规模：**${summary.providerCount}** 家厂商 / **${summary.modelCount}** 个聊天与多模态模型`,
-            '',
-            '### 本次变更摘要',
+          summary = json.loads(pathlib.Path('/tmp/catalog_in/sync_summary.json').read_text(encoding='utf-8'))
+          tag_name = os.environ['TAG_NAME']
+          ts_cn = os.environ['TS_CN']
+          ts_utc = os.environ['TS_UTC']
+          signed = os.environ.get('SIGNED') == 'true'
+
+          lines = [
+              f"## FloatyAnswer {tag_name} — 上游模型目录自动更新",
+              "",
+              f"> 打包发布时间：{ts_cn} / `{ts_utc}`",
+              "",
+              "### 上游目录信息",
+              f"- 上游仓库：[{summary['upstreamRepo']}](https://github.com/{summary['upstreamRepo']}) @ [`{summary['upstreamCommit']}`](https://github.com/{summary['upstreamRepo']}/commit/{summary['upstreamCommitFull']})",
+              f"- 目录依赖：`@earendil-works/pi-ai@{summary['piAiVersion']}`",
+              f"- 目录版本：`v{summary['version']}`（生成时间：`{summary['generatedAt']}`）",
+              f"- 收录规模：**{summary['providerCount']}** 家厂商 / **{summary['modelCount']}** 个聊天与多模态模型",
+              "",
+              "### 本次变更摘要",
           ]
 
-          if (!summary.changed) {
-            lines.push('- 本次为手动触发的强制重打包，上游模型列表内容无增删变更。')
-          } else {
-            if (summary.addedProviders.length > 0) {
-              lines.push(`- 新增厂商（${summary.addedProviders.length}）：${summary.addedProviders.map(p => `\`${p}\``).join('、')}`)
-            }
-            if (summary.removedProviders.length > 0) {
-              lines.push(`- 移除厂商（${summary.removedProviders.length}）：${summary.removedProviders.map(p => `\`${p}\``).join('、')}`)
-            }
-            lines.push(`- 模型变动：新增 **${summary.addedModelsCount}** 个 / 移除 **${summary.removedModelsCount}** 个`)
-            if (summary.addedModelsSample.length > 0) {
-              lines.push('')
-              lines.push('#### 新增模型（示例）')
-              for (const m of summary.addedModelsSample) lines.push(`- \`${m}\``)
-              if (summary.addedModelsCount > summary.addedModelsSample.length) {
-                lines.push(`- ... 其余 ${summary.addedModelsCount - summary.addedModelsSample.length} 个模型`)
-              }
-            }
-            if (summary.removedModelsSample.length > 0) {
-              lines.push('')
-              lines.push('#### 移除模型（示例）')
-              for (const m of summary.removedModelsSample) lines.push(`- \`${m}\``)
-              if (summary.removedModelsCount > summary.removedModelsSample.length) {
-                lines.push(`- ... 其余 ${summary.removedModelsCount - summary.removedModelsSample.length} 个模型`)
-              }
-            }
-          }
+          if not summary.get('changed'):
+              lines.append("- 本次为手动触发的强制重打包，上游模型列表内容无增删变更。")
+          else:
+              added_p = summary.get('addedProviders') or []
+              removed_p = summary.get('removedProviders') or []
+              if added_p:
+                  lines.append(f"- 新增厂商（{len(added_p)}）：" + "、".join(f"`{p}`" for p in added_p))
+              if removed_p:
+                  lines.append(f"- 移除厂商（{len(removed_p)}）：" + "、".join(f"`{p}`" for p in removed_p))
+              lines.append(
+                  f"- 模型变动：新增 **{summary.get('addedModelsCount', 0)}** 个 / 移除 **{summary.get('removedModelsCount', 0)}** 个"
+              )
+              added_sample = summary.get('addedModelsSample') or []
+              if added_sample:
+                  lines += ["", "#### 新增模型（示例）"] + [f"- `{m}`" for m in added_sample]
+                  rem = summary.get('addedModelsCount', 0) - len(added_sample)
+                  if rem > 0:
+                      lines.append(f"- ... 其余 {rem} 个模型")
+              removed_sample = summary.get('removedModelsSample') or []
+              if removed_sample:
+                  lines += ["", "#### 移除模型（示例）"] + [f"- `{m}`" for m in removed_sample]
+                  rem = summary.get('removedModelsCount', 0) - len(removed_sample)
+                  if rem > 0:
+                      lines.append(f"- ... 其余 {rem} 个模型")
 
-          lines.push('')
-          lines.push('> 提示：已安装应用的用户也可以直接在「模型厂商」页面点击「检查更新」在线同步最新 `provider_data.json`，无需每次重装 APK。')
+          if not signed:
+              lines += ["", "> ⚠️ 本次构建未配置签名密钥，仅发布 `provider_data.json` 目录资产（跳过未签名 APK）。"]
 
-          fs.writeFileSync('release_body.md', lines.join('\n') + '\n', 'utf8')
-          NODE
+          lines += [
+              "",
+              "> 提示：已安装应用的用户也可以直接在「模型厂商」页面点击「检查更新」在线同步最新 `provider_data.json`，无需每次重装 APK。",
+          ]
+
+          pathlib.Path('release_body.md').write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          PY
 
       - name: Create Release
-        if: steps.sync.outputs.should_release == 'true'
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ steps.release_meta.outputs.TAG_NAME }}
           name: ${{ steps.release_meta.outputs.RELEASE_TITLE }}
           body_path: release_body.md
-          target_commitish: main
-          files: |
-            dist/*.apk
-            app/src/main/assets/provider_data.json
+          target_commitish: ${{ steps.release_meta.outputs.RELEASE_SHA }}
+          files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
