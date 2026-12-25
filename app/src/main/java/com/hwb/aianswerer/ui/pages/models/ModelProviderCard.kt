@@ -105,7 +105,7 @@ internal fun ModelProviderCard(
                 ModelTestButton(t, testState, onTest)
                 Spacer(Modifier.height(12.dp))
 
-                // Selected models — 仿 deepseek-harness 可展开自定义行
+                // Selected models — 可展开自定义模型行
                 if (ps.selectedModels.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text("已选模型 (${ps.selectedModels.size})", style = DW.LabelSmall.copy(color = t.osv))

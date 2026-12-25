@@ -53,7 +53,7 @@ private val REASONING_CHOICES = listOf(
 )
 
 /**
- * 仿 deepseek-harness `ModelRow.tsx` 的可展开编辑模型行：
+ * 可展开编辑的模型行：
  * - 折叠态展示模型 ID、别名与能力标签（视觉/语言/联网/推理/容量）；
  * - 点击展开后可自由自定义模型 ID、显示名称、上下文窗口（支持 128K / 1M）、
  *   最大输出 Token、输入模态（文本 / 图片视觉）、工具调用开关、推理强度与温度覆盖。
@@ -190,7 +190,7 @@ internal fun EditableModelRow(
             }
         }
 
-        // ── 展开态：仿 deepseek-harness 高级字段编辑 ──
+        // ── 展开态：高级字段编辑 ──
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(tween(200)) + fadeIn(tween(180)),
@@ -241,7 +241,7 @@ internal fun EditableModelRow(
                 }
                 Spacer(Modifier.height(10.dp))
 
-                // 输入模态（仿 ModelInputTypes.tsx）
+                // 输入模态
                 Text("输入类型（控制是否可用于 VLM 截图识别）", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
                 Spacer(Modifier.height(5.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -275,7 +275,7 @@ internal fun EditableModelRow(
                 }
                 Spacer(Modifier.height(10.dp))
 
-                // 推理强度覆盖（仿 ModelReasoningEfforts.tsx）
+                // 推理强度覆盖
                 Text("推理强度覆盖（Reasoning Effort）", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
                 Spacer(Modifier.height(5.dp))
                 val currentEffort = config?.reasoningEffort ?: ""
@@ -334,7 +334,7 @@ internal fun EditableModelRow(
 }
 
 /**
- * 手动填写模型弹窗 — 仿 deepseek-harness 直接填写自定义模型 ID 与基础能力，
+ * 手动填写模型弹窗 — 直接填写自定义模型 ID 与基础能力，
  * 即使厂商无 `/models` 接口或使用私有部署模型也能一键添加。
  */
 @Composable
@@ -373,7 +373,7 @@ internal fun ManualAddModelDialog(
             ) {
                 Text("手动添加自定义模型", style = DW.TitleMedium.copy(color = t.ob))
                 Spacer(Modifier.height(2.dp))
-                Text("$providerName · 仿 deepseek-harness 自由定义参数", style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp))
+                Text("$providerName · 自定义模型能力与请求参数", style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp))
                 Spacer(Modifier.height(14.dp))
 
                 CompactTextField(t, "模型 ID（必填）", "如 deepseek-flash / my-vlm-model", modelId) {

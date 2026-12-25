@@ -144,7 +144,7 @@ internal fun ModelPickerDialog(
                         }
                     }
                     else -> {
-                        // 搜索框（仿 deepseek-harness candidateSearch，方便在数百个模型中快速定位）
+                        // 搜索框（方便在数百个模型中快速定位）
                         Box(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                 .background(t.gb.copy(alpha = if (t.isLight) 0.65f else 0.08f))

@@ -241,13 +241,11 @@ fun ModelsPage(t: Th, onBack: () -> Unit) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("同步上游模型目录", style = DW.LabelMedium.copy(color = t.ob))
+                        Text("在线更新模型目录", style = DW.LabelMedium.copy(color = t.ob))
                         Spacer(Modifier.height(2.dp))
                         val metaDesc = catalogMeta?.let { d ->
-                            val src = d.source ?: "deepseek-harness"
-                            val ver = d.piAiVersion?.let { " · pi-ai $it" } ?: ""
-                            "$src (${d.providerCount} 厂商 / ${d.modelCount} 模型$ver)"
-                        } ?: "从 deepseek-harness 上游同步最新厂商与模型"
+                            "当前目录 v${d.version}（${d.providerCount} 厂商 / ${d.modelCount} 模型）"
+                        } ?: "从云端同步最新厂商与模型列表"
                         Text(metaDesc, style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp))
                     }
                     val interaction = remember { MutableInteractionSource() }

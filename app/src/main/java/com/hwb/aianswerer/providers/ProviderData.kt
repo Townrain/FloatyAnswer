@@ -40,8 +40,8 @@ data class ModelEntry(
 )
 
 /**
- * 仿 deepseek-harness 的单模型自定义配置（按模型 ID 挂载在厂商用户配置下）。
- * 所有可选字段留空/为 null 时自动继承上游目录或应用全局默认设置。
+ * 单模型自定义配置（按模型 ID 挂载在厂商用户配置下）。
+ * 所有可选字段留空/为 null 时自动继承内置目录或应用全局默认设置。
  */
 data class CustomModelConfig(
     @SerializedName("id") val id: String,
@@ -64,7 +64,7 @@ data class CustomModelConfig(
 }
 
 /**
- * 仿 deepseek-harness 的上下文/Token 数量 K/M 简写格式化与解析工具。
+ * 上下文/Token 数量 K/M 简写格式化与解析工具。
  * 例如：1048576 / 1000000 ↔ "1M"，128000 ↔ "128K"，8192 ↔ "8192"。
  */
 object ModelCapacityFormat {
