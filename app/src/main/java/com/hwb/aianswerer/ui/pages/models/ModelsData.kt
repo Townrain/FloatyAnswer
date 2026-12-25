@@ -1,6 +1,7 @@
 package com.hwb.aianswerer.ui.pages.models
 
 import androidx.compose.ui.graphics.Color
+import com.hwb.aianswerer.providers.CustomModelConfig
 
 // =============================================================================
 // Data Models
@@ -23,7 +24,9 @@ data class ProviderDef(
 data class ProviderState(
     val def: ProviderDef,
     var apiKey: String = "", var customHost: String = "",
-    var enabled: Boolean = false, var selectedModels: List<String> = listOf()
+    var enabled: Boolean = false, var selectedModels: List<String> = listOf(),
+    var modelConfigs: Map<String, CustomModelConfig> = emptyMap(),
+    val isUserCustomProvider: Boolean = false
 )
 
 // Whitelist update state
@@ -62,8 +65,8 @@ internal val MODEL_PROVIDERS = listOf(
     ProviderDef("moonshot", "Kimi", ModelProviderType.OPENAI, "https://api.moonshot.cn/v1",
         listOf("moonshot-v1-128k", "moonshot-v1-32k", "moonshot-v1-8k"),
         "https://moonshot.cn", "https://platform.moonshot.cn/console/api-keys"),
-    ProviderDef("mimo", "MiMo", ModelProviderType.OPENAI, "https://api.xiaomi.com/v1",
-        listOf("mimo-v2-flash", "mimo-v2-pro", "mimo-v2.5"),
+    ProviderDef("mimo", "MiMo (小米)", ModelProviderType.OPENAI, "https://api.xiaomimimo.com/v1",
+        listOf("mimo-v2.6-flash", "mimo-v2.6-pro", "mimo-v2.6-pro-ultraspeed"),
         "https://mimo.xiaomi.com", "https://mimo.xiaomi.com/api-keys"),
     ProviderDef("silicon", "硅基流动", ModelProviderType.OPENAI, "https://api.siliconflow.cn/v1",
         listOf("Qwen/Qwen2.5-72B-Instruct", "deepseek-ai/DeepSeek-V3", "THUDM/glm-4-9b-chat"),

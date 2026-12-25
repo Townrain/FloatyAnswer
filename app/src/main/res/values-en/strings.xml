@@ -267,6 +267,13 @@
     <string name="tool_web_search_description">Search the internet for the latest or external information to supplement question-related knowledge. Call this when the question involves current events, proper nouns, or content beyond the model\'s knowledge. Search results will be provided as reference material.</string>
     <string name="tool_web_search_query_description">Search keywords, should be concise and accurate</string>
     <string name="system_prompt_user_message">Please analyze the following question:\n\n%1$s</string>
+    <string name="system_prompt_vision_direct_user_message"><![CDATA[Read the question(s) directly from the image and output JSON answers following the system instructions.
+Rules:
+- Ignore UI controls, status bars, and ads
+- Answer directly using all text, formulas, charts, and diagrams in the image
+- Single question: output {"question":"...","questionType":"...","answer":"...","options":[...]}
+- Multiple questions: output {"answers":[{...}, {...}]}
+- If there are no questions in the image, output {"has_questions":false,"answers":[]}]]></string>
     <string name="system_prompt_recording_header">## Batch Mode
 You are answering in batch mode. This is question %1$d of %2$d. Question numbers are auto-associated by the system: in your JSON output, the answer field must contain ONLY the answer itself (e.g., "C"), never a question-number prefix (like "Q%1$d:"); the question field must also contain only the question text, without a number prefix.</string>
     <string name="system_prompt_force_direct_answer"><![CDATA[## Answer Directly

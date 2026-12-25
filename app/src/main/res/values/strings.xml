@@ -268,6 +268,13 @@
     <string name="tool_web_search_description">搜索互联网获取最新或外部信息，用于补充题目相关知识。当题目涉及时事、专有名词或超出模型知识范围时调用。搜索结果将作为参考资料。</string>
     <string name="tool_web_search_query_description">搜索关键词，应简洁准确</string>
     <string name="system_prompt_user_message">请分析以下题目：\n\n%1$s</string>
+    <string name="system_prompt_vision_direct_user_message"><![CDATA[请直接阅读图片中的题目并按系统要求输出 JSON 答案。
+规则：
+- 忽略界面按钮、状态栏与广告噪声
+- 结合图片中的文字、公式、图表或图形直接作答
+- 单题直接输出 {"question":"...","questionType":"...","answer":"...","options":[...]}
+- 多题输出 {"answers":[{...}, {...}]}
+- 若图片中没有任何题目，仅输出 {"has_questions":false,"answers":[]}]]></string>
     <string name="system_prompt_recording_header">## 批处理模式\n你正在批量答题，当前为第 %1$d 题，共 %2$d 题。题号由系统自动关联，你的 JSON 输出中：answer 字段只填答案内容本身（如 "C"），禁止包含题号前缀（如「第%1$d题：」）；question 字段同样只填题目文本，不要加题号。</string>
     <string name="system_prompt_force_direct_answer"><![CDATA[## 强制直接作答
 你必须直接输出 JSON 格式的答案，禁止调用任何工具，禁止输出工具调用格式（如 <tool_calls>、<invoke>）。若联网搜索结果不足，请直接根据你的常识作答。]]></string>

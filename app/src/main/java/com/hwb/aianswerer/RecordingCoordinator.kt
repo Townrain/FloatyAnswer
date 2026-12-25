@@ -282,6 +282,65 @@ class RecordingCoordinator(
     }
 
     private suspend fun processWithVlm(bitmap: Bitmap, captureIndex: Int, gen: Int) {
+        // 当视觉模型与语言模型为同一模型时，单次多模态直答，跳过第二次 LLM 转发
+        if (AppConfig.isVlmSameAsLlm()) {
+            AppLog.enter("REC", "recordingProcessWithVlmDirect Q$captureIndex")
+            activeJobCount.incrementAndGet()
+            val directResult = try {
+                vlmSemaphore?.withPermit {
+                    if (gen != sessionGeneration.get()) return@withPermit null
+                    if (!OpenAIClient.isNetworkAvailable()) {
+                        return@withPermit Result.failure<List<AIAnswer>>(Exception("网络不可用"))
+                    }
+                    val questionTypes = AppConfig.getQuestionTypes()
+                    withTimeoutOrNull(recordingAnswerTimeoutMs) {
+                        pipeline.askVlmDirect(
+                            bitmap = bitmap,
+                            questionTypes = questionTypes,
+                            systemPrompt = Constants.buildRecordingSystemPrompt(
+                                captureIndex, captureCount, questionTypes, ""
+                            )
+                        )
+                    } ?: Result.failure(Exception("VLM直答超时"))
+                }
+            } finally {
+                activeJobCount.getAndUpdate { if (it > 0) it - 1 else 0 }
+            }
+            if (directResult == null) return
+            directResult
+                .onSuccess { aiAnswers ->
+                    bitmap.recycle()
+                    if (gen != sessionGeneration.get()) {
+                        AppLog.d("REC", "drop stale direct VLM answer Q$captureIndex"); return@onSuccess
+                    }
+                    if (aiAnswers.isEmpty()) return
+                    val unique = mutableListOf<AIAnswer>()
+                    var skipped = 0
+                    for (ans in aiAnswers) {
+                        if (gen != sessionGeneration.get()) return
+                        val dedupeKey = ans.question.ifBlank { ans.answer }
+                        if (!dedupeAndTrack(dedupeKey, captureIndex)) {
+                            skipped++
+                        } else {
+                            unique.add(ans)
+                        }
+                    }
+                    if (skipped > 0) _skippedCount.addAndGet(skipped)
+                    if (unique.isNotEmpty()) {
+                        storeAnswer(unique, captureIndex)
+                        _totalQuestions.addAndGet(unique.size)
+                    }
+                }
+                .onFailure {
+                    AppLog.w("REC", "VLM直答失败，降级为OCR: ${it.message}")
+                    withContext(Dispatchers.Main) {
+                        callbacks.onError(callbacks.getString(R.string.status_vision_fallback))
+                    }
+                    processWithOcr(bitmap, captureIndex, gen)
+                }
+            return
+        }
+
         AppLog.enter("REC", "recordingProcessWithVlm Q$captureIndex")
         val vlmResult = vlmSemaphore?.withPermit { pipeline.recognizeVlm(bitmap) }
         if (vlmResult == null) return

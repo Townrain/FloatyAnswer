@@ -1,11 +1,16 @@
 package com.hwb.aianswerer.api
 
+import android.graphics.Bitmap
+import android.util.Base64
 import com.google.gson.JsonObject
 import com.google.gson.JsonSyntaxException
+import com.google.gson.annotations.SerializedName
 import com.hwb.aianswerer.Constants
 import com.hwb.aianswerer.MyApplication
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.api.search.WebSearchToolExecutor
+import com.hwb.aianswerer.api.vision.ContentPart
+import com.hwb.aianswerer.api.vision.ImageUrlObj
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.ChatMessage
@@ -14,6 +19,7 @@ import com.hwb.aianswerer.models.ChatResponse
 import com.hwb.aianswerer.models.ResponseFormat
 import com.hwb.aianswerer.models.ToolCall
 import com.hwb.aianswerer.models.ToolCallFunction
+import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.JsonUtil
 import kotlinx.coroutines.CancellationException
@@ -32,6 +38,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ConnectionPool
 import okhttp3.logging.HttpLoggingInterceptor
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -171,13 +178,21 @@ class OpenAIClient {
                     tools = null
                 }
                 AppLog.d("TOOL", "round $rounds: sending chat request (messages=${messages.size}, tools=${tools != null})")
+                val modelOverride = ProviderStorage.findModelConfig(modelName)
+                val effectiveTemp = modelOverride?.temperature ?: AppConfig.getLlmTemperature()
+                val effectiveMaxTokens = modelOverride?.maxTokens ?: 16384
+                val effectiveReasoning = when (val effort = modelOverride?.reasoningEffort?.trim()) {
+                    null, "" -> AppConfig.getReasoningEffort()
+                    "off" -> null
+                    else -> effort
+                }
                 val chatRequest = ChatRequest(
                     model = modelName,
                     messages = messages,
-                    temperature = AppConfig.getLlmTemperature(),
-                    // 多图模式合并后材料可达数万字，4096 会截断答案 JSON（多题/长材料时）；提高到 16384
-                    maxTokens = 16384,
-                    reasoningEffort = AppConfig.getReasoningEffort(),
+                    temperature = effectiveTemp,
+                    // 多图模式合并后材料可达数万字，默认 16384；如用户在单模型配置中显式覆盖则优先使用
+                    maxTokens = effectiveMaxTokens,
+                    reasoningEffort = effectiveReasoning,
                     stream = true,
                     tools = tools,
                     // 显式 tool_choice:auto，提示部分保守模型主动调用工具（null 时该字段不序列化）
@@ -323,6 +338,228 @@ class OpenAIClient {
             Result.failure(Exception(MyApplication.getString(R.string.error_llm_unknown, e.message ?: "未知错误")))
         }
     }
+
+    /**
+     * 同模型 VLM 单次多模态直答：当视觉模型与语言模型是同一个模型时，
+     * 直接把题目截图连同答题系统提示词发送给模型，一次往返完成识图 + 联网搜索（可选）+ 作答，
+     * 避免“VLM 提字 → 再转发同一 LLM 答题”的双重请求，同时保留图表/图形/公式的视觉信息。
+     */
+    suspend fun analyzeImageQuestion(
+        bitmap: Bitmap,
+        questionTypes: Set<String> = emptySet(),
+        systemPrompt: String? = null
+    ): Result<List<AIAnswer>> = withContext(Dispatchers.IO) {
+        val _start = System.currentTimeMillis()
+        AppLog.enter("API", "analyzeImageQuestion ${bitmap.width}x${bitmap.height}")
+        try {
+            val apiUrl = AppConfig.getApiUrl()
+            val apiKey = AppConfig.getApiKey()
+            val modelName = AppConfig.getModelName()
+
+            if (!AppConfig.isApiConfigValid()) {
+                AppLog.e("API", "analyzeImageQuestion config invalid")
+                return@withContext Result.failure(
+                    Exception(MyApplication.getString(R.string.error_api_config_invalid))
+                )
+            }
+
+            val base64Image = encodeBitmapToJpegBase64(bitmap)
+            val imagePart = ContentPart(
+                type = "image_url",
+                imageUrl = ImageUrlObj(url = "data:image/jpeg;base64,$base64Image")
+            )
+            val effectiveSystemPrompt = systemPrompt ?: Constants.buildSystemPrompt(questionTypes, "")
+            val userInstruction = Constants.getPromptResources().getString(
+                R.string.system_prompt_vision_direct_user_message
+            )
+
+            var messages = mutableListOf(
+                MultimodalChatMessage(role = "system", content = effectiveSystemPrompt),
+                MultimodalChatMessage(
+                    role = "user",
+                    content = listOf(
+                        ContentPart(type = "text", text = userInstruction),
+                        imagePart
+                    )
+                )
+            )
+
+            var tools = if (WebSearchToolExecutor.isToolModeActive()) {
+                val spec = Constants.buildWebSearchToolSpec()
+                AppLog.d("TOOL", "analyzeImageQuestion: tool mode active, attaching '${spec.function.name}'")
+                listOf(spec)
+            } else null
+
+            var answerContent = ""
+            var rounds = 0
+            val searchContextBuilder = StringBuilder()
+            var forceDirectAnswer = false
+
+            fun buildDirectAnswerMessages(): MutableList<MultimodalChatMessage> {
+                val forcePrompt = effectiveSystemPrompt + "\n\n" +
+                    MyApplication.getString(R.string.system_prompt_force_direct_answer)
+                val userText = userInstruction + if (searchContextBuilder.isNotEmpty()) {
+                    "\n\n【已获取的联网搜索结果（仅供参考，可能不足以作答）】\n" + searchContextBuilder
+                } else ""
+                return mutableListOf(
+                    MultimodalChatMessage(role = "system", content = forcePrompt),
+                    MultimodalChatMessage(
+                        role = "user",
+                        content = listOf(ContentPart(type = "text", text = userText), imagePart)
+                    )
+                )
+            }
+
+            val useJsonMode = try { AppConfig.getVisionJsonMode() } catch (_: Exception) { true }
+
+            while (true) {
+                rounds++
+                if (forceDirectAnswer && tools != null) {
+                    AppLog.w("API", "analyzeImageQuestion: search yielded no useful info, rebuilding clean conversation")
+                    messages = buildDirectAnswerMessages()
+                    tools = null
+                }
+
+                val modelOverride = ProviderStorage.findModelConfig(modelName)
+                val effectiveTemp = modelOverride?.temperature ?: AppConfig.getLlmTemperature()
+                val effectiveMaxTokens = modelOverride?.maxTokens ?: 16384
+                val effectiveReasoning = when (val effort = modelOverride?.reasoningEffort?.trim()) {
+                    null, "" -> AppConfig.getReasoningEffort()
+                    "off" -> null
+                    else -> effort
+                }
+
+                val chatRequest = MultimodalChatRequest(
+                    model = modelName,
+                    messages = messages,
+                    temperature = effectiveTemp,
+                    maxTokens = effectiveMaxTokens,
+                    reasoningEffort = effectiveReasoning,
+                    stream = true,
+                    tools = tools,
+                    toolChoice = if (tools != null) "auto" else null,
+                    responseFormat = if (tools == null && useJsonMode) ResponseFormat(type = "json_object") else null
+                )
+
+                val requestJson = gson.toJson(chatRequest)
+                    .replace(Regex(""",\s*"[^"]+":\s*null"""), "")
+                val requestBody = requestJson
+                    .toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder()
+                    .url(apiUrl)
+                    .addHeader("Authorization", "Bearer $apiKey")
+                    .addHeader("Content-Type", "application/json")
+                    .post(requestBody)
+                    .build()
+
+                val streamResult = withTimeout(VLM_DIRECT_TIMEOUT_MS) {
+                    longReadClient.newCall(request).awaitStreamContent()
+                }
+
+                if (streamResult.toolCalls.isNotEmpty() && rounds <= MAX_TOOL_ROUNDS && tools != null) {
+                    AppLog.i("API", "analyzeImageQuestion tool_calls (round=$rounds): ${streamResult.toolCalls.size}")
+                    messages.add(
+                        MultimodalChatMessage(
+                            role = "assistant",
+                            content = streamResult.content.ifBlank { null },
+                            toolCalls = streamResult.toolCalls.map {
+                                ToolCall(
+                                    id = it.id,
+                                    function = ToolCallFunction(name = it.name, arguments = it.arguments)
+                                )
+                            }
+                        )
+                    )
+                    for (tc in streamResult.toolCalls) {
+                        val parsed = parseToolQuery(tc.arguments)
+                        val query = sanitizeToolQuery(parsed ?: "")
+                        val searchResult = if (query.isNotBlank()) {
+                            WebSearchToolExecutor.execute(query, 2)
+                        } else ""
+                        if (searchResult.isBlank()) {
+                            forceDirectAnswer = true
+                        } else {
+                            searchContextBuilder.append(searchResult).append('\n')
+                        }
+                        messages.add(
+                            MultimodalChatMessage(
+                                role = "tool",
+                                content = searchResult.ifBlank { "（无搜索结果）" },
+                                toolCallId = tc.id
+                            )
+                        )
+                    }
+                    continue
+                }
+
+                if (streamResult.toolCalls.isNotEmpty() && rounds > MAX_TOOL_ROUNDS) {
+                    if (streamResult.content.isBlank() && tools != null) {
+                        messages = buildDirectAnswerMessages()
+                        tools = null
+                        continue
+                    }
+                }
+
+                answerContent = streamResult.content
+                break
+            }
+
+            val sanitizedAnswer = sanitizeToolCallText(answerContent)
+            AppLog.d("API", "analyzeImageQuestion 原始响应长度: ${sanitizedAnswer.length}")
+            val result: Result<List<AIAnswer>> = if (containsToolCallMarkers(answerContent) && sanitizedAnswer.isBlank()) {
+                Result.success(emptyList())
+            } else {
+                Result.success(answerExtractor.parseJsonAnswers(sanitizedAnswer))
+            }
+
+            AppLog.leave("API", "analyzeImageQuestion", _start)
+            result
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            AppLog.e("API", "analyzeImageQuestion timeout after ${VLM_DIRECT_TIMEOUT_MS}ms")
+            Result.failure(IOException(MyApplication.getString(R.string.error_llm_timeout)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            AppLog.e("API", "analyzeImageQuestion IOException: ${e.message}")
+            Result.failure(e)
+        } catch (e: Exception) {
+            AppLog.e("API", "analyzeImageQuestion unexpected: ${e.message}", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun encodeBitmapToJpegBase64(bitmap: Bitmap, maxSize: Int = 1024, quality: Int = 75): String {
+        var scaled = bitmap
+        if (bitmap.width > maxSize || bitmap.height > maxSize) {
+            val ratio = minOf(maxSize.toFloat() / bitmap.width, maxSize.toFloat() / bitmap.height)
+            val newW = (bitmap.width * ratio).toInt().coerceAtLeast(1)
+            val newH = (bitmap.height * ratio).toInt().coerceAtLeast(1)
+            scaled = Bitmap.createScaledBitmap(bitmap, newW, newH, true)
+        }
+        val baos = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
+        if (scaled !== bitmap) scaled.recycle()
+        return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    private data class MultimodalChatRequest(
+        @SerializedName("model") val model: String,
+        @SerializedName("messages") val messages: List<MultimodalChatMessage>,
+        @SerializedName("temperature") val temperature: Double = 0.7,
+        @SerializedName("max_tokens") val maxTokens: Int? = null,
+        @SerializedName("response_format") val responseFormat: ResponseFormat? = null,
+        @SerializedName("reasoning_effort") val reasoningEffort: String? = null,
+        @SerializedName("stream") val stream: Boolean? = null,
+        @SerializedName("tools") val tools: List<com.hwb.aianswerer.models.ToolSpec>? = null,
+        @SerializedName("tool_choice") val toolChoice: String? = null
+    )
+
+    private data class MultimodalChatMessage(
+        @SerializedName("role") val role: String,
+        @SerializedName("content") val content: Any? = null,
+        @SerializedName("tool_calls") val toolCalls: List<ToolCall>? = null,
+        @SerializedName("tool_call_id") val toolCallId: String? = null
+    )
 
     /**
      * 轻量级调用：判断 OCR 文本中包含多少道题目。
@@ -656,6 +893,8 @@ class OpenAIClient {
         const val READ_TIMEOUT_SEC = 60L
         const val CALL_TIMEOUT_SEC = 65L
         const val WITH_TIMEOUT_MS = 60_000L
+        /** 同模型 VLM 多模态直答单轮超时（对齐 OpenAIVisionProvider 120s） */
+        const val VLM_DIRECT_TIMEOUT_MS = 120_000L
         /** 去重 LLM（长文合并）外层超时 — 输出上限 16384 tokens，长文材料生成慢，放宽至 240s */
         const val DEDUPE_TIMEOUT_MS = 240_000L
         const val CONNECT_TIMEOUT_SEC = 15L

@@ -66,6 +66,7 @@ object AppConfig {
     fun getVisionJsonMode(): Boolean = VisionConfig.getVisionJsonMode()
     fun saveVisionJsonMode(v: Boolean) = VisionConfig.saveVisionJsonMode(v)
     fun resetVisionToProviderDefaults() = VisionConfig.resetVisionToProviderDefaults()
+    fun isVlmSameAsLlm(): Boolean = VisionConfig.isSameModelAsLlm()
     // ── Search ──
     fun saveWebSearchProvider(name: String) = SearchConfig.saveWebSearchProvider(name)
     fun getWebSearchProvider(): String = SearchConfig.getWebSearchProvider()

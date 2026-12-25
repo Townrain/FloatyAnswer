@@ -110,14 +110,36 @@ jobs:
             [ -n "$RAW_VER" ] || { echo "::error::Failed to read versionName"; exit 1; }
             VERSION="v${RAW_VER}"
           fi
+          TS_CN=$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S (UTC+8)')
+          TS_UTC=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
           echo "VERSION=${VERSION}" >> "$GITHUB_OUTPUT"
 
           if python3 scripts/extract_release_notes.py 变更日志.md "$VERSION" release_notes_zh.md; then
-            { echo "## FloatyAnswer ${VERSION}"; echo; echo '### 更新内容'; cat release_notes_zh.md; } > release_body.md
+            {
+              echo "## FloatyAnswer ${VERSION}"
+              echo
+              echo "> 发布时间：${TS_CN} / \`${TS_UTC}\`"
+              echo
+              echo '### 更新内容'
+              cat release_notes_zh.md
+            } > release_body.md
           elif python3 scripts/extract_release_notes.py CHANGELOG.md "$VERSION" release_notes_en.md; then
-            { echo "## FloatyAnswer ${VERSION}"; echo; echo "### What's Changed"; cat release_notes_en.md; } > release_body.md
+            {
+              echo "## FloatyAnswer ${VERSION}"
+              echo
+              echo "> Released at: ${TS_CN} / \`${TS_UTC}\`"
+              echo
+              echo "### What's Changed"
+              cat release_notes_en.md
+            } > release_body.md
           else
-            printf "## FloatyAnswer %s\n\nNo changelog section found for %s.\n" "$VERSION" "$VERSION" > release_body.md
+            {
+              echo "## FloatyAnswer ${VERSION}"
+              echo
+              echo "> 发布时间：${TS_CN} / \`${TS_UTC}\`"
+              echo
+              echo "No changelog section found for ${VERSION}."
+            } > release_body.md
           fi
 
       - name: Create Release

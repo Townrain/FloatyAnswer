@@ -5,20 +5,67 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import com.hwb.aianswerer.ui.theme.Th
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+// =============================================================================
+// Visual tokens (pure, unit-testable for overlay visibility & contrast)
+// =============================================================================
+
+internal data class QuickPanelVisual(
+    val panelTop: Color,
+    val panelBottom: Color,
+    val panelBorder: Color,
+    val idleBtnBg: Color,
+    val idleBtnBorder: Color,
+    val idleIconTint: Color,
+    val enabledBorder: Color,
+    val enabledIconTint: Color
+)
+
+/**
+ * 为长按呼出的快捷功能条提供高不透明度、跨明暗第三方应用都清晰可读的视觉配色。
+ * 与浮动答案卡片（AnswerCard）保持同一套暖浅/深紫高对比底板，避免在浅色或深色页面上隐形。
+ */
+internal fun resolveQuickPanelVisual(t: Th): QuickPanelVisual =
+    if (t.isLight) {
+        QuickPanelVisual(
+            panelTop = Color(0xFFF8F4F0).copy(alpha = 0.96f),
+            panelBottom = Color(0xFFF0EAE4).copy(alpha = 0.96f),
+            panelBorder = t.ac.copy(alpha = 0.32f),
+            idleBtnBg = Color(0xFFE7DFD7),
+            idleBtnBorder = t.ob.copy(alpha = 0.20f),
+            idleIconTint = t.ob.copy(alpha = 0.88f),
+            enabledBorder = Color.White.copy(alpha = 0.40f),
+            enabledIconTint = Color.White
+        )
+    } else {
+        QuickPanelVisual(
+            panelTop = Color(0xFF28202A).copy(alpha = 0.96f),
+            panelBottom = Color(0xFF201822).copy(alpha = 0.96f),
+            panelBorder = Color.White.copy(alpha = 0.20f),
+            idleBtnBg = Color(0xFF3A3140),
+            idleBtnBorder = Color.White.copy(alpha = 0.20f),
+            idleIconTint = Color.White.copy(alpha = 0.90f),
+            enabledBorder = Color.White.copy(alpha = 0.35f),
+            enabledIconTint = Color.White
+        )
+    }
 
 // =============================================================================
 // QuickToggles — expandable row of floating quick-action buttons
@@ -26,7 +73,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun QuickToggles(
-    t: com.hwb.aianswerer.ui.theme.Th,
+    t: Th,
     actions: List<QuickAction>,
     scale: Float,
     isLeftSide: Boolean,
@@ -52,13 +99,15 @@ internal fun QuickToggles(
     }
 
     val orderedActions = if (isLeftSide) actions else actions.asReversed()
+    val visual = remember(t) { resolveQuickPanelVisual(t) }
+    val panelShape = RoundedCornerShape(26.dp)
 
     val slideOffset by animateFloatAsState(
         if (isExpanding) 0f else if (isLeftSide) -20f else 20f,
         spring(0.85f, 1000f), label = "so"
     )
 
-    Row(
+    Box(
         Modifier
             .graphicsLayer {
                 scaleX = scale; scaleY = scale; alpha = scale
@@ -68,13 +117,27 @@ internal fun QuickToggles(
             .padding(
                 start = if (isLeftSide) FWDims.quickPanelGap else 0.dp,
                 end = if (isLeftSide) 0.dp else FWDims.quickPanelGap
-            ),
-        horizontalArrangement = Arrangement.spacedBy(FWDims.quickBtnSpacing),
-        verticalAlignment = Alignment.CenterVertically
+            )
     ) {
-        orderedActions.forEachIndexed { index, action ->
-            val s = if (index < itemAnimatables.size) itemAnimatables[index].value else 0f
-            QuickBtn(t, action, s)
+        Row(
+            Modifier
+                .shadow(8.dp, panelShape, spotColor = Color.Black.copy(alpha = 0.28f))
+                .clip(panelShape)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(visual.panelTop, visual.panelBottom),
+                        endY = Float.POSITIVE_INFINITY
+                    )
+                )
+                .border(1.dp, visual.panelBorder, panelShape)
+                .padding(horizontal = FWDims.quickPanelHPadding, vertical = FWDims.quickPanelVPadding),
+            horizontalArrangement = Arrangement.spacedBy(FWDims.quickBtnSpacing),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            orderedActions.forEachIndexed { index, action ->
+                val s = if (index < itemAnimatables.size) itemAnimatables[index].value else 0f
+                QuickBtn(t, visual, action, s)
+            }
         }
     }
 }
@@ -84,9 +147,14 @@ internal fun QuickToggles(
 // =============================================================================
 
 @Composable
-private fun QuickBtn(t: com.hwb.aianswerer.ui.theme.Th, action: QuickAction, itemScale: Float) {
+private fun QuickBtn(
+    t: Th,
+    visual: QuickPanelVisual,
+    action: QuickAction,
+    itemScale: Float
+) {
     val s by animateFloatAsState(
-        if (action.enabled) 1.08f else 1f,
+        if (action.enabled) 1.06f else 1f,
         FWAnim.expandSpring, label = "q"
     )
 
@@ -109,22 +177,21 @@ private fun QuickBtn(t: com.hwb.aianswerer.ui.theme.Th, action: QuickAction, ite
                 .clip(CircleShape)
                 .background(
                     if (action.enabled) Brush.linearGradient(
-                        listOf(Color(0xFF2D2B55), Color(0xFF4C4889)),
+                        listOf(t.p, t.pe),
                         Offset.Zero, Offset.Infinite
                     )
-                    else if (t.isLight) SolidColor(t.ac.copy(alpha = 0.08f))
-                    else SolidColor(Color.White.copy(alpha = 0.12f))
+                    else SolidColor(visual.idleBtnBg)
                 )
-                .then(
-                    if (action.enabled) Modifier.border(1.dp, Color.White.copy(alpha = 0.2f), CircleShape)
-                    else if (t.isLight) Modifier.border(0.5.dp, t.ac.copy(alpha = 0.12f), CircleShape)
-                    else Modifier.border(0.5.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                .border(
+                    width = if (action.enabled) 1.dp else 0.75.dp,
+                    color = if (action.enabled) visual.enabledBorder else visual.idleBtnBorder,
+                    shape = CircleShape
                 ),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 action.icon, action.label,
-                tint = if (action.enabled) Color.White else if (t.isLight) t.osv else Color.White.copy(alpha = 0.5f),
+                tint = if (action.enabled) visual.enabledIconTint else visual.idleIconTint,
                 modifier = Modifier.size(FWDims.quickBtnIconSize)
             )
         }

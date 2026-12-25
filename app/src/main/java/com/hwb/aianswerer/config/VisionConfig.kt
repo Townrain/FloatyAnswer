@@ -145,4 +145,56 @@ internal object VisionConfig {
         saveVisionBaseUrl(ProviderConfigResolver.resolveVisionDefaultBaseUrl())
         saveVisionModelName(ProviderConfigResolver.resolveVisionDefaultModel())
     }
+
+    /**
+     * 判断当前视觉模型与语言模型是否指向完全相同的后端、密钥与模型 ID。
+     * 为 true 且开启视觉功能时，可直接单次多模态直答，避免“VLM 提字 → 再转发同一 LLM 答题”的双重往返。
+     */
+    fun isSameModelAsLlm(): Boolean = try {
+        isSameModelConfig(
+            llmUrl = ApiConfig.getApiUrl(),
+            llmKey = ApiConfig.getApiKey(),
+            llmModel = ApiConfig.getModelName(),
+            visionUrl = getVisionBaseUrl(),
+            visionKey = getVisionApiKey(),
+            visionModel = getVisionModelName()
+        )
+    } catch (_: Exception) {
+        false
+    }
+
+    internal fun normalizeChatEndpoint(url: String): String {
+        val trimmed = url.trim().trimEnd('/')
+        if (trimmed.isEmpty()) return ""
+        return when {
+            trimmed.endsWith("/chat/completions", ignoreCase = true) -> trimmed.lowercase()
+            trimmed.matches(Regex(".*/v\\d+\\w*(?:/openai)?$", RegexOption.IGNORE_CASE)) ->
+                "${trimmed.lowercase()}/chat/completions"
+            else -> "${trimmed.lowercase()}/v1/chat/completions"
+        }
+    }
+
+    internal fun isSameModelConfig(
+        llmUrl: String,
+        llmKey: String,
+        llmModel: String,
+        visionUrl: String,
+        visionKey: String,
+        visionModel: String
+    ): Boolean {
+        val normLlmModel = llmModel.trim()
+        val normVisionModel = visionModel.trim()
+        if (normLlmModel.isEmpty() || normVisionModel.isEmpty()) return false
+        if (!normLlmModel.equals(normVisionModel, ignoreCase = true)) return false
+
+        val normLlmUrl = normalizeChatEndpoint(llmUrl)
+        val normVisionUrl = normalizeChatEndpoint(visionUrl)
+        if (normLlmUrl.isEmpty() || normVisionUrl.isEmpty()) return false
+        if (normLlmUrl != normVisionUrl) return false
+
+        val normLlmKey = llmKey.trim()
+        val normVisionKey = visionKey.trim()
+        if (normLlmKey.isEmpty() || normVisionKey.isEmpty()) return false
+        return normLlmKey == normVisionKey
+    }
 }

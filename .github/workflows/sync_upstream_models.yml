@@ -1,0 +1,229 @@
+name: Sync Upstream Models & Auto Release
+
+on:
+  schedule:
+    # 每天北京时间 10:00 与 22:00（UTC 02:00 / 14:00）巡检 deepseek-ai/deepseek-harness 模型目录
+    - cron: '0 2,14 * * *'
+  workflow_dispatch:
+    inputs:
+      force_release:
+        description: '即使上游模型目录无变更也强制重新打包发布'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: sync-upstream-models
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Sync catalog from deepseek-ai/deepseek-harness
+        id: sync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node scripts/sync_deepseek_harness_catalog.mjs --summary-out /tmp/sync_summary.json
+
+          TS_TAG=$(TZ=Asia/Shanghai date +'%Y%m%d-%H%M')
+          TS_CN=$(TZ=Asia/Shanghai date +'%Y-%m-%d %H:%M:%S (UTC+8)')
+          TS_UTC=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
+
+          if git diff --quiet -- app/src/main/assets/provider_data.json; then
+            HAS_CHANGES="false"
+          else
+            HAS_CHANGES="true"
+          fi
+
+          if [ "$HAS_CHANGES" = "true" ] || [ "${{ inputs.force_release }}" = "true" ]; then
+            SHOULD_RELEASE="true"
+          else
+            SHOULD_RELEASE="false"
+          fi
+
+          CATALOG_VER=$(node -e "const s = JSON.parse(require('fs').readFileSync('/tmp/sync_summary.json','utf8')); console.log(s.version)")
+          echo "has_changes=${HAS_CHANGES}" >> "$GITHUB_OUTPUT"
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "catalog_version=${CATALOG_VER}" >> "$GITHUB_OUTPUT"
+          echo "ts_tag=${TS_TAG}" >> "$GITHUB_OUTPUT"
+          echo "ts_cn=${TS_CN}" >> "$GITHUB_OUTPUT"
+          echo "ts_utc=${TS_UTC}" >> "$GITHUB_OUTPUT"
+
+          if [ "$SHOULD_RELEASE" = "false" ]; then
+            {
+              echo "### 上游模型目录巡检结果"
+              echo "- 检查时间：${TS_CN} / \`${TS_UTC}\`"
+              echo "- 上游仓库：\`deepseek-ai/deepseek-harness\`"
+              echo "- 状态：目录无变更（v${CATALOG_VER}），跳过重新打包。"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # 本地用国内镜像加速，CI runner 在海外改用官方源，避免卡在 215MB 镜像下载
+      - name: Use official Gradle distribution
+        if: steps.sync.outputs.should_release == 'true'
+        run: |
+          sed -i 's|^distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip|' gradle/wrapper/gradle-wrapper.properties
+          sed -i 's|^networkTimeout=.*|networkTimeout=60000|' gradle/wrapper/gradle-wrapper.properties
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.sync.outputs.should_release == 'true'
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        if: steps.sync.outputs.should_release == 'true'
+
+      - name: Verify & build Release APK
+        if: steps.sync.outputs.should_release == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          echo "api.url=https://api.openai.com/v1/chat/completions" >> local.properties
+          echo "api.model=gpt-4" >> local.properties
+          if [ -n "$KEYSTORE_B64" ]; then
+            mkdir -p keystore
+            echo "$KEYSTORE_B64" | base64 -d > keystore/release.jks
+            chmod 600 keystore/release.jks
+            echo "signing.storeFile=../keystore/release.jks" >> local.properties
+            echo "signing.storePassword=$KEYSTORE_PASS" >> local.properties
+            echo "signing.keyAlias=$KEY_ALIAS" >> local.properties
+            echo "signing.keyPassword=$KEY_PASS" >> local.properties
+          else
+            echo "::notice::KEYSTORE_BASE64 not configured; building unsigned release APK."
+          fi
+          ./gradlew lintDebug testDebugUnitTest assembleRelease
+
+      - name: Upload failure reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sync-failure-reports
+          path: |
+            app/build/reports/lint-results-*.html
+            app/build/reports/tests/
+          retention-days: 14
+
+      # 先确保 Lint、单测与 Release 打包全部通过，再提交推送到 main，避免失败时丢失重试机会
+      - name: Commit & push updated provider_data.json
+        if: steps.sync.outputs.has_changes == 'true'
+        run: |
+          git checkout -- gradle/wrapper/gradle-wrapper.properties
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/assets/provider_data.json
+          git commit -m "chore(models): 同步 deepseek-harness 上游模型目录 (v${{ steps.sync.outputs.catalog_version }}, ${{ steps.sync.outputs.ts_tag }})"
+          git pull --rebase origin main
+          git push origin main
+
+      - name: Prepare timestamped release assets & notes
+        id: release_meta
+        if: steps.sync.outputs.should_release == 'true'
+        env:
+          TS_TAG: ${{ steps.sync.outputs.ts_tag }}
+          TS_CN: ${{ steps.sync.outputs.ts_cn }}
+          TS_UTC: ${{ steps.sync.outputs.ts_utc }}
+        run: |
+          RAW_VER=$(grep -oE 'versionName\s*=\s*"[^"]+"' app/build.gradle.kts | head -n 1 | cut -d'"' -f2)
+          [ -n "$RAW_VER" ] || { echo "::error::Failed to read versionName"; exit 1; }
+          TAG_NAME="v${RAW_VER}-models-${TS_TAG}"
+          RELEASE_TITLE="Models Sync v${RAW_VER} (${TS_CN})"
+
+          mkdir -p dist
+          APK_SRC=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          [ -n "$APK_SRC" ] || { echo "::error::Release APK not found"; exit 1; }
+          cp "$APK_SRC" "dist/FloatyAnswer_v${RAW_VER}_models_${TS_TAG}.apk"
+
+          echo "TAG_NAME=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "RELEASE_TITLE=${RELEASE_TITLE}" >> "$GITHUB_OUTPUT"
+
+          TAG_NAME="$TAG_NAME" node - <<'NODE'
+          const fs = require('fs')
+          const summary = JSON.parse(fs.readFileSync('/tmp/sync_summary.json', 'utf8'))
+          const tagName = process.env.TAG_NAME
+          const tsCn = process.env.TS_CN
+          const tsUtc = process.env.TS_UTC
+
+          const lines = [
+            `## FloatyAnswer ${tagName} — 上游模型目录自动更新`,
+            '',
+            `> 打包发布时间：${tsCn} / \`${tsUtc}\``,
+            '',
+            '### 上游目录信息',
+            `- 上游仓库：[${summary.upstreamRepo}](https://github.com/${summary.upstreamRepo}) @ [\`${summary.upstreamCommit}\`](https://github.com/${summary.upstreamRepo}/commit/${summary.upstreamCommitFull})`,
+            `- 目录依赖：\`@earendil-works/pi-ai@${summary.piAiVersion}\``,
+            `- 目录版本：\`v${summary.version}\`（生成时间：\`${summary.generatedAt}\`）`,
+            `- 收录规模：**${summary.providerCount}** 家厂商 / **${summary.modelCount}** 个聊天与多模态模型`,
+            '',
+            '### 本次变更摘要',
+          ]
+
+          if (!summary.changed) {
+            lines.push('- 本次为手动触发的强制重打包，上游模型列表内容无增删变更。')
+          } else {
+            if (summary.addedProviders.length > 0) {
+              lines.push(`- 新增厂商（${summary.addedProviders.length}）：${summary.addedProviders.map(p => `\`${p}\``).join('、')}`)
+            }
+            if (summary.removedProviders.length > 0) {
+              lines.push(`- 移除厂商（${summary.removedProviders.length}）：${summary.removedProviders.map(p => `\`${p}\``).join('、')}`)
+            }
+            lines.push(`- 模型变动：新增 **${summary.addedModelsCount}** 个 / 移除 **${summary.removedModelsCount}** 个`)
+            if (summary.addedModelsSample.length > 0) {
+              lines.push('')
+              lines.push('#### 新增模型（示例）')
+              for (const m of summary.addedModelsSample) lines.push(`- \`${m}\``)
+              if (summary.addedModelsCount > summary.addedModelsSample.length) {
+                lines.push(`- ... 其余 ${summary.addedModelsCount - summary.addedModelsSample.length} 个模型`)
+              }
+            }
+            if (summary.removedModelsSample.length > 0) {
+              lines.push('')
+              lines.push('#### 移除模型（示例）')
+              for (const m of summary.removedModelsSample) lines.push(`- \`${m}\``)
+              if (summary.removedModelsCount > summary.removedModelsSample.length) {
+                lines.push(`- ... 其余 ${summary.removedModelsCount - summary.removedModelsSample.length} 个模型`)
+              }
+            }
+          }
+
+          lines.push('')
+          lines.push('> 提示：已安装应用的用户也可以直接在「模型厂商」页面点击「检查更新」在线同步最新 `provider_data.json`，无需每次重装 APK。')
+
+          fs.writeFileSync('release_body.md', lines.join('\n') + '\n', 'utf8')
+          NODE
+
+      - name: Create Release
+        if: steps.sync.outputs.should_release == 'true'
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          tag_name: ${{ steps.release_meta.outputs.TAG_NAME }}
+          name: ${{ steps.release_meta.outputs.RELEASE_TITLE }}
+          body_path: release_body.md
+          target_commitish: main
+          files: |
+            dist/*.apk
+            app/src/main/assets/provider_data.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

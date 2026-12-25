@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import com.hwb.aianswerer.api.vision.VisionFilterResult
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.ui.components.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
@@ -55,6 +56,12 @@ interface CaptureHandlerCallbacks {
     // ── Flow control ───────────────────────────────────────────────────
     /** Called when recognition succeeds — text + optional vision result. */
     fun onTextRecognized(text: String, visionResult: VisionFilterResult?)
+
+    /**
+     * Called when VLM and LLM are the same model and the screenshot was answered directly
+     * in a single multimodal call without forwarding a second time.
+     */
+    fun onDirectAnswersReady(answers: List<AIAnswer>) {}
 
     /** Called for recording captures — delegates directly to coordinator. */
     fun onRecordingBitmap(bitmap: Bitmap)
@@ -678,6 +685,27 @@ class CaptureHandler(
     }
 
     private suspend fun processBitmapWithVlm(bitmap: Bitmap) {
+        // 当视觉模型与语言模型是同一个模型时，直接用 VLM 单次多模态作答，不再做二次转发
+        if (AppConfig.isVlmSameAsLlm()) {
+            callbacks.setStatus(FloatingStatus.GettingAnswer)
+            callbacks.setStatusMessage("视觉模型直接答题中…")
+            pipeline.askVlmDirect(bitmap, AppConfig.getQuestionTypes())
+                .onSuccess { answers ->
+                    bitmap.recycle()
+                    if (answers.isEmpty()) {
+                        callbacks.showError("未识别到题目")
+                        return
+                    }
+                    callbacks.onDirectAnswersReady(answers)
+                }
+                .onFailure { e ->
+                    AppLog.w("CaptureHandler", "VLM直答失败，降级为OCR模式", e)
+                    callbacks.setStatusMessage("视觉模型失败，降级为OCR…")
+                    processBitmapWithOcr(bitmap)
+                }
+            return
+        }
+
         callbacks.setStatus(FloatingStatus.Recognizing)
         callbacks.setStatusMessage("视觉模型分析中…")
 

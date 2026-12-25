@@ -232,6 +232,17 @@ class FloatingWindowViewModel : ViewModel() {
         override fun onTextRecognized(text: String, visionResult: VisionFilterResult?) {
             onTextRecognized(text, visionResult, answerFetcher)
         }
+        override fun onDirectAnswersReady(answers: List<AIAnswer>) {
+            val autoCopy = AppConfig.getAutoCopy()
+            val gen = nextGeneration()
+            vmScope.launch {
+                if (!isCurrentGeneration(gen)) {
+                    AppLog.d("VM", "drop stale direct VLM answer (gen=$gen, current=$captureGeneration)")
+                    return@launch
+                }
+                handleAnswerSuccess(answers, autoCopy)
+            }
+        }
         override fun onRecordingBitmap(bitmap: Bitmap) { ctx?.onRecordingBitmap(bitmap) }
         override fun onImageText(text: String) { ctx?.onImageText(text) }
         override fun onImageBitmap(bitmap: Bitmap) { ctx?.onImageBitmap(bitmap) }

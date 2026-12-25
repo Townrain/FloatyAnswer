@@ -22,25 +22,27 @@ import kotlin.coroutines.resumeWithException
  * 厂商数据同步管理
  *
  * 同步流程：
- * 1. 首次启动 → 从 assets/provider_data.json 加载到 MMKV
+ * 1. 首次启动或应用更新携带更新版本目录 → 从 assets/provider_data.json 加载到 MMKV
  * 2. 后续启动 → fetch 远程 JSON（带 ETag/If-Modified-Since）
  *    - 304 Not Modified → 跳过
- *    - 200 OK → 解析 JSON → 比较版本号 → upsert 到 MMKV
+ *    - 200 OK → 解析 JSON → 比较版本号与生成时间 → upsert 到 MMKV
+ *    - 主地址失败 → 回退到仓库 main 分支 assets/provider_data.json
  *    - 网络失败 → 使用本地数据
  *
- * 数据来源：OpenCode（API-Key-Manager provider definitions + models.dev registry）
- * 兼容 Cherry Studio 格式的 provider_data.json 和 API-Key-Manager REST API
- *
- * 同步只覆盖厂商 metadata，保留用户 apiKey/enabled/sortOrder
+ * 数据来源：deepseek-ai/deepseek-harness（@earendil-works/pi-ai + DeepSeek 官方目录 + 国内常用预设）
+ * 同步只覆盖厂商 metadata，保留用户 apiKey / enabled / 单模型自定义配置
  */
 object ProviderSyncManager {
 
     private const val ASSETS_FILE = "provider_data.json"
 
-    // 默认远程 URL — OpenCode provider-data.json
-    // 可通过 AppConfig 覆盖为自行部署的 API-Key-Manager 地址
+    // 默认远程 URL — 最新 GitHub Release 附带的 provider_data.json
     const val DEFAULT_SYNC_URL =
         "https://github.com/Townrain/FloatyAnswer/releases/latest/download/provider_data.json"
+
+    // 兜底远程 URL — main 分支最新同步的 provider_data.json
+    const val FALLBACK_SYNC_URL =
+        "https://raw.githubusercontent.com/Townrain/FloatyAnswer/main/app/src/main/assets/provider_data.json"
 
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -48,6 +50,7 @@ object ProviderSyncManager {
             .readTimeout(30, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
+            .followSslRedirects(true)
             .build()
     }
 
@@ -64,7 +67,7 @@ object ProviderSyncManager {
      * 执行同步（应该在后台线程调用）
      *
      * @param context 用于读取 assets
-     * @param syncUrl 远程 JSON URL，默认使用 OpenCode provider_data.json
+     * @param syncUrl 远程 JSON URL，默认使用最新 Release 的 provider_data.json
      * @param force 强制同步，忽略 ETag 缓存
      */
     suspend fun sync(
@@ -72,30 +75,47 @@ object ProviderSyncManager {
         syncUrl: String = DEFAULT_SYNC_URL,
         force: Boolean = false
     ): SyncResult = withContext(Dispatchers.IO) {
-        // 确保本地有兜底数据
+        // 确保本地有最新内置兜底数据
         ensureLocalData(context)
 
         try {
-            fetchRemoteData(syncUrl, force)
+            val primaryResult = fetchRemoteData(syncUrl, force)
+            if (primaryResult is SyncResult.Error && syncUrl == DEFAULT_SYNC_URL) {
+                AppLog.w("ProviderSyncManager: Primary sync failed (${primaryResult.message}), falling back to raw main catalog")
+                fetchRemoteData(FALLBACK_SYNC_URL, force)
+            } else {
+                primaryResult
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (syncUrl == DEFAULT_SYNC_URL) {
+                try {
+                    AppLog.w("ProviderSyncManager: Primary sync exception (${e.message}), trying fallback URL")
+                    return@withContext fetchRemoteData(FALLBACK_SYNC_URL, force)
+                } catch (fallbackEx: CancellationException) {
+                    throw fallbackEx
+                } catch (fallbackEx: Exception) {
+                    AppLog.w("ProviderSyncManager: Fallback sync failed: ${fallbackEx.message}")
+                }
+            }
             AppLog.w("ProviderSyncManager: Remote sync failed, using local data: ${e.message}")
             SyncResult.Error(e.message ?: "Unknown error")
         }
     }
 
     /**
-     * 确保本地有数据（首次启动时从 assets 加载）
+     * 确保本地有数据（首次启动或安装包携带更新版本目录时从 assets 加载）
      */
     private fun ensureLocalData(context: Context) {
-        if (ProviderStorage.getDataVersion() > 0) return
-
-        AppLog.i("ProviderSyncManager: First launch: loading provider data from assets")
         try {
             val json = context.assets.open(ASSETS_FILE).bufferedReader().use { it.readText() }
-            val data = JsonUtil.gson.fromJson(json, ProviderDataJson::class.java)
-            if (data != null) {
+            val data = JsonUtil.gson.fromJson(json, ProviderDataJson::class.java) ?: return
+            val existing = ProviderStorage.getProviderData()
+            val shouldLoad = existing == null ||
+                data.version > existing.version ||
+                (data.version == existing.version && data.generatedAt > existing.generatedAt)
+            if (shouldLoad) {
                 ProviderStorage.saveProviderData(data)
                 AppLog.i("ProviderSyncManager: Loaded from assets: v${data.version}, ${data.providerCount} providers")
             }
@@ -108,7 +128,10 @@ object ProviderSyncManager {
      * 从远程拉取数据，带 ETag/Last-Modified 缓存
      */
     private suspend fun fetchRemoteData(url: String, force: Boolean): SyncResult {
-        val requestBuilder = Request.Builder().url(url).get()
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header("User-Agent", "FloatyAnswer")
+            .get()
 
         if (!force) {
             val etag = ProviderStorage.getSyncEtag()
@@ -136,13 +159,16 @@ object ProviderSyncManager {
                         return@use SyncResult.Error("JSON parse error: ${e.message}")
                     }
 
-                    if (remoteData == null) {
-                        return@use SyncResult.Error("Null parsed data")
+                    if (remoteData == null || remoteData.providers.isEmpty()) {
+                        return@use SyncResult.Error("Invalid or empty provider catalog")
                     }
 
-                    val localVersion = ProviderStorage.getDataVersion()
-                    if (remoteData.version <= localVersion && !force) {
-                        AppLog.d("ProviderSyncManager: Local v${localVersion} >= remote v${remoteData.version}, skipping")
+                    val localData = ProviderStorage.getProviderData()
+                    val isNewer = localData == null ||
+                        remoteData.version > localData.version ||
+                        (remoteData.version == localData.version && remoteData.generatedAt > localData.generatedAt)
+                    if (!isNewer && !force) {
+                        AppLog.d("ProviderSyncManager: Local v${localData?.version} (${localData?.generatedAt}) >= remote v${remoteData.version} (${remoteData.generatedAt}), skipping")
                         return@use SyncResult.UpToDate
                     }
 

@@ -109,8 +109,9 @@ cherry-studio-main/
 CLAUDE.md
 SKILL.md
 docs/
-scripts/
+scripts/*
 !scripts/*.py
+!scripts/*.mjs
 
 # MCP tool workspace (local SSH keys etc)
 data/

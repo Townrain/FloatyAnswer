@@ -10,7 +10,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,12 +19,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.ui.pages.TestState
 import com.hwb.aianswerer.ui.theme.*
 
@@ -37,7 +35,12 @@ internal fun ModelProviderCard(
     onToggleExpand: () -> Unit, onEnableToggle: () -> Unit,
     onApiKeyChange: (String) -> Unit, onHostChange: (String) -> Unit,
     onTest: () -> Unit, onSave: () -> Unit,
-    onOpenPicker: () -> Unit, onRemoveModel: (String) -> Unit
+    onOpenPicker: () -> Unit,
+    onOpenManualAdd: () -> Unit,
+    onUpdateModel: (oldId: String, updated: CustomModelConfig) -> Unit,
+    onResetModelConfig: (modelId: String) -> Unit,
+    onRemoveModel: (String) -> Unit,
+    onDeleteProvider: (() -> Unit)? = null
 ) {
     val borderColor by animateColorAsState(
         if (expanded) t.p.copy(alpha = if (t.isLight) 0.5f else 0.35f) else t.ac.copy(alpha = if (t.isLight) 0.2f else 0.06f),
@@ -46,6 +49,7 @@ internal fun ModelProviderCard(
         if (expanded) (if (t.isLight) 0.95f else 0.18f) else (if (t.isLight) 0.85f else 0.06f),
         tween(300), label = "mcba")
     val chevronRot by animateFloatAsState(if (expanded) 180f else 0f, spring(0.6f, 400f), label = "mcv")
+    var expandedModelId by remember(ps.def.id) { mutableStateOf<String?>(null) }
 
     Column(Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         .bringIntoViewRequester(bringIntoViewRequester)
@@ -60,8 +64,11 @@ internal fun ModelProviderCard(
                     ModelTypeBadge(ps.def.type, t)
                 }
                 Spacer(Modifier.height(3.dp))
-                Text(ps.def.apiHost.ifEmpty { "自定义" }, style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    ps.customHost.ifBlank { ps.def.apiHost }.ifEmpty { "自定义" },
+                    style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp),
+                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
             }
             Text("\u25BE", style = DW.LabelMedium.copy(color = t.osv),
                 modifier = Modifier.graphicsLayer { rotationZ = chevronRot }.padding(horizontal = 6.dp))
@@ -98,44 +105,81 @@ internal fun ModelProviderCard(
                 ModelTestButton(t, testState, onTest)
                 Spacer(Modifier.height(12.dp))
 
-                // Selected models
+                // Selected models — 仿 deepseek-harness 可展开自定义行
                 if (ps.selectedModels.isNotEmpty()) {
-                    Text("已选模型", style = DW.LabelSmall.copy(color = t.osv), modifier = Modifier.padding(bottom = 8.dp))
+                    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("已选模型 (${ps.selectedModels.size})", style = DW.LabelSmall.copy(color = t.osv))
+                        Spacer(Modifier.weight(1f))
+                        Text("点击任意行展开自定义参数", style = DW.LabelSmall.copy(color = t.osv.copy(alpha = 0.7f), fontSize = 10.sp))
+                    }
                     ps.selectedModels.forEach { model ->
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(t.p.copy(alpha = if (t.isLight) 0.06f else 0.08f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Text(model, style = DW.BodySmall.copy(color = t.ob), modifier = Modifier.weight(1f))
-                            Box(Modifier.size(22.dp).clip(CircleShape).background(t.err.copy(alpha = 0.12f))
-                                .clickable { onRemoveModel(model) }, contentAlignment = Alignment.Center) {
-                                Text("\u2212", style = TextStyle(fontSize = 16.sp, color = t.err, fontWeight = FontWeight.Bold))
+                        EditableModelRow(
+                            t = t,
+                            modelId = model,
+                            config = ps.modelConfigs[model],
+                            expanded = expandedModelId == model,
+                            onToggleExpand = { expandedModelId = if (expandedModelId == model) null else model },
+                            onUpdateModel = { oldId, updated ->
+                                if (expandedModelId == oldId && updated.id != oldId) expandedModelId = updated.id
+                                onUpdateModel(oldId, updated)
+                            },
+                            onResetConfig = onResetModelConfig,
+                            onRemove = {
+                                if (expandedModelId == model) expandedModelId = null
+                                onRemoveModel(model)
                             }
-                        }
-                        Spacer(Modifier.height(4.dp))
+                        )
+                        Spacer(Modifier.height(6.dp))
                     }
                     Spacer(Modifier.height(4.dp))
                 }
 
-                // Add model button
-                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .border(1.dp, t.p.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
-                    .background(t.p.copy(alpha = if (t.isLight) 0.05f else 0.08f))
-                    .clickable { onOpenPicker() }
-                    .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                    Text("+ 添加模型", style = DW.LabelLarge.copy(color = t.p))
+                // Dual add actions: 手动填写自定义模型 + 从目录/接口选取
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, t.p.copy(alpha = 0.3f), RoundedCornerShape(14.dp))
+                        .background(t.p.copy(alpha = if (t.isLight) 0.05f else 0.08f))
+                        .clickable { onOpenPicker() }
+                        .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Text("从列表选取 / 拉取", style = DW.LabelMedium.copy(color = t.p))
+                    }
+                    Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, t.ac.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .background(t.gb.copy(alpha = if (t.isLight) 0.55f else 0.1f))
+                        .clickable { onOpenManualAdd() }
+                        .padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Text("+ 手动填写模型", style = DW.LabelMedium.copy(color = t.ob))
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
 
                 // Links
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ps.def.officialUrl?.let { url -> ModelLinkButton(t, "官方网站", url) }
-                    ps.def.apiKeyUrl?.let { url -> ModelLinkButton(t, "获取 Key", url) }
+                if (ps.def.officialUrl != null || ps.def.apiKeyUrl != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ps.def.officialUrl?.let { url -> ModelLinkButton(t, "官方网站", url) }
+                        ps.def.apiKeyUrl?.let { url -> ModelLinkButton(t, "获取 Key", url) }
+                    }
+                    Spacer(Modifier.height(12.dp))
                 }
-                Spacer(Modifier.height(12.dp))
 
-                // Save
-                ModelSaveButton(t, onSave)
+                // Save (+ Delete for user-added custom providers)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) {
+                        ModelSaveButton(t, onSave)
+                    }
+                    if (ps.isUserCustomProvider && onDeleteProvider != null) {
+                        Box(
+                            Modifier.clip(RoundedCornerShape(16.dp))
+                                .background(t.err.copy(alpha = 0.12f))
+                                .border(1.dp, t.err.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                                .clickable { onDeleteProvider() }
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("删除", style = DW.LabelMedium.copy(color = t.err))
+                        }
+                    }
+                }
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.hwb.aianswerer.api.vision
 
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.utils.AppLog
 
 /**
@@ -43,12 +44,14 @@ object VisionProviderFactory {
 
         return when (providerId) {
             "openai_compat", "custom" -> {
+                val visionModel = AppConfig.getVisionModelName()
+                val modelOverride = ProviderStorage.findModelConfig(visionModel)
                 val config = OpenAIVisionConfig(
                     baseUrl = AppConfig.getVisionBaseUrl(),
                     apiKey = AppConfig.getVisionApiKey(),
-                    modelName = AppConfig.getVisionModelName(),
-                    temperature = AppConfig.getVisionTemperature(),
-                    maxTokens = AppConfig.getVisionMaxTokens(),
+                    modelName = visionModel,
+                    temperature = modelOverride?.temperature ?: AppConfig.getVisionTemperature(),
+                    maxTokens = modelOverride?.maxTokens ?: AppConfig.getVisionMaxTokens(),
                     useJsonMode = AppConfig.getVisionJsonMode(),
                 )
                 OpenAIVisionProvider.getInstance(config)

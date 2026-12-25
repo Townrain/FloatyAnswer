@@ -1,14 +1,18 @@
 package com.hwb.aianswerer.models
 
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.providers.ProviderStorage
 
 /**
  * 模型能力判断工具类
- * 通过模型 ID 匹配来判断是纯语言模型还是多模态模型（支持视觉）
+ * 判断模型是否支持视觉（多模态）、工具调用、推理等能力。
  *
- * ⚠️ 此文件由脚本自动生成，请勿手动修改
- * 更新命令: python scripts/update_model_whitelist.py
- * 数据来源: https://github.com/CherryHQ/cherry-studio
+ * 判断优先级：
+ * 1. 用户在模型页面自定义的单模型配置（CustomModelConfig）
+ * 2. 上游 deepseek-ai/deepseek-harness 同步的目录元数据（provider_data.json）
+ * 3. 内置正则白名单兜底
+ *
+ * 上游同步命令: node scripts/sync_deepseek_harness_catalog.mjs
  */
 object ModelCapabilityChecker {
 
@@ -204,8 +208,17 @@ object ModelCapabilityChecker {
 
     /**
      * 判断是否支持视觉（多模态模型，同时支持语言和视觉）
+     * 优先级：1. 用户在模型设置中显式勾选的 inputModalities；2. deepseek-harness 上游目录元数据；3. 正则白名单兜底
      */
     fun isVisionModel(modelId: String): Boolean {
+        if (modelId.isBlank()) return false
+        ProviderStorage.findModelConfig(modelId)?.inputModalities
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it.any { m -> m.equals("image", ignoreCase = true) } }
+        ProviderStorage.findCatalogModel(modelId)?.inputModalities
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { return it.any { m -> m.equals("image", ignoreCase = true) } }
+
         val normalizedId = getLowerBaseModelName(modelId)
         val allowed = getAllowedModels()
         val excluded = getExcludedModels()
@@ -217,9 +230,11 @@ object ModelCapabilityChecker {
     }
 
     /**
-     * 判断是否支持函数调用/工具使用（来自 Cherry Studio tooluse.ts）
+     * 判断是否支持函数调用/工具使用（优先尊重单模型自定义开关，其次走正则规则）
      */
     fun isFunctionCallingModel(modelId: String): Boolean {
+        if (modelId.isBlank()) return false
+        ProviderStorage.findModelConfig(modelId)?.supportsTools?.let { return it }
         if (isEmbeddingModel(modelId) || isRerankModel(modelId)) return false
         val normalizedId = getLowerBaseModelName(modelId)
         val regex = Regex(
@@ -230,9 +245,14 @@ object ModelCapabilityChecker {
     }
 
     /**
-     * 判断是否为推理模型（来自 Cherry Studio reasoning.ts）
+     * 判断是否为推理模型（优先单模型自定义推理配置 → 上游目录 reasoning 字段 → 正则兜底）
      */
     fun isReasoningModel(modelId: String): Boolean {
+        if (modelId.isBlank()) return false
+        ProviderStorage.findModelConfig(modelId)?.reasoningEffort
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return !it.equals("off", ignoreCase = true) }
+        ProviderStorage.findCatalogModel(modelId)?.reasoning?.let { return it }
         if (isEmbeddingModel(modelId) || isRerankModel(modelId)) return false
         val normalizedId = getLowerBaseModelName(modelId)
         return REASONING_REGEX.containsMatchIn(normalizedId)

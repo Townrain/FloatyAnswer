@@ -102,23 +102,50 @@ class JsonAnswerExtractor(
 
     /**
      * 尝试将字符串解析为 AIAnswer 列表
-     * 支持数组和单对象格式
+     * 支持：
+     * - 显式无题标记：[] / {"has_questions": false, ...} / {"answers": []}（返回空列表，避免误走文本降级）
+     * - 包装对象格式：{"answers": [{...}, {...}]}（兼容 response_format=json_object 多题场景）
+     * - 数组格式：[{...}, {...}]
+     * - 单对象格式：{"question": "...", ...}
      */
     private fun tryParseAsAnswers(json: String): List<AIAnswer>? {
-        return try {
-            val arrayType = com.google.gson.reflect.TypeToken.getParameterized(
-                java.util.List::class.java, AIAnswer::class.java
-            ).type
-            val list: List<AIAnswer> = gson.fromJson(json, arrayType)
-            list.takeIf { it.isNotEmpty() && it.first().question.isNotBlank() }
-        } catch (_: Exception) {
-            try {
-                val single = gson.fromJson(json, AIAnswer::class.java)
-                listOf(single).takeIf { single.question.isNotBlank() }
-            } catch (_: Exception) {
-                null
+        val trimmed = json.trim()
+        if (trimmed == "[]") return emptyList()
+
+        try {
+            val element = com.google.gson.JsonParser.parseString(trimmed)
+            if (element.isJsonArray) {
+                val arr = element.asJsonArray
+                if (arr.size() == 0) return emptyList()
+                val arrayType = com.google.gson.reflect.TypeToken.getParameterized(
+                    java.util.List::class.java, AIAnswer::class.java
+                ).type
+                val list: List<AIAnswer> = gson.fromJson(arr, arrayType)
+                return list.filter { it.question.isNotBlank() }.takeIf { it.isNotEmpty() }
             }
+            if (element.isJsonObject) {
+                val obj = element.asJsonObject
+                val hasQuestionsElem = obj.get("has_questions")
+                if (hasQuestionsElem != null && hasQuestionsElem.isJsonPrimitive && !hasQuestionsElem.asBoolean) {
+                    return emptyList()
+                }
+                val answersElem = obj.get("answers")
+                if (answersElem != null && answersElem.isJsonArray) {
+                    val arr = answersElem.asJsonArray
+                    if (arr.size() == 0) return emptyList()
+                    val arrayType = com.google.gson.reflect.TypeToken.getParameterized(
+                        java.util.List::class.java, AIAnswer::class.java
+                    ).type
+                    val list: List<AIAnswer> = gson.fromJson(arr, arrayType)
+                    return list.filter { it.question.isNotBlank() }.takeIf { it.isNotEmpty() }
+                }
+                val single = gson.fromJson(obj, AIAnswer::class.java)
+                return listOf(single).takeIf { single.question.isNotBlank() }
+            }
+        } catch (_: Exception) {
+            // 交给外层策略继续修复与提取
         }
+        return null
     }
 
     /**

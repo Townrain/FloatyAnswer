@@ -76,6 +76,22 @@ class CapturePipeline(
         )
     }
 
+    /**
+     * 同模型 VLM 多模态直答：跳过“VLM 提字 → 再次转发 LLM”的二次请求，
+     * 直接把图片发给同一模型完成识图与作答。
+     */
+    suspend fun askVlmDirect(
+        bitmap: Bitmap,
+        questionTypes: Set<String>,
+        systemPrompt: String? = null
+    ): Result<List<AIAnswer>> {
+        return openAiClient.analyzeImageQuestion(
+            bitmap = bitmap,
+            questionTypes = questionTypes,
+            systemPrompt = systemPrompt
+        )
+    }
+
     /** 判断文本是否像一道题目 */
     fun looksLikeQuestion(text: String): Boolean {
         val t = text.trim()

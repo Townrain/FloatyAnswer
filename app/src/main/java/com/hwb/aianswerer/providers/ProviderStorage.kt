@@ -33,18 +33,22 @@ object ProviderStorage {
 
     fun init(context: Context) {
         mmkv = MMKV.defaultMMKV()
-        // Load provider data from assets if not already present
-        if (getDataVersion() <= 0) {
-            try {
-                val json = context.assets.open("provider_data.json").bufferedReader().use { it.readText() }
-                val data = com.hwb.aianswerer.utils.JsonUtil.gson.fromJson(json, ProviderDataJson::class.java)
-                if (data != null) {
-                    saveProviderData(data)
-                    AppLog.d("ProviderStorage: Loaded from assets: v${data.version}, ${data.providerCount} providers")
+        // 首次启动或应用升级携带了更新版本/生成时间的内置 provider_data.json 时自动刷新目录（保留用户配置）
+        try {
+            val json = context.assets.open("provider_data.json").bufferedReader().use { it.readText() }
+            val bundled = com.hwb.aianswerer.utils.JsonUtil.gson.fromJson(json, ProviderDataJson::class.java)
+            if (bundled != null) {
+                val existing = getProviderData()
+                val shouldLoad = existing == null ||
+                    bundled.version > existing.version ||
+                    (bundled.version == existing.version && bundled.generatedAt > existing.generatedAt)
+                if (shouldLoad) {
+                    saveProviderData(bundled)
+                    AppLog.d("ProviderStorage: Loaded from assets: v${bundled.version}, ${bundled.providerCount} providers, source=${bundled.source}")
                 }
-            } catch (e: Exception) {
-                AppLog.e("ProviderStorage: Failed to load assets/provider_data.json", e)
             }
+        } catch (e: Exception) {
+            AppLog.e("ProviderStorage: Failed to load assets/provider_data.json", e)
         }
     }
 
@@ -132,14 +136,18 @@ object ProviderStorage {
     }
 
     /**
-     * 用户配置 per-provider: enabled 状态 + 自定义 apiHost + 选中的模型列表
+     * 用户配置 per-provider: enabled 状态 + 自定义 apiHost + 选中的模型列表 + 单模型自定义参数 + 自定义厂商元数据
      */
     data class UserProviderConfig(
         val enabled: Boolean = false,
         val customApiHost: String? = null,
         val customAnthropicApiHost: String? = null,
         val selectedModels: List<String> = listOf(),
-        val availableModels: List<String> = listOf()
+        val availableModels: List<String> = listOf(),
+        val modelConfigs: Map<String, CustomModelConfig> = emptyMap(),
+        val customDisplayName: String? = null,
+        val customProviderType: String? = null,
+        val isCustomProvider: Boolean = false
     )
 
     fun saveUserConfig(providerId: String, config: UserProviderConfig) {
@@ -151,6 +159,68 @@ object ProviderStorage {
             AppLog.d("ProviderStorage: Saved user config for $providerId: enabled=${config.enabled}, models=${config.selectedModels.size}")
         } catch (e: Exception) {
             AppLog.e("ProviderStorage: Failed to save user config for $providerId", e)
+        }
+    }
+
+    fun deleteUserConfig(providerId: String) {
+        try {
+            val configs = loadAllUserConfigs().toMutableMap()
+            if (configs.remove(providerId) != null) {
+                requireMmkv().encode(KEY_USER_CONFIGS, JsonUtil.gson.toJson(configs))
+            }
+            securePrefs?.edit()?.remove("provider_key_$providerId")?.apply()
+        } catch (e: Exception) {
+            AppLog.e("ProviderStorage: Failed to delete user config for $providerId", e)
+        }
+    }
+
+    fun getCustomUserProviders(): List<Pair<String, UserProviderConfig>> {
+        return try {
+            loadAllUserConfigs()
+                .filter { (_, cfg) -> cfg.isCustomProvider }
+                .toList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * 查找指定模型 ID 的用户自定义配置（优先从已启用厂商查找，再查所有厂商）。
+     * JVM 单元测试或 MMKV 未初始化时安全返回 null。
+     */
+    fun findModelConfig(modelId: String): CustomModelConfig? {
+        if (modelId.isBlank()) return null
+        return try {
+            val all = loadAllUserConfigs()
+            all.values.firstOrNull { it.enabled && it.modelConfigs.containsKey(modelId) }?.modelConfigs?.get(modelId)
+                ?: all.values.firstOrNull { it.modelConfigs.containsKey(modelId) }?.modelConfigs?.get(modelId)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * 从已加载的上游 provider_data.json 目录中查找指定模型的元数据（支持 provider/model 后缀匹配）。
+     */
+    fun findCatalogModel(modelId: String): ModelEntry? {
+        if (modelId.isBlank()) return null
+        return try {
+            val data = getProviderData() ?: return null
+            val targetLower = modelId.lowercase()
+            val baseLower = targetLower.substringAfterLast("/")
+            var fuzzyMatch: ModelEntry? = null
+            for (provider in data.providers) {
+                for (model in provider.models) {
+                    val mLower = model.id.lowercase()
+                    if (mLower == targetLower) return model
+                    if (fuzzyMatch == null && mLower.substringAfterLast("/") == baseLower) {
+                        fuzzyMatch = model
+                    }
+                }
+            }
+            fuzzyMatch
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -174,14 +244,21 @@ object ProviderStorage {
                 @Suppress("UNCHECKED_CAST")
                 JsonUtil.gson.fromJson<Map<String, Any>>(json, rawType) as? Map<String, Map<String, Any>>
             } catch (_: Exception) { null }
-            val migratedConfigs = configs.mapValues { (id, config) ->
-                if (config.selectedModels.isEmpty()) {
+            val migratedConfigs = configs.mapValues { (id, rawConfig) ->
+                // Gson 反序列化旧 JSON 时缺失的非空集合字段可能为 null，统一规范化
+                @Suppress("SENSELESS_COMPARISON")
+                val safeConfig = rawConfig.copy(
+                    selectedModels = if (rawConfig.selectedModels == null) emptyList() else rawConfig.selectedModels,
+                    availableModels = if (rawConfig.availableModels == null) emptyList() else rawConfig.availableModels,
+                    modelConfigs = if (rawConfig.modelConfigs == null) emptyMap() else rawConfig.modelConfigs
+                )
+                if (safeConfig.selectedModels.isEmpty()) {
                     val oldModel = rawMap?.get(id)?.get("selectedModel") as? String
                     if (!oldModel.isNullOrBlank()) {
                         migrated = true
-                        config.copy(selectedModels = listOf(oldModel))
-                    } else config
-                } else config
+                        safeConfig.copy(selectedModels = listOf(oldModel))
+                    } else safeConfig
+                } else safeConfig
             }
             if (migrated) {
                 val newJson = JsonUtil.gson.toJson(migratedConfigs)
@@ -217,7 +294,8 @@ object ProviderStorage {
                 enabled = userConfig.enabled,
                 isSystem = true,
                 dataVersion = data.version,
-                selectedModels = userConfig.selectedModels
+                selectedModels = userConfig.selectedModels,
+                modelConfigs = userConfig.modelConfigs
             )
         }
     }
@@ -249,7 +327,8 @@ object ProviderStorage {
             // 尝试从云端数据或内置 UI 定义补全名称与默认 Host（解决 silicon/moonshot/gemini 等 ID 差异）
             val merged = mergedList.find { it.id == id }
             val builtIn = com.hwb.aianswerer.ui.pages.models.MODEL_PROVIDERS.find { it.id == id }
-            val mergedName = merged?.name
+            val mergedName = config.customDisplayName?.takeIf { it.isNotBlank() }
+                ?: merged?.name
                 ?: builtIn?.name
                 ?: PROVIDER_DISPLAY_NAMES[id] ?: id
             val resolvedHost = config.customApiHost?.takeIf { it.isNotBlank() }
@@ -257,10 +336,11 @@ object ProviderStorage {
                 ?: builtIn?.apiHost?.takeIf { it.isNotBlank() }
                 ?: ""
             LocalProviderConfig(
-                id = id, name = mergedName, type = merged?.type ?: "",
+                id = id, name = mergedName, type = config.customProviderType?.takeIf { it.isNotBlank() } ?: merged?.type ?: "",
                 apiHost = resolvedHost, anthropicApiHost = merged?.anthropicApiHost,
                 models = merged?.models ?: listOf(), websites = merged?.websites,
-                apiKey = apiKey, enabled = true, selectedModels = config.selectedModels
+                apiKey = apiKey, enabled = true, isSystem = !config.isCustomProvider,
+                selectedModels = config.selectedModels, modelConfigs = config.modelConfigs
             )
         }
     }

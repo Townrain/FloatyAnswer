@@ -1,4 +1,4 @@
-# FloatyAnswer · 安卓截图识题助手
+<h1 align="center">FloatyAnswer · 安卓截图识题助手</h1>
 
 <p align="center">
 <a href="https://github.com/Townrain/FloatyAnswer/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Townrain/FloatyAnswer"></a>
@@ -7,10 +7,11 @@
 <a href="/LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPLv3-blue"></a>
 </p>
 
+<p align="center">
+  <a href="#中文使用指南">中文</a> | <a href="README_EN.md">English</a>
+</p>
 
 > 📌 **项目起源**：本项目基于 [wb-hwang/AIAnswerer-Android](https://github.com/wb-hwang/AIAnswerer-Android)（MIT License）Fork 并独立发展。上游已停止维护（最后更新：2025年10月），本仓库持续迭代中。感谢原作者 [@wb-hwang](https://github.com/wb-hwang) 的优秀基础工作。
-
-[中文](#中文使用指南) | [English](README_EN.md)
 
 ## 中文使用指南
 
