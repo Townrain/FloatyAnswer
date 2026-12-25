@@ -150,9 +150,12 @@ object ModelImporter {
             }
         }
         if (!part.isFile || part.length() == 0L) throw IOException("The selected file is empty")
-        // Keep the old model until the copy is complete and valid-looking, then replace it.
-        if (target.exists() && !target.delete()) throw IOException("Could not replace the old model file")
-        if (!part.renameTo(target)) throw IOException("Could not save the model file")
+        // Atomic same-directory rename keeps the old model intact if replacement fails;
+        // fall back to delete + rename only on filesystems where renameTo does not overwrite.
+        if (!part.renameTo(target)) {
+            if (target.exists() && !target.delete()) throw IOException("Could not replace the old model file")
+            if (!part.renameTo(target)) throw IOException("Could not save the model file")
+        }
         SettingsStore(app).offlineModelName = name
         toast(app, "Gemma model imported. Offline translations will now sound natural.")
     }

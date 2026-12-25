@@ -74,7 +74,8 @@ class OverlayService : LifecycleService() {
     private lateinit var windowManager: WindowManager
     private lateinit var settings: SettingsStore
     private val geminiClient = GeminiApiClient()
-    private val offlineEngine by lazy { OfflineEngine(applicationContext) }
+    private val offlineEngineLazy = lazy { OfflineEngine(applicationContext) }
+    private val offlineEngine: OfflineEngine get() = offlineEngineLazy.value
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // --- Screen capture state ---
@@ -140,8 +141,8 @@ class OverlayService : LifecycleService() {
                 return START_NOT_STICKY
             }
             ACTION_RELEASE_OFFLINE_MODEL -> {
-                // Drop the native Gemma engine but keep the bubble and its projection alive.
-                offlineEngine.closeWhenIdle()
+                // Drop the native Gemma engine if loaded, keeping the bubble and projection alive.
+                if (offlineEngineLazy.isInitialized()) offlineEngine.closeWhenIdle()
                 if (!isRunning) stopSelf()
                 return START_NOT_STICKY
             }
@@ -394,12 +395,13 @@ class OverlayService : LifecycleService() {
     private suspend fun convertLatestImage(): Bitmap? {
         val handler = captureHandler ?: return null
         return suspendCancellableCoroutine { cont ->
-            handler.post {
+            val posted = handler.post {
                 val bitmap = synchronized(imageLock) {
                     latestImage?.let { imageToBitmap(it) }
                 }
                 if (cont.isActive) cont.resume(bitmap) else bitmap?.recycle()
             }
+            if (!posted && cont.isActive) cont.resume(null)
         }
     }
 
@@ -620,6 +622,8 @@ class OverlayService : LifecycleService() {
                     dismissSelectionOverlay(recycle = true)
                     throw e
                 }
+                // User may have cancelled the overlay (e.g. pressed Back) while loadApiKey() ran.
+                if (selectionRoot == null || screenshot.isRecycled) return@launch
                 val image: Bitmap? = try {
                     val cropped = Bitmap.createBitmap(screenshot, rect.left, rect.top, rect.width(), rect.height())
                     // createBitmap may return the source itself; the source is recycled below, so copy it.
@@ -1250,12 +1254,12 @@ class OverlayService : LifecycleService() {
         // On a 4 GB phone the offline LLM is the biggest thing we hold; drop it under pressure
         // and skip Gemma for the rest of this service session so the next answer does not OOM.
         if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
-            offlineEngine.releaseForLowMemory()
+            if (offlineEngineLazy.isInitialized()) offlineEngine.releaseForLowMemory()
         }
     }
 
     override fun onDestroy() {
-        offlineEngine.closeWhenIdle()
+        if (offlineEngineLazy.isInitialized()) offlineEngine.closeWhenIdle()
         isRunning = false
         // Stop listening for projection revocation before tearing the session down, so an
         // onStop() delivered by our own mediaProjection.stop() below cannot re-enter stopSelf().

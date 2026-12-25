@@ -145,7 +145,7 @@ class MainActivity : AppCompatActivity() {
         notificationPermissionDeniedOnce =
             savedInstanceState?.getBoolean(STATE_NOTIFICATION_DENIED_ONCE) ?: false
         setContentView(buildContent())
-        ModelImporter.cleanupStalePart(this)
+        lifecycleScope.launch(Dispatchers.IO) { ModelImporter.cleanupStalePart(applicationContext) }
         lifecycleScope.launch {
             ModelImporter.state.collect { state ->
                 applyImportState(state)
@@ -787,18 +787,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun removeModel() {
-        val target = OfflineEngine.modelTarget(this)
-        if (target.exists() && !target.delete()) {
-            toast("Could not remove the Gemma model file. Try again.")
+        lifecycleScope.launch {
+            val target = OfflineEngine.modelTarget(applicationContext)
+            val removed = withContext(Dispatchers.IO) {
+                !target.exists() || target.delete()
+            }
+            if (!removed) {
+                toast("Could not remove the Gemma model file. Try again.")
+                refreshOfflineStatus()
+                return@launch
+            }
+            settings.offlineModelName = ""
+            // Drop the native Gemma engine in the running overlay service; otherwise it would keep
+            // the deleted file weights (or reuse them after re-importing a different model).
+            releaseOfflineEngineInService()
+            toast("Gemma model removed. Offline translations now use ML Kit.")
             refreshOfflineStatus()
-            return
         }
-        settings.offlineModelName = ""
-        // Drop the native Gemma engine in the running overlay service; otherwise it would keep
-        // the deleted file weights (or reuse them after re-importing a different model).
-        releaseOfflineEngineInService()
-        toast("Gemma model removed. Offline translations now use ML Kit.")
-        refreshOfflineStatus()
     }
 
     /** Asks the running bubble service to free its native Gemma engine. No-op when it is stopped. */

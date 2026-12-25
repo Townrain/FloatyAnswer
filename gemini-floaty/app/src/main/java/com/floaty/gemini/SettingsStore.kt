@@ -99,9 +99,9 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_BUBBLE_Y, 300)
         set(value) = prefs.edit().putInt(KEY_BUBBLE_Y, value).apply()
 
-    private fun secretKey(): SecretKey {
+    private fun secretKey(): SecretKey = synchronized(keyLock) {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return@synchronized it.secretKey }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -113,7 +113,7 @@ class SettingsStore(context: Context) {
                 .setKeySize(256)
                 .build()
         )
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private fun encrypt(plain: String): String {
@@ -140,6 +140,7 @@ class SettingsStore(context: Context) {
 
     companion object {
         private const val TAG = "SettingsStore"
+        private val keyLock = Any()
 
         // gemini-2.5-flash was shut down / auto-routed to gemini-3.5-flash-lite on 2026-12-01.
         const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
