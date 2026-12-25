@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -26,8 +27,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -37,10 +36,11 @@ import com.google.android.material.card.MaterialCardView
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -111,7 +111,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var downloadTranslatorButton: MaterialButton
     private lateinit var importModelButton: MaterialButton
     private lateinit var removeModelButton: MaterialButton
-    private var modelImportRunning = false
 
     private val modelPickerLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -146,13 +145,30 @@ class MainActivity : AppCompatActivity() {
         notificationPermissionDeniedOnce =
             savedInstanceState?.getBoolean(STATE_NOTIFICATION_DENIED_ONCE) ?: false
         setContentView(buildContent())
+        ModelImporter.cleanupStalePart(this)
+        lifecycleScope.launch {
+            ModelImporter.state.collect { state ->
+                applyImportState(state)
+                if (!state.running && ModelImporter.consumeCompletionPending()) {
+                    // The import finished (or failed): a new model may have replaced the file on
+                    // disk, so drop the service's native engine and refresh the status text.
+                    releaseOfflineEngineInService()
+                    refreshOfflineStatus()
+                }
+            }
+        }
         loadSettings()
         refreshStatus()
+        refreshOfflineStatus()
     }
 
     override fun onResume() {
         super.onResume()
         refreshStatus()
+        applyImportState(ModelImporter.state.value)
+        if (!ModelImporter.state.value.running && ModelImporter.consumeCompletionPending()) {
+            releaseOfflineEngineInService()
+        }
         refreshOfflineStatus()
         // The Activity can be recreated while the system overlay-permission screen is open, in
         // which case the launcher result may be delivered to the old instance only. Resume the
@@ -438,7 +454,8 @@ class MainActivity : AppCompatActivity() {
             typeface = Typeface.DEFAULT_BOLD
         })
         root.addView(TextView(this).apply {
-            text = "A floating bubble that screenshots whatever is on screen and asks Gemini about it."
+            text = "A floating bubble that screenshots whatever is on screen and asks Gemini about it. " +
+                "Offline / Auto without a connection translates English ↔ Tagalog instead."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(4), 0, dp(16))
         })
@@ -578,7 +595,8 @@ class MainActivity : AppCompatActivity() {
                 "3. Tap the bubble, then circle or doodle over what you want to ask about. " +
                 "It is sent automatically and the answer appears in a floating card. Press Back to cancel.\n" +
                 "4. While an answer is open, tap the bubble to hide it and tap again to show it. " +
-                "The answer stays until you press ✕; after that, a tap scans again.\n" +
+                "If an error card is showing, tap the bubble to retry. The answer stays until you " +
+                "press ✕; after that, a tap scans again.\n" +
                 "5. Drag the bubble to move it; long-press it to stop."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(10), 0, 0)
@@ -597,17 +615,21 @@ class MainActivity : AppCompatActivity() {
         val box = cardContent(offlineCard, "Online / Offline")
 
         box.addView(TextView(this).apply {
-            text = "Offline mode reads the text on screen and translates it on your phone: " +
-                "to Tagalog, or to English if it is already Tagalog. It works without internet."
+            text = "Offline mode is a translator, not an answer screen. It reads Latin-script text " +
+                "on screen (for example English or Tagalog) and translates it on your phone: " +
+                "Tagalog to English, or other Latin-script languages to Tagalog. It does not read " +
+                "your prompt, answer questions or describe pictures, and it cannot read other " +
+                "writing systems. It works without internet once the needed translation models " +
+                "are downloaded."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, 0, 0, dp(6))
         })
 
         val group = android.widget.RadioGroup(this).apply { orientation = android.widget.RadioGroup.VERTICAL }
         val options = listOf(
-            SettingsStore.MODE_AUTO to "Auto: online when there is internet, offline when there isn't",
+            SettingsStore.MODE_AUTO to "Auto: Gemini when online with a key; otherwise an offline translation (no key or no internet)",
             SettingsStore.MODE_ONLINE to "Online: Gemini API (needs API key + internet)",
-            SettingsStore.MODE_OFFLINE to "Offline: always on-device (translation only)"
+            SettingsStore.MODE_OFFLINE to "Offline: always on-device translation (no prompt, no answers)"
         )
         val current = settings.engineMode
         options.forEach { (mode, label) ->
@@ -638,17 +660,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         downloadTranslatorButton = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-            text = "1. Download offline translator (~30 MB, needs internet once)"
+            text = "1. Download Tagalog translation model (~30 MB, needs internet once)"
             isAllCaps = false
             setOnClickListener { downloadTranslator() }
         }
         box.addView(downloadTranslatorButton, fullWidth())
 
         box.addView(TextView(this).apply {
-            text = "Optional, for natural Tagalog that keeps the emotion (not robotic): import the " +
-                "Gemma 3 1B model (file gemma3-1b-it-int4.task, about 550 MB). Download it from " +
-                "Hugging Face (free account; accept the Gemma license), then pick the file here. " +
-                "It fits a 4 GB phone but the first answer can take 10–30 seconds."
+            text = "English ↔ Tagalog is the main pair. Other source languages download their " +
+                "ML Kit model the first time they are seen, which needs internet once; they " +
+                "translate to Tagalog.\n\n" +
+                "Optional, for natural Tagalog that keeps the emotion (not robotic): import the " +
+                "recommended Gemma 3 1B model (gemma3-1b-it-int4.task, 529 MB, 2048-token context). " +
+                "Download it from Hugging Face (free account; accept the Gemma license), then pick " +
+                "the file here. 4 GB RAM is the minimum and 6 GB+ is more comfortable; the first " +
+                "translation can take 10–30 seconds."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             setPadding(0, dp(10), 0, dp(4))
         })
@@ -668,18 +694,14 @@ class MainActivity : AppCompatActivity() {
             text = "2. Choose Gemma model file (.task)"
             isAllCaps = false
             setOnClickListener {
-                if (!modelImportRunning) modelPickerLauncher.launch(arrayOf("*/*"))
+                if (!ModelImporter.state.value.running) modelPickerLauncher.launch(arrayOf("*/*"))
             }
         }
         box.addView(importModelButton, fullWidth())
         removeModelButton = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
             text = "Remove Gemma model (free up space)"
             isAllCaps = false
-            setOnClickListener {
-                OfflineEngine.modelTarget(this@MainActivity).delete()
-                settings.offlineModelName = ""
-                refreshOfflineStatus()
-            }
+            setOnClickListener { confirmRemoveModel() }
         }
         box.addView(removeModelButton, fullWidth())
         return offlineCard
@@ -696,11 +718,23 @@ class MainActivity : AppCompatActivity() {
             } else {
                 "○  Gemma model: not imported (ML Kit will be used)"
             }
-            offlineStatus.text = (if (translatorReady) "✓  Offline translator: ready" else "✗  Offline translator: not downloaded") +
+            offlineStatus.text = (if (translatorReady) "✓  Offline translator (English ↔ Tagalog): ready" else "✗  Offline translator (English ↔ Tagalog): not downloaded") +
                 "\n" + modelLine
             downloadTranslatorButton.visibility = if (translatorReady) View.GONE else View.VISIBLE
-            removeModelButton.visibility = if (model != null && !modelImportRunning) View.VISIBLE else View.GONE
+            // Re-apply the application-wide import state after the disk reads, so a completion
+            // that raced this refresh still shows the Remove button.
+            applyImportState(ModelImporter.state.value)
         }
+    }
+
+    /** Mirrors the application-wide import state into the buttons; survives Activity recreation. */
+    private fun applyImportState(state: ModelImporter.State) {
+        if (!::importModelButton.isInitialized || !::removeModelButton.isInitialized) return
+        importModelButton.isEnabled = !state.running
+        importModelButton.text = if (state.running) state.label.ifEmpty { "Importing…" } else IMPORT_MODEL_TEXT
+        removeModelButton.visibility = if (
+            state.running || OfflineEngine.modelFile(this@MainActivity) == null
+        ) View.GONE else View.VISIBLE
     }
 
     private fun downloadTranslator() {
@@ -709,12 +743,12 @@ class MainActivity : AppCompatActivity() {
         downloadTranslatorButton.text = "Downloading…"
         lifecycleScope.launch {
             try {
-                OfflineEngine.downloadTranslatorModels()
-                toast("Offline translator downloaded")
+                OfflineEngine.downloadTranslatorModels(applicationContext)
+                toast("Offline translator (English ↔ Tagalog) downloaded")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                toast("Download failed: ${e.message}. Check your internet connection.")
+                toast("Download failed: ${e.message}. Check your internet connection and try again.")
             } finally {
                 downloadTranslatorButton.isEnabled = true
                 downloadTranslatorButton.text = original
@@ -723,75 +757,62 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /** Copies the picked model into app storage, because the LLM engine needs a real file path. */
+    /** Hands the picked document to the application-wide [ModelImporter]. */
     private fun importModel(uri: Uri) {
-        val name = queryDisplayName(uri) ?: "model.task"
-        if (!name.endsWith(".task", ignoreCase = true) && !name.endsWith(".bin", ignoreCase = true)) {
-            toast("Please choose a .task model file (e.g. gemma3-1b-it-int4.task).")
-            return
+        try {
+            // Keep read access for the app-scoped copy even if the Activity is recreated while
+            // the import is still running (the caller temporary grant would die with it).
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Could not persist access to the picked model file", e)
         }
-        modelImportRunning = true
-        importModelButton.isEnabled = false
-        removeModelButton.visibility = View.GONE
-        val original = importModelButton.text
-        lifecycleScope.launch {
-            try {
-                val target = OfflineEngine.modelTarget(this@MainActivity)
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    target.parentFile?.mkdirs()
-                    val total = querySize(uri)
-                    if (total > 0 && target.parentFile!!.usableSpace < total + 50L * 1024 * 1024) {
-                        throw java.io.IOException("Not enough free space (needs ${total / (1024 * 1024)} MB)")
-                    }
-                    val temp = java.io.File(target.parentFile, target.name + ".part")
-                    contentResolver.openInputStream(uri).use { input ->
-                        requireNotNull(input) { "Could not open the file" }
-                        temp.outputStream().use { out ->
-                            val buffer = ByteArray(1024 * 1024)
-                            var copied = 0L
-                            var lastPercent = -1
-                            while (true) {
-                                val n = input.read(buffer)
-                                if (n < 0) break
-                                out.write(buffer, 0, n)
-                                copied += n
-                                val percent = if (total > 0) ((copied * 100) / total).toInt() else -1
-                                if (percent != lastPercent) {
-                                    lastPercent = percent
-                                    val label = if (percent >= 0) "Importing… $percent%" else "Importing… ${copied / (1024 * 1024)} MB"
-                                    runOnUiThread { importModelButton.text = label }
-                                }
-                            }
-                        }
-                    }
-                    if (target.exists()) target.delete()
-                    if (!temp.renameTo(target)) throw java.io.IOException("Could not save the model file")
-                }
-                settings.offlineModelName = name
-                toast("Gemma model imported. Offline translations will now sound natural.")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                java.io.File(OfflineEngine.modelTarget(this@MainActivity).path + ".part").delete()
-                toast("Import failed: ${e.message}")
-            } finally {
-                modelImportRunning = false
-                importModelButton.isEnabled = true
-                importModelButton.text = original
-                refreshOfflineStatus()
-            }
+        if (ModelImporter.import(this, uri)) {
+            applyImportState(ModelImporter.state.value)
         }
     }
 
-    private fun queryDisplayName(uri: Uri): String? =
-        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getString(0) else null
-        }
+    private fun confirmRemoveModel() {
+        val model = OfflineEngine.modelFile(this@MainActivity)
+        val size = model?.let { " (${it.length() / (1024 * 1024)} MB)" }.orEmpty()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Remove Gemma model?")
+            .setMessage(
+                "This deletes the imported Gemma model$size from this phone and offline " +
+                    "translations fall back to ML Kit. You will need to pick the .task file again " +
+                    "to use Gemma."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Remove") { _, _ -> removeModel() }
+            .show()
+    }
 
-    private fun querySize(uri: Uri): Long =
-        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L
-        } ?: -1L
+    private fun removeModel() {
+        val target = OfflineEngine.modelTarget(this)
+        if (target.exists() && !target.delete()) {
+            toast("Could not remove the Gemma model file. Try again.")
+            refreshOfflineStatus()
+            return
+        }
+        settings.offlineModelName = ""
+        // Drop the native Gemma engine in the running overlay service; otherwise it would keep
+        // the deleted file weights (or reuse them after re-importing a different model).
+        releaseOfflineEngineInService()
+        toast("Gemma model removed. Offline translations now use ML Kit.")
+        refreshOfflineStatus()
+    }
+
+    /** Asks the running bubble service to free its native Gemma engine. No-op when it is stopped. */
+    private fun releaseOfflineEngineInService() {
+        if (!OverlayService.isRunning) return
+        try {
+            startService(
+                Intent(this, OverlayService::class.java)
+                    .setAction(OverlayService.ACTION_RELEASE_OFFLINE_MODEL)
+            )
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to ask the overlay service to release the offline model", e)
+        }
+    }
 
     private fun card(): MaterialCardView = MaterialCardView(this).apply {
         radius = dp(16).toFloat()
@@ -843,6 +864,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val GEMMA_DOWNLOAD_URL = "https://huggingface.co/litert-community/Gemma3-1B-IT"
+        private const val TAG = "MainActivity"
+        private const val IMPORT_MODEL_TEXT = "2. Choose Gemma model file (.task)"
         private const val STATE_START_PENDING = "state_start_pending"
         private const val STATE_NOTIFICATION_ASKED = "state_notification_asked"
         private const val STATE_OVERLAY_REQUESTED = "state_overlay_requested"

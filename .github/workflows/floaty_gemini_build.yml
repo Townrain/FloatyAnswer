@@ -150,5 +150,6 @@ jobs:
           body: |
             Floaty Gemini – floating Gemini screen assistant.
             Install `FloatyGemini-v${{ needs.build.outputs.version_name }}.apk` on your phone (allow "Install unknown apps").
+            The release APK is for 64-bit ARM phones (arm64-v8a); use the debug APK for other ABIs.
             Version code ${{ github.run_number }} (1.5.0-build.${{ github.run_number }}).
             Built from ${{ github.sha }}.

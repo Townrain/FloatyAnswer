@@ -80,7 +80,7 @@ class GeminiApiClient(
                 .header("x-goog-api-key", apiKey.trim())
                 .get()
                 .build()
-            val raw = execute(request)
+            val raw = execute(request, modelHint = false)
             val root = try {
                 JSONObject(raw)
             } catch (e: JSONException) {
@@ -113,6 +113,7 @@ class GeminiApiClient(
             .distinctBy { it.id }
             .sortedWith(
                 compareBy<GeminiModel> { familyRank(it.id) }
+                    .thenBy { isExperimental(it.id) }
                     .thenByDescending { versionKey(it.id) }
                     .thenBy { it.id }
             )
@@ -124,11 +125,21 @@ class GeminiApiClient(
         else -> 2
     }
 
-    /** Numeric version from ids like gemini-2.5-flash or gemma-3-27b-it, for newest-first sorting. */
-    private fun versionKey(id: String): Double =
-        Regex("""-(\d+(?:\.\d+)?)""").find(id)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+    /** Exp/preview/experimental aliases and "-latest" sort after stable models of the same family. */
+    private fun isExperimental(id: String): Boolean =
+        listOf("-exp", "-preview", "-experimental", "-latest").any { id.contains(it) }
 
-    private suspend fun execute(request: Request): String =
+    /**
+     * Numeric version from ids like gemini-2.5-flash or gemma-3-27b-it, for newest-first sorting.
+     * Numbers of 100 or more are dates or parameter counts (gemini-exp-1206, gemma-3-27b-it), not
+     * model versions, so they are ignored.
+     */
+    private fun versionKey(id: String): Double = Regex("""-(\d+(?:\.\d+)?)""")
+        .findAll(id)
+        .mapNotNull { it.groupValues[1].toDoubleOrNull() }
+        .firstOrNull { it < 100.0 } ?: 0.0
+
+    private suspend fun execute(request: Request, modelHint: Boolean = true): String =
         suspendCancellableCoroutine { cont ->
             val call = httpClient.newCall(request)
             cont.invokeOnCancellation { call.cancel() }
@@ -153,7 +164,7 @@ class GeminiApiClient(
                         if (res.isSuccessful) {
                             cont.resume(text)
                         } else {
-                            cont.resumeWithException(GeminiException(describeHttpError(res.code, text)))
+                            cont.resumeWithException(GeminiException(describeHttpError(res.code, text, modelHint)))
                         }
                     }
                 }
@@ -328,14 +339,14 @@ class GeminiApiClient(
         return (opt(name) as? String)?.takeIf { it.isNotEmpty() }
     }
 
-    private fun describeHttpError(code: Int, body: String): String {
+    private fun describeHttpError(code: Int, body: String, modelHint: Boolean = true): String {
         val apiMessage = try {
             JSONObject(body).optJSONObject("error")?.optString("message")
         } catch (e: JSONException) {
             null
         }?.takeIf { it.isNotBlank() }
 
-        if (code == 404 || (code == 400 && apiMessage?.contains("model", ignoreCase = true) == true)) {
+        if (modelHint && (code == 404 || (code == 400 && apiMessage?.contains("model", ignoreCase = true) == true))) {
             return "Model not available: ${apiMessage ?: "HTTP $code"}\n\n" +
                 "Open Floaty Gemini and tap \"Choose model\" to pick a model your API key can use."
         }

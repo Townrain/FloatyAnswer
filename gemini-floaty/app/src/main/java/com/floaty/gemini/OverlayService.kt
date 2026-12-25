@@ -139,6 +139,12 @@ class OverlayService : LifecycleService() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_RELEASE_OFFLINE_MODEL -> {
+                // Drop the native Gemma engine but keep the bubble and its projection alive.
+                offlineEngine.closeWhenIdle()
+                if (!isRunning) stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_START -> handleStart(intent)
             else -> {
                 // Restarted without a projection token: nothing can be captured, so shut down.
@@ -421,17 +427,27 @@ class OverlayService : LifecycleService() {
     // ------------------------------------------------------------------------------------------
 
     private fun onBubbleClicked() {
-        // While an answer card exists, the bubble only hides/shows it. The card stays until
-        // the user closes it with ✕; only then does a tap start a new scan.
-        if (resultView != null && selectionRoot == null) {
-            setResultCollapsed(!resultCollapsed)
-            return
-        }
+        // A visible answer card toggles hide/show. A visible error card retries the scan, and a
+        // hidden error card is shown again first. The card stays until the user closes it with ✕;
+        // only then does a tap start a new scan (for non-error results).
+        if (selectionRoot != null) return
         if (analysisJob?.isActive == true) {
             toast("Still working on the last screenshot…")
             return
         }
-        if (selectionRoot != null) return
+        if (resultView != null) {
+            when {
+                !resultIsError -> {
+                    setResultCollapsed(!resultCollapsed)
+                    return
+                }
+                resultCollapsed -> {
+                    setResultCollapsed(false)
+                    return
+                }
+                // Visible error card: fall through and take a fresh screenshot to retry.
+            }
+        }
 
         analysisJob = lifecycleScope.launch {
             removeResultPanel()
@@ -441,7 +457,7 @@ class OverlayService : LifecycleService() {
             if (settings.engineMode == SettingsStore.MODE_ONLINE && apiKey.isBlank()) {
                 showResult(
                     title = "Setup needed",
-                    body = "Open Floaty Gemini and enter your Gemini API key, or switch to Offline/Auto mode.",
+                    body = "Open Floaty Gemini and enter your Gemini API key, or switch to Offline / Auto mode.",
                     isError = true
                 )
                 return@launch
@@ -465,16 +481,23 @@ class OverlayService : LifecycleService() {
 
     private suspend fun runAnalysis(image: Bitmap, prompt: String, apiKey: String) {
         setBubbleLoading(true)
-        showLoadingPanel()
+        val mode = settings.engineMode
+        val autoReason = when {
+            mode != SettingsStore.MODE_AUTO -> null
+            apiKey.isBlank() -> "no Gemini API key is set"
+            !OfflineEngine.isOnline(this) -> "you are offline"
+            else -> null
+        }
+        val goOffline = mode == SettingsStore.MODE_OFFLINE || autoReason != null
+        // Show the engine that is actually about to answer; the card title changes to the
+        // engine label once a result is ready.
+        showLoadingPanel(if (goOffline) "Offline translation" else "Gemini")
         try {
-            val mode = settings.engineMode
-            val goOffline = when (mode) {
-                SettingsStore.MODE_OFFLINE -> true
-                SettingsStore.MODE_ONLINE -> false
-                else -> apiKey.isBlank() || !OfflineEngine.isOnline(this)
-            }
             if (goOffline) {
-                runOffline(image)
+                val notice = autoReason?.let {
+                    "⚠️ Gemini is not available ($it). This is an offline translation, not an answer to your prompt.\n\n"
+                }
+                runOffline(image, notice)
             } else {
                 try {
                     val answer = geminiClient.analyzeImage(
@@ -488,7 +511,10 @@ class OverlayService : LifecycleService() {
                 } catch (e: GeminiException) {
                     // In Auto mode a dropped connection falls back to the on-device engine.
                     if (mode == SettingsStore.MODE_AUTO && e.cause is java.io.IOException) {
-                        runOffline(image)
+                        runOffline(
+                            image,
+                            "⚠️ Could not reach Gemini. This is an offline translation, not an answer to your prompt.\n\n"
+                        )
                     } else {
                         throw e
                     }
@@ -507,10 +533,11 @@ class OverlayService : LifecycleService() {
         }
     }
 
-    private suspend fun runOffline(image: Bitmap) {
+    private suspend fun runOffline(image: Bitmap, notice: String? = null) {
         val result = offlineEngine.analyze(image)
         lastAnswer = result.text
-        showResult(title = result.engineLabel, body = result.text, isError = false)
+        val body = if (notice != null) notice + result.text else result.text
+        showResult(title = result.engineLabel, body = body, isError = false)
     }
 
     private fun buildPrompt(isCrop: Boolean): String {
@@ -606,9 +633,13 @@ class OverlayService : LifecycleService() {
                     showResult(title = "Error", body = "Could not prepare the image.", isError = true)
                     return@launch
                 }
-                if (apiKey.isBlank()) {
+                if (settings.engineMode == SettingsStore.MODE_ONLINE && apiKey.isBlank()) {
                     image.recycle()
-                    showResult(title = "Setup needed", body = "Open Floaty Gemini and enter your Gemini API key.", isError = true)
+                    showResult(
+                        title = "Setup needed",
+                        body = "Open Floaty Gemini and enter your Gemini API key, or switch to Offline / Auto mode.",
+                        isError = true
+                    )
                     return@launch
                 }
                 runAnalysis(image, buildPrompt(isCrop = true), apiKey)
@@ -1005,9 +1036,9 @@ class OverlayService : LifecycleService() {
         isFocusable = true
     }
 
-    private fun showLoadingPanel() {
+    private fun showLoadingPanel(title: String = "Gemini") {
         if (!ensureResultPanel()) return
-        resultTitle?.text = "Gemini"
+        resultTitle?.text = title
         resultLoading?.visibility = View.VISIBLE
         resultText?.visibility = View.GONE
         resultCopyButton?.visibility = View.GONE
@@ -1155,7 +1186,7 @@ class OverlayService : LifecycleService() {
             val wasCollapsed = resultCollapsed
             removeResultPanel()
             if (wasLoading) {
-                showLoadingPanel()
+                showLoadingPanel(title.ifEmpty { "Gemini" })
             } else if (body != null) {
                 if (!ensureResultPanel()) return
                 resultTitle?.text = title
@@ -1213,10 +1244,14 @@ class OverlayService : LifecycleService() {
             .build()
     }
 
+    @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        // On a 4 GB phone the offline LLM is the biggest thing we hold; drop it under pressure.
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) offlineEngine.closeWhenIdle()
+        // On a 4 GB phone the offline LLM is the biggest thing we hold; drop it under pressure
+        // and skip Gemma for the rest of this service session so the next answer does not OOM.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            offlineEngine.releaseForLowMemory()
+        }
     }
 
     override fun onDestroy() {
@@ -1273,6 +1308,7 @@ class OverlayService : LifecycleService() {
         private const val TAG = "OverlayService"
         const val ACTION_START = "com.floaty.gemini.action.START"
         const val ACTION_STOP = "com.floaty.gemini.action.STOP"
+        const val ACTION_RELEASE_OFFLINE_MODEL = "com.floaty.gemini.action.RELEASE_OFFLINE_MODEL"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
 

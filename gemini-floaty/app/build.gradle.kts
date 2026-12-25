@@ -41,6 +41,11 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // The offline engine's native libraries (ML Kit + MediaPipe) add ~100 MB across four
+            // ABIs. Release builds ship 64-bit ARM only; debug builds keep all ABIs for emulators.
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
