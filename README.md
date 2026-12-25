@@ -1,4 +1,4 @@
-# FloatyAnswer · 安卓截图识题助手，支持 DeepSeek Flash 视觉模型
+# FloatyAnswer · 安卓截图识题助手
 
 <p align="center">
 <a href="https://github.com/Townrain/FloatyAnswer/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Townrain/FloatyAnswer"></a>
