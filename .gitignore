@@ -131,3 +131,6 @@ gradle/gradle-daemon-jvm.properties
 
 # Local unit test reports (build artifacts)
 测试报告/
+
+# Local PR review working directories
+.review-pr*/
