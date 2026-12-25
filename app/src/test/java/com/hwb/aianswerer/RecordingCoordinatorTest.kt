@@ -93,16 +93,23 @@ class RecordingCoordinatorTest {
         every { callbacks.onResultsAvailable(any(), any(), any(), any(), any(), any()) } answers { latch.countDown() }
 
         coordinator.processBitmap(mockBitmap())
-        // 全量并行测试下 IO 线程池竞争，固定 delay 不可靠：
-        // 等 fetchAnswer 完成（activeJobCount 归零）且 processBitmap job 收尾（totalQuestions 递增、jobs 移除）
-        while (coordinator.totalQuestions == 0) { delay(10) }
-        while (coordinator.getActiveJobCount() > 0) { delay(10) }
-        delay(50) // 给 processBitmap job 的 invokeOnCompletion（jobs.remove）收尾
+        awaitJobsIdle()
 
         val result = coordinator.stop()
         assertTrue(result is RecordingCoordinator.StopResult.Completed)
         assertFalse(coordinator.isActive)
         assertTrue(latch.await(5, TimeUnit.SECONDS))
+    }
+
+    private suspend fun awaitJobsIdle(timeoutMs: Long = 5_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (coordinator.totalQuestions == 0 && System.currentTimeMillis() < deadline) {
+            delay(10)
+        }
+        while (coordinator.getActiveJobCount() > 0 && System.currentTimeMillis() < deadline) {
+            delay(10)
+        }
+        delay(50) // 给 processBitmap job 的 invokeOnCompletion（jobs.remove）收尾
     }
 
     @Test
@@ -122,17 +129,18 @@ class RecordingCoordinatorTest {
         // 第一次录制
         coordinator.start()
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
         val first = coordinator.stop()
         assertTrue(first is RecordingCoordinator.StopResult.Completed)
 
         // 第二次录制：start() 必须复位 resultsNotified，否则第二次 stop 永不通知
         coordinator.start()
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
         val second = coordinator.stop()
         assertTrue(second is RecordingCoordinator.StopResult.Completed)
 
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
         assertEquals(2, notifyCount.get())
     }
 
@@ -469,7 +477,7 @@ class RecordingCoordinatorTest {
         }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         val result = coordinator.stop()
         assertTrue(result is RecordingCoordinator.StopResult.Completed)
@@ -764,7 +772,7 @@ class RecordingCoordinatorTest {
         }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
         val second = coordinator.stop()
         assertTrue(second is RecordingCoordinator.StopResult.Completed)
         assertTrue("第二次录制必须收到通知", latch.await(5, TimeUnit.SECONDS))
