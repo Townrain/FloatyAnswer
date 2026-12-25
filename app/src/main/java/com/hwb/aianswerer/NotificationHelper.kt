@@ -23,19 +23,17 @@ object NotificationHelper {
 
     /** 创建通知渠道 */
     fun createChannel(context: Context) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val name = context.getString(R.string.notification_channel_name)
-            val channel = NotificationChannel(
-                Constants.NOTIFICATION_CHANNEL_ID,
-                name,
-                NotificationManager.IMPORTANCE_DEFAULT
-            ).apply {
-                description = name
-                setSound(null, null)   // 禁用启动音效，前台服务只需可见不需要发声
-            }
-            context.getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(channel)
+        val name = context.getString(R.string.notification_channel_name)
+        val channel = NotificationChannel(
+            Constants.NOTIFICATION_CHANNEL_ID,
+            name,
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = name
+            setSound(null, null)   // 禁用启动音效，前台服务只需可见不需要发声
         }
+        context.getSystemService(NotificationManager::class.java)
+            .createNotificationChannel(channel)
     }
 
     /** Android 13+ 检查通知权限（缺少可能导致前台服务被杀） */

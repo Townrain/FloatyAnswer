@@ -72,24 +72,11 @@ object LanguageUtil {
         Locale.setDefault(locale)
 
         val configuration = Configuration(context.resources.configuration)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            // Android N及以上版本使用LocaleList
-            configuration.setLocale(locale)
-            val localeList = LocaleList(locale)
-            LocaleList.setDefault(localeList)
-            configuration.setLocales(localeList)
-
-            // 返回新的Context
-            return context.createConfigurationContext(configuration)
-        } else {
-            // Android N以下版本使用旧的方式
-            @Suppress("DEPRECATION")
-            configuration.locale = locale
-            @Suppress("DEPRECATION")
-            context.resources.updateConfiguration(configuration, context.resources.displayMetrics)
-            return context
-        }
+        configuration.setLocale(locale)
+        val localeList = LocaleList(locale)
+        LocaleList.setDefault(localeList)
+        configuration.setLocales(localeList)
+        return context.createConfigurationContext(configuration)
     }
 
     /**

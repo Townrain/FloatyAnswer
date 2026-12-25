@@ -199,8 +199,7 @@ class MainActivity : BaseActivity() {
             putExtra("cropMode", cropMode)
         }
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent)
-            else startService(intent)
+            startForegroundService(intent)
         } catch (e: Exception) {
             Toast.makeText(this, getString(R.string.toast_mode_start_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
             return

@@ -19,7 +19,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.AIAnswerer"
         tools:targetApi="31">
@@ -47,23 +47,11 @@
             android:exported="false"
             android:label="@string/settings_title" />
 
-        <!-- 模型设置Activity -->
-        <activity
-            android:name=".ModelSettingsActivity"
-            android:exported="false"
-            android:label="@string/model_settings_title" />
-
         <!-- 厂商设置Activity -->
         <activity
             android:name=".providers.ProviderSettingsActivity"
             android:exported="false"
             android:label="@string/provider_settings_title" />
-
-        <!-- 视觉模型厂商设置Activity -->
-        <activity
-            android:name=".providers.VisionProviderSettingsActivity"
-            android:exported="false"
-            android:label="@string/vision_provider_settings_title" />
 
         <!-- 联网搜索设置Activity -->
         <activity
@@ -76,15 +64,6 @@
             android:name=".AboutActivity"
             android:exported="false"
             android:label="@string/about_title" />
-
-        <!-- 透明确认Activity -->
-        <activity
-            android:name=".ConfirmTextActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:taskAffinity=""
-            android:theme="@style/Theme.TransparentActivity" />
 
         <!-- 图片裁剪Activity -->
         <activity

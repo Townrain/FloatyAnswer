@@ -1,4 +1,4 @@
-# FloatyAnswer — Android Screenshot Assistant with DeepSeek Flash & VLM
+<h1 align="center">FloatyAnswer — Android Screenshot Assistant with DeepSeek Flash &amp; VLM</h1>
 
 <p align="center">
 <a href="https://github.com/Townrain/FloatyAnswer/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Townrain/FloatyAnswer"></a>
@@ -7,10 +7,11 @@
 <a href="/LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPLv3-blue"></a>
 </p>
 
+<p align="center">
+<a href="README.md">中文</a> | <a href="#english-user-guide">English</a>
+</p>
 
 > 📌 **Project Origin**: This project is forked and independently developed from [wb-hwang/AIAnswerer-Android](https://github.com/wb-hwang/AIAnswerer-Android) (MIT License). The upstream has been inactive since October 2025. This repository continues active development. Thanks to the original author [@wb-hwang](https://github.com/wb-hwang) for the excellent foundational work.
-
-[中文](README.md) | [English](#english-user-guide)
 
 ## English User Guide
 
@@ -195,10 +196,8 @@ com.hwb.aianswerer/
 ├── RecordingCoordinator.kt    # Recording mode coordinator
 ├── ImageCollector.kt          # Image collector
 ├── AnswerFetcher.kt           # Answer fetcher
-├── ConfirmTextActivity.kt     # Recognition text confirmation/editing
 ├── ImageCropActivity.kt       # Image cropping (four-corner drag)
 ├── SettingsActivity.kt        # General settings
-├── ModelSettingsActivity.kt   # API model configuration
 ├── AboutActivity.kt           # About page
 ├── Constants.kt               # Constants · prompt assembly · i18n routing hub
 ├── api/

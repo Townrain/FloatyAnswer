@@ -197,10 +197,8 @@ com.hwb.aianswerer/
 ├── RecordingCoordinator.kt    # 录制模式协调器
 ├── ImageCollector.kt          # 图片收集器
 ├── AnswerFetcher.kt           # 答案获取器
-├── ConfirmTextActivity.kt     # 识别文本确认/编辑
 ├── ImageCropActivity.kt       # 图片裁剪（四角拖拽）
 ├── SettingsActivity.kt        # 通用设置
-├── ModelSettingsActivity.kt   # API 模型配置
 ├── AboutActivity.kt           # 关于页面
 ├── Constants.kt               # 常量 · 提示词组装 · 多语言路由中枢
 ├── api/

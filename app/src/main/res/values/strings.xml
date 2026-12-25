@@ -3,13 +3,6 @@
     <string name="app_name">FloatyAnswer</string>
 
     <!-- 主界面 -->
-    <string name="main_title">FloatyAnswer</string>
-    <string name="main_subtitle">截屏 · 识别 · AI 答题，一气呵成</string>
-    <string name="status_label">当前状态</string>
-    <string name="status_running">答题模式运行中</string>
-    <string name="status_running_desc">悬浮窗已显示</string>
-    <string name="status_stopped">答题模式未启动</string>
-    <string name="status_stopped_desc">点击下方按钮启动</string>
     <string name="button_start_mode">✦  进入答题模式</string>
     <string name="button_start_mode_disabled">请先配置模型</string>
     <string name="button_stop_mode">退出答题模式</string>
@@ -17,39 +10,11 @@
     <string name="stop_confirm_message">确定要退出答题模式吗？悬浮窗和截图服务将停止。</string>
 
     <!-- 使用说明 -->
-    <string name="usage_guide_title">使用说明及常见问题</string>
-    <string name="usage_step_0">0. 配置好AI模型</string>
-    <string name="usage_step_1">1. 点击下方按钮进入答题模式</string>
-    <string name="usage_step_2">2. 应用将在后台运行，显示悬浮按钮</string>
-    <string name="usage_step_3">3. 点击悬浮按钮进行截图</string>
-    <string name="usage_step_4">4. 确认识别的题目文本</string>
-    <string name="usage_step_5">5. AI将自动分析并给出答案</string>
-    <string name="usage_step_6_text">6. 如果识别不出来，请考虑</string>
-    <string name="usage_step_6_url" translatable="false">https://jingyan.baidu.com/article/7f41ecec6bf8de183c095c29.html</string>
-    <string name="usage_step_7_text">7. 获取悬浮窗权限的时候，提示"系统已拒绝向此应用授予访问权限"</string>
-    <string name="usage_step_7_link">请手动设置"显示其它应用的上层"</string>
-    <string name="usage_step_7_url" translatable="false">https://bbs.oneplus.com/thread/5077724</string>
-    <string name="usage_step_8">8. 为了提高识别率，尽量裁剪到单题目。目前不兼容多题目</string>
 
     <!-- 设置 -->
     <string name="settings_title">设置</string>
-    <string name="setting_auto_submit">自动提交答案</string>
-    <string name="setting_auto_submit_desc">识别后直接获取答案，不显示确认对话框</string>
-    <string name="setting_auto_copy">自动复制到剪贴板</string>
-    <string name="setting_auto_copy_desc">生成答案后自动复制到剪贴板</string>
-    <string name="setting_display_control_title">答题卡片显示内容</string>
-    <string name="setting_display_control_desc">自定义答题卡片显示的内容</string>
-    <string name="setting_show_question">显示题目</string>
-    <string name="setting_show_question_desc">在答题卡片中显示题目内容</string>
-    <string name="setting_show_options">显示选项</string>
-    <string name="setting_show_options_desc">在答题卡片中显示选项内容</string>
 
     <!-- 悬浮窗外观设置 -->
-    <string name="setting_float_window_title">悬浮窗外观</string>
-    <string name="setting_float_window_desc">调整悬浮按钮和卡片的大小与透明度</string>
-    <string name="setting_float_button_size">按钮大小：%d dp</string>
-    <string name="setting_float_button_alpha">按钮透明度：%d%%</string>
-    <string name="setting_float_card_alpha">卡片透明度：%d%%</string>
     <string name="float_toggle_vlm_on">VLM模式已启用</string>
     <string name="float_toggle_vlm_off">VLM模式已关闭</string>
     <string name="float_toggle_search_on">联网搜索已启用</string>
@@ -68,97 +33,33 @@
     <string name="image_collecting">图片收集中 (%1$d/%2$d)</string>
     <string name="image_analyzing">图片分析中…</string>
     <string name="image_collection_start">图片采集已开始，点击主按钮截图</string>
-    <string name="image_recording_conflict">请先停止录制模式</string>
     <string name="float_prev_page">上一页</string>
     <string name="float_next_page">下一页</string>
     <string name="float_question_index">第%1$d题</string>
 
     <!-- 外观模式设置 -->
-    <string name="setting_theme_title">外观模式</string>
-    <string name="setting_theme_system">跟随系统</string>
-    <string name="setting_theme_light">浅色模式</string>
-    <string name="setting_theme_dark">深色模式</string>
 
     <!-- 本次答题设置 -->
-    <string name="session_settings_title">本次答题设置</string>
-    <string name="session_settings_desc">根据题型和范围设置，提高答题准确率</string>
     <string name="question_type_label">题型选择（可多选）</string>
     <string name="question_type_single">单选题</string>
     <string name="question_type_multiple">多选题</string>
     <string name="question_type_uncertain">不定项</string>
     <string name="question_type_blank">填空题</string>
     <string name="question_type_essay">问答题</string>
-    <string name="crop_mode_label">截图识别模式</string>
-    <string name="crop_mode_full">全屏识别</string>
-    <string name="crop_mode_each">部分识别（每次）</string>
-    <string name="crop_mode_once">部分识别（单次）</string>
-    <string name="model_settings_card_title">自定义模式设置</string>
-    <string name="model_settings_card_desc">配置API和模型参数</string>
-    <string name="current_settings">当前设置：%s</string>
 
     <!-- 菜单 -->
-    <string name="menu_settings">设置</string>
-    <string name="menu_model_settings">自定义模式设置</string>
-    <string name="menu_about">关于</string>
-    <string name="menu_more">更多</string>
 
     <!-- 模型设置页面 -->
-    <string name="model_settings_title">自定义模式设置</string>
-    <string name="model_settings_notice">目前仅支持OpenAI格式的API</string>
-    <string name="model_settings_section_llm">LLM 大模型</string>
-    <string name="label_api_url">API地址</string>
-    <string name="hint_api_url">例如: https://api.openai.com/v1/chat/completions</string>
-    <string name="label_api_key">API密钥</string>
-    <string name="hint_api_key">例如: sk-xxxxxxxxxxxxxxxxxxxx</string>
-    <string name="label_model_name">模型名称</string>
-    <string name="hint_model_name">例如: gpt-4 或 deepseek-v3.1</string>
-    <string name="button_save">保存</string>
-    <string name="button_test_connection">测试连接</string>
-    <string name="button_testing">测试中...</string>
     <string name="toast_connection_success">连接成功</string>
-    <string name="toast_connection_failed">连接失败：%s</string>
-    <string name="toast_settings_saved">设置已保存</string>
-    <string name="toast_settings_error">保存失败，请检查输入</string>
-    <string name="toast_settings_error_empty_fields">请填写所有必填字段</string>
-    <string name="toast_settings_error_invalid_url">API 地址必须以 http 开头</string>
 
     <!-- 关于页面 -->
     <string name="about_title">关于</string>
-    <string name="about_app_intro_title">应用简介</string>
-    <string name="about_app_intro">一个基于AI的Android答题助手应用，使用截图和OCR技术识别题目，通过AI提供答案。</string>
-    <string name="about_version_title">版本信息</string>
-    <string name="about_version">版本 %1$s (%2$d)</string>
-    <string name="about_libraries_title">核心第三方库</string>
-    <string name="about_github_title">GitHub</string>
-    <string name="about_github_subtitle">GitHub</string>
-    <string name="about_github_link" translatable="false">https://github.com/Townrain/FloatyAnswer</string>
-    <string name="about_language_title">语言设置</string>
-    <string name="about_language_chinese">简体中文</string>
-    <string name="about_language_english">English</string>
     <string name="language_zh_label">中文</string>
     <string name="language_en_label">English</string>
     <string name="language_system_label">跟随系统</string>
-    <string name="language_ja_label">日本語</string>
-    <string name="language_fr_label">Français</string>
-    <string name="language_de_label">Deutsch</string>
-    <string name="language_es_label">Español</string>
-    <string name="language_pt_label">Português</string>
-    <string name="language_ko_label">한국어</string>
-    <string name="language_ru_label">Русский</string>
-    <string name="language_ar_label">العربية</string>
-    <string name="language_other_label">其他语言</string>
-    <string name="about_contact_title">联系邮箱</string>
-    <string name="about_contact_email" translatable="false">hwang@linux.do</string>
-    <string name="about_contact_email_intent_title">邮件联系</string>
-    <string name="about_contact_email_copied">邮箱已复制：%s</string>
-    <string name="about_restart_dialog_title">重启应用</string>
-    <string name="about_restart_dialog_message">需要重启应用才能切换语言。注意：重启会中断当前答题模式。确定要重启吗？</string>
-    <string name="button_confirm">确定</string>
     <string name="button_cancel">取消</string>
 
     <!-- 通用 -->
-    <string name="back">返回</string>
-    <string name="close">关闭</string>
 
     <!-- Toast提示 -->
     <string name="toast_model_not_configured">请先配置AI模型\n右上角-设置-自定义模式设置</string>
@@ -171,42 +72,20 @@
     <!-- 内容描述 (Accessibility) -->
     <string name="cd_back_button">返回按钮</string>
     <string name="cd_menu_button">菜单按钮</string>
-    <string name="cd_app_icon">应用图标</string>
-    <string name="cd_capture_button">截图</string>
-    <string name="cd_close_button">关闭</string>
-    <string name="cd_stop_button">中止</string>
     <string name="cd_hide_password">隐藏密码</string>
     <string name="cd_show_password">显示密码</string>
-    <string name="cd_copied">已复制</string>
-    <string name="cd_copy">复制</string>
-    <string name="cd_drag_handle">拖拽移动</string>
-    <string name="cd_collapse">收起</string>
-    <string name="cd_expand">展开</string>
-    <string name="cd_status_loading">正在处理</string>
-    <string name="cd_status_success">操作成功</string>
-    <string name="cd_status_error">操作失败</string>
 
     <!-- 确认文本界面 -->
-    <string name="confirm_text_title">确认识别内容</string>
-    <string name="confirm_text_label">识别的文本（可编辑）</string>
-    <string name="confirm_text_placeholder">请编辑或确认识别的文本</string>
-    <string name="button_confirm_and_answer">确认并获取答案</string>
-    <string name="toast_text_empty">文本为空</string>
-    <string name="toast_getting_answer">正在获取答案...</string>
 
     <!-- 悬浮窗 -->
-    <string name="floating_answer_title">AI 响应</string>
     <string name="notification_content">答题模式运行中</string>
     <string name="stop_service">停止答题</string>
 
     <!-- API错误消息 -->
-    <string name="error_empty_response">响应体为空</string>
-    <string name="error_no_answer_content">未获取到答案内容</string>
     <string name="error_parse_question_failed">无法解析题目</string>
     <string name="error_connection_test_failed">连接测试失败: %s</string>
     <string name="error_unknown">未知错误</string>
     <string name="error_api_config_invalid">API配置无效，请在设置中配置API信息</string>
-    <string name="error_api_request_failed">API请求失败: %1$d %2$s</string>
     <string name="error_api_config_incomplete">API配置无效，请先完整配置API信息</string>
     <string name="error_api_key_invalid">API密钥无效或已过期</string>
     <string name="error_api_forbidden">无权访问该API</string>
@@ -226,11 +105,8 @@
     <string name="error_recognition_cancelled">识别被取消</string>
 
     <!-- 主界面其他 -->
-    <string name="link_close_screen_protection">关闭屏幕共享防护</string>
-    <string name="toast_unable_to_open_link">无法打开链接</string>
 
     <!-- 题型默认值 -->
-    <string name="default_question_type">单选题</string>
 
     <!-- 答案显示面板 -->
     <string name="answer_section_question_title">【题目】</string>
@@ -239,7 +115,6 @@
 
     <!-- Dialog相关字符串 -->
     <string name="dialog_language_title">选择语言 / Select Language</string>
-    <string name="dialog_language_message">请选择您偏好的应用语言：</string>
     <string name="dialog_language_confirm">确定</string>
     <string name="dialog_language_cancel">取消</string>
 
@@ -249,9 +124,7 @@
     <string name="dialog_model_setup_cancel">取消</string>
 
     <!-- Image Crop Activity -->
-    <string name="crop_title">选择识别区域</string>
     <string name="crop_instruction">拖动四个角调整识别区域</string>
-    <string name="crop_zoom_hint">双指缩放和拖动图片</string>
     <string name="crop_confirm">确认</string>
     <string name="crop_cancel">取消</string>
     <string name="crop_reset">重置</string>
@@ -264,7 +137,6 @@
     <string name="system_prompt_limit_header">## 限制条件</string>
     <string name="system_prompt_type_template">仅处理以下题型：%1$s。请尽量将题目解析为这些类型之一，若不符合则输出 questionType="%2$s"。</string>
     <string name="system_prompt_search_header">## 参考资料\n以下是联网搜索结果。使用规则：\n- 优先根据题目自身知识作答，搜索结果仅作补充\n- 若搜索结果与题目原文冲突，以题目原文为准\n- 若搜索结果包含明显错误，忽略并在回答中注明</string>
-    <string name="tool_web_search_name">web_search</string>
     <string name="tool_web_search_description">搜索互联网获取最新或外部信息，用于补充题目相关知识。当题目涉及时事、专有名词或超出模型知识范围时调用。搜索结果将作为参考资料。</string>
     <string name="tool_web_search_query_description">搜索关键词，应简洁准确</string>
     <string name="system_prompt_user_message">请分析以下题目：\n\n%1$s</string>
@@ -342,133 +214,44 @@
 只输出整理后的完整文本本身，不要任何解释、标记或 JSON 包裹。]]></string>
 
     <!-- 悬浮窗状态消息 -->
-    <string name="status_capturing">📸 正在截图…</string>
-    <string name="status_capture_failed">截图失败，请确保已授予截图权限</string>
-    <string name="status_select_region">✂️ 请选择识别区域…</string>
-    <string name="status_recognizing">🔍 OCR识别中…</string>
-    <string name="status_recognized">✅ 识别完成</string>
-    <string name="status_getting_answer">🤖 AI分析中…</string>
-    <string name="status_answer_copied">✅ 答案已复制</string>
-    <string name="status_answer_generated">✅ 答案已生成</string>
-    <string name="status_error_prefix">❌ %s</string>
-    <string name="status_success_prefix">✅ %s</string>
-    <string name="status_operation_failed">操作失败: %s</string>
-    <string name="status_crop_launch_failed">启动裁剪失败: %s</string>
     <string name="status_crop_failed">裁剪失败: %s</string>
-    <string name="status_recognition_failed">文字识别失败: %s</string>
-    <string name="status_recognition_error">识别失败: %s</string>
-    <string name="status_ai_analysis_failed">AI分析失败: %s</string>
-    <string name="status_fetch_answer_failed">获取答案失败: %s</string>
     <string name="notification_channel_name">FloatyAnswer 服务</string>
     <string name="clipboard_label">AI答案</string>
 
     <!-- 视觉模型相关 -->
-    <string name="vision_settings_title">视觉模型设置</string>
-    <string name="vision_settings_desc">使用视觉模型分析截图，直接提取题目文本（替代OCR）</string>
-    <string name="vision_enable_label">启用视觉模型</string>
-    <string name="vision_enable_desc">使用视觉模型替代OCR识别，适合噪音较多的页面</string>
-    <string name="vision_provider_label">视觉模型接口</string>
-    <string name="vision_provider_openai_compat">OpenAI 兼容接口</string>
-    <string name="vision_provider_custom">自定义接口</string>
-    <string name="label_vision_api_url">API 地址</string>
-    <string name="hint_vision_api_url">https://api.deepseek.com/v1/chat/completions</string>
-    <string name="label_vision_api_key">API Key</string>
-    <string name="hint_vision_api_key">sk-xxxxxxxx</string>
-    <string name="label_vision_model">模型名称</string>
-    <string name="hint_vision_model">例如: deepseek-chat 或 gpt-4o-mini</string>
-    <string name="vision_reset_defaults">重置为默认值</string>
-    <string name="status_vision_analyzing">👁️ 视觉模型分析中…</string>
-    <string name="status_vision_detected_single">✅ 检测到 1 道题目</string>
-    <string name="status_vision_detected_multi">📋 检测到 %d 道题目</string>
-    <string name="status_vision_no_question">⚠️ 未检测到题目</string>
     <string name="status_vision_fallback">⚠️ 视觉分析失败，请重试</string>
 
     <!-- 采集模式设置 -->
-    <string name="setting_capture_mode">采集模式</string>
-    <string name="setting_capture_mode_desc">选择获取屏幕内容的方式</string>
-    <string name="capture_mode_screenshot">截图识别</string>
-    <string name="capture_mode_accessibility">屏幕读取</string>
-    <string name="accessibility_status_enabled">无障碍服务已开启</string>
-    <string name="accessibility_status_disabled">无障碍服务未开启</string>
-    <string name="accessibility_enable_hint">请在系统设置中开启 FloatyAnswer 的无障碍服务</string>
-    <string name="status_reading_screen">📖 正在读取屏幕内容…</string>
-    <string name="status_screen_read_failed">屏幕读取失败，请确保已开启无障碍服务</string>
-    <string name="accessibility_fallback_to_screenshot">无障碍服务未开启，已自动切换为截图识别</string>
     <string name="accessibility_service_not_enabled">请先开启无障碍服务，或在设置中切换为截图识别模式</string>
 
     <!-- 思考模式设置 -->
-    <string name="setting_thinking_mode">启用思考模式</string>
-    <string name="setting_thinking_mode_desc">向 API 发送 reasoning_effort 参数，适用于推理模型（如 o1、DeepSeek-R1）</string>
-
 
     <!-- 并发设置 -->
     <!-- 并发设置 -->
-    <string name="setting_parallel_title">并发答题设置</string>
-    <string name="setting_parallel_desc">多题模式下的并行处理配置</string>
-    <string name="setting_parallel_mode">启用并发模式</string>
-    <string name="setting_parallel_mode_desc">多题时同时请求AI，显著提升答题速度</string>
-    <string name="setting_max_concurrency">最大并发数：%d</string>
-    <string name="setting_max_concurrency_desc">同时处理的题目数量，过高可能触发API限流</string>
-    <string name="setting_concurrency_warning">⚠️ 并发数过高，可能触发API限流</string>
-    <string name="setting_test_concurrency">测试并发性能</string>
-    <string name="setting_test_llm">测试LLM</string>
-    <string name="setting_test_vlm">测试VLM</string>
-    <string name="setting_test_search">测试搜索</string>
-    <string name="testing_concurrency">测试中…</string>
-    <string name="test_result_success">✅ %1$s 连接成功，耗时 %2$dms</string>
-    <string name="test_result_error">❌ %1$s 连接失败：%2$s</string>
-    <string name="status_parallel_answering">🤖 答题中 (%1$d/%2$d)…</string>
-    <string name="status_parallel_partial_failed">⚠️ 部分题目答题失败，已显示成功的结果</string>
 
     <!-- Stealth Mode -->
-    <string name="setting_stealth_title">隐身模式</string>
-    <string name="setting_stealth_mode">启用隐身模式</string>
-    <string name="setting_stealth_mode_desc">启用后将防止截屏捕获、绕过无障碍检测，并降低窗口可见度</string>
 
     <!-- Quick Toggle Buttons -->
-    <string name="quick_toggle_vlm">视觉模型</string>
-    <string name="quick_toggle_search">联网搜索</string>
-    <string name="quick_toggle_reasoning">深度思考</string>
 
     <!-- 快捷按钮布局模式 -->
-    <string name="setting_quick_button_layout">快捷按钮排列方式</string>
-    <string name="setting_quick_button_layout_desc">长按主按钮后，快捷按钮的排列样式</string>
-    <string name="quick_button_layout_arc">弧形排列</string>
-    <string name="quick_button_layout_horizontal">横向排列</string>
 
     <!-- 录制模式 -->
     <string name="recording_start">录制模式已开启</string>
     <string name="recording_stop">录制模式已结束，共 %d 题</string>
     <string name="recording_indicator">🔴 录制中 (已拍 %d 题)</string>
-    <string name="recording_capturing">📸 正在截取第 %d 题…</string>
     <string name="recording_processing">⏳ 正在处理答案 (%1$d/%2$d 题已完成)…</string>
     <string name="recording_all_done">✅ 全部完成 (共 %d 题)</string>
-    <string name="recording_all_done_dedup">✅ 全部完成 (共拍 %1$d 题，去重 %2$d 题，有效 %3$d 题)</string>
     <string name="recording_no_valid_answers">录制结束，但未获取到有效答案</string>
     <string name="recording_no_captures">未拍到任何题目</string>
     <string name="recording_concurrency_limit">并发数已满 (%1$d/%2$d)，请等待当前题目处理完成</string>
-    <string name="quick_toggle_record">录制模式</string>
 
     <!-- 厂商设置页面 -->
     <string name="provider_settings_title">语言模型设置</string>
-    <string name="provider_search_hint">搜索厂商…</string>
-    <string name="provider_section_api_config">API 配置</string>
-    <string name="provider_section_models">模型列表</string>
-    <string name="provider_section_links">相关链接</string>
-    <string name="provider_fetch_models">获取远程模型列表</string>
-    <string name="provider_fetching_models">获取中…</string>
 
     <!-- 视觉模型厂商设置 -->
-    <string name="vision_provider_settings_title">视觉模型设置</string>
-    <string name="vision_provider_settings_desc">选择视觉模型厂商和模型，用于截图识别</string>
 
     <!-- 联网搜索设置 -->
     <string name="web_search_settings_title">联网搜索设置</string>
-    <string name="web_search_search_hint">搜索服务商…</string>
-    <string name="web_search_section_config">搜索配置</string>
-    <string name="web_search_test_connection">测试搜索</string>
-    <string name="web_search_test_query">AI最新进展</string>
-    <string name="web_search_enabled_label">启用联网搜索</string>
     <string name="search_model_not_supported_hint">当前模型不支持联网搜索（工具调用），搜索将静默停用</string>
 
     <!-- 录制结果卡片进度 -->
@@ -483,7 +266,6 @@
     <string name="debug_export_logs">导出日志</string>
     <string name="debug_export_logs_desc">将最近的日志打包为 ZIP 文件并分享</string>
     <string name="debug_export_success">日志已导出</string>
-    <string name="debug_export_failed">日志导出失败</string>
     <string name="debug_no_logs">暂无日志文件</string>
     <string name="debug_log_share_title">FloatyAnswer 调试日志</string>
 
@@ -500,6 +282,4 @@
 3. 减少联网搜索</string>
     <string name="error_llm_unknown">AI 请求失败: %s
 可尝试：检查 API 配置、重启应用、或导出日志排查</string>
-    <string name="error_multi_question_all_failed">所有题目答题失败，请检查 API 配置</string>
-    <string name="error_multi_question_partial">%1$d 题成功，%2$d 题失败</string>
 </resources>
