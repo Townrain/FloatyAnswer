@@ -9,16 +9,6 @@ body:
         感谢反馈问题！请尽量填写以下信息，以便快速复现和定位（**切勿粘贴你的 API Key**）。
         Thanks for reporting! Please fill out the details below (**never paste your API Key**).
 
-  - type: dropdown
-    id: module
-    attributes:
-      label: 应用模块 / App Module
-      options:
-        - FloatyAnswer (主应用 / app)
-        - Floaty Gemini Offline (伴生应用 / gemini-floaty)
-    validations:
-      required: true
-
   - type: input
     id: version
     attributes:

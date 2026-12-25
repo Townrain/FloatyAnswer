@@ -3,16 +3,6 @@ description: Suggest a new feature or improvement / 提出新功能或优化建�
 title: "[Feat]: "
 labels: ["enhancement"]
 body:
-  - type: dropdown
-    id: module
-    attributes:
-      label: 目标模块 / Target Module
-      options:
-        - FloatyAnswer (主应用 / app)
-        - Floaty Gemini Offline (伴生应用 / gemini-floaty)
-    validations:
-      required: true
-
   - type: textarea
     id: problem
     attributes:

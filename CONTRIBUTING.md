@@ -8,14 +8,9 @@ Thank you for your interest in contributing to **FloatyAnswer**! Bug reports, do
 
 ## 仓库结构 / Repository Structure
 
-本仓库包含两个独立的 Android Gradle 工程：
-
 | 目录 | 应用 | 技术栈 | 最低 SDK |
 |---|---|---|---|
-| `app/`（根目录工程） | **FloatyAnswer**（主应用，`com.hwb.aianswerer`） | Kotlin + Jetpack Compose + ML Kit OCR + 多厂商 OpenAI 兼容 API + 联网搜索 | Android 10 (API 29) |
-| `gemini-floaty/` | **Floaty Gemini Offline**（独立伴生应用，`com.floaty.gemini.offline`） | Kotlin + Android Views + Gemini API + 离线 ML Kit / Gemma 3 1B | Android 8.0 (API 26) |
-
-> 除非刻意联动，建议单次 PR 聚焦于其中一个模块，便于审查与 CI 精准触发。
+| `app/`（根目录工程） | **FloatyAnswer**（`com.hwb.aianswerer`） | Kotlin + Jetpack Compose + ML Kit OCR + 多厂商 OpenAI 兼容 API + 联网搜索 | Android 10 (API 29) |
 
 ---
 
@@ -23,10 +18,10 @@ Thank you for your interest in contributing to **FloatyAnswer**! Bug reports, do
 
 ### 环境要求 / Prerequisites
 - JDK 17（CI 使用 Temurin 17）
-- Android SDK（`app/` 使用 API 34，`gemini-floaty/` 使用 API 35）
+- Android SDK（API 34）
 - 复制 [local.properties.template](local.properties.template) 为 `local.properties` 并填写 `sdk.dir`（**切勿提交包含密钥或签名密码的 `local.properties`**）
 
-### 主应用 `app/`
+### 构建与校验命令
 ```bash
 # 运行 Android Lint（要求 0 Error）
 ./gradlew :app:lintDebug
@@ -35,13 +30,6 @@ Thank you for your interest in contributing to **FloatyAnswer**! Bug reports, do
 ./gradlew :app:testDebugUnitTest
 
 # 构建 Debug APK
-./gradlew :app:assembleDebug
-```
-
-### 伴生应用 `gemini-floaty/`
-```bash
-cd gemini-floaty
-./gradlew :app:lintDebug
 ./gradlew :app:assembleDebug
 ```
 

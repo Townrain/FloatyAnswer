@@ -4,8 +4,8 @@
 
 ## 影响范围 / Scope
 
-- [ ] `app/` — FloatyAnswer 主应用
-- [ ] `gemini-floaty/` — Floaty Gemini Offline 独立伴生应用
+- [ ] `app/` — FloatyAnswer 应用源码与测试
+- [ ] `scripts/` — 上游模型目录同步脚本
 - [ ] `.github/workflows/` — CI/CD
 - [ ] 文档 / 变更日志
 

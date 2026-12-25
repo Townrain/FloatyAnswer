@@ -250,17 +250,9 @@ com.hwb.aianswerer/
     └── LanguageUtil.kt        # 语言切换工具
 ```
 
-### 伴生子应用：Floaty Gemini Offline (`gemini-floaty/`)
-
-本仓库同时包含一个独立的轻量级伴生 Android 工程 [`gemini-floaty/`](gemini-floaty/)（包名 `com.floaty.gemini.offline`，可与主应用并存安装）：
-
-- 支持悬浮球涂抹/圈选屏幕区域并直接调用 Google Gemini API 识图作答；
-- 内置 **Online / Offline / Auto** 模式切换，支持离线 ML Kit 识别与翻译及可选端侧 Gemma 3 1B 模型。
-- 详细使用说明与构建方式请参阅 [gemini-floaty/README.md](gemini-floaty/README.md)。
-
 ### 参与贡献与安全反馈
 
-- 欢迎阅读 [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md) 了解双模块构建、单元测试与提交流程。
+- 欢迎阅读 [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md) 了解构建、单元测试与提交流程。
 - 安全与隐私披露流程请参阅 [安全政策 (SECURITY.md)](SECURITY.md)。
 
 ### 更新说明
