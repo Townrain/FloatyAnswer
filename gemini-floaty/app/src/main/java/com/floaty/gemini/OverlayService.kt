@@ -74,6 +74,7 @@ class OverlayService : LifecycleService() {
     private lateinit var windowManager: WindowManager
     private lateinit var settings: SettingsStore
     private val geminiClient = GeminiApiClient()
+    private val offlineEngine by lazy { OfflineEngine(applicationContext) }
     private val mainHandler = Handler(Looper.getMainLooper())
 
     // --- Screen capture state ---
@@ -95,6 +96,8 @@ class OverlayService : LifecycleService() {
     private var bubbleView: FrameLayout? = null
     private var bubbleIcon: ImageView? = null
     private var bubbleProgress: ProgressBar? = null
+    private var bubbleBadge: View? = null
+    private var resultCollapsed = false
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var resultView: View? = null
     private var resultText: TextView? = null
@@ -134,6 +137,12 @@ class OverlayService : LifecycleService() {
         when (intent?.action) {
             ACTION_STOP -> {
                 stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_RELEASE_OFFLINE_MODEL -> {
+                // Drop the native Gemma engine but keep the bubble and its projection alive.
+                offlineEngine.closeWhenIdle()
+                if (!isRunning) stopSelf()
                 return START_NOT_STICKY
             }
             ACTION_START -> handleStart(intent)
@@ -418,19 +427,39 @@ class OverlayService : LifecycleService() {
     // ------------------------------------------------------------------------------------------
 
     private fun onBubbleClicked() {
+        // A visible answer card toggles hide/show. A visible error card retries the scan, and a
+        // hidden error card is shown again first. The card stays until the user closes it with ✕;
+        // only then does a tap start a new scan (for non-error results).
+        if (selectionRoot != null) return
         if (analysisJob?.isActive == true) {
             toast("Still working on the last screenshot…")
             return
         }
-        if (selectionRoot != null) return
+        if (resultView != null) {
+            when {
+                !resultIsError -> {
+                    setResultCollapsed(!resultCollapsed)
+                    return
+                }
+                resultCollapsed -> {
+                    setResultCollapsed(false)
+                    return
+                }
+                // Visible error card: fall through and take a fresh screenshot to retry.
+            }
+        }
 
         analysisJob = lifecycleScope.launch {
             removeResultPanel()
             // Reading the key decrypts it through the Android Keystore, which must not run on
             // the main thread (and may return "" when no usable key is stored).
             val apiKey = settings.loadApiKey().orEmpty()
-            if (apiKey.isBlank()) {
-                showResult(title = "Setup needed", body = "Open Floaty Gemini and enter your Gemini API key.", isError = true)
+            if (settings.engineMode == SettingsStore.MODE_ONLINE && apiKey.isBlank()) {
+                showResult(
+                    title = "Setup needed",
+                    body = "Open Floaty Gemini and enter your Gemini API key, or switch to Offline / Auto mode.",
+                    isError = true
+                )
                 return@launch
             }
             val bitmap = captureScreen()
@@ -452,16 +481,45 @@ class OverlayService : LifecycleService() {
 
     private suspend fun runAnalysis(image: Bitmap, prompt: String, apiKey: String) {
         setBubbleLoading(true)
-        showLoadingPanel()
+        val mode = settings.engineMode
+        val autoReason = when {
+            mode != SettingsStore.MODE_AUTO -> null
+            apiKey.isBlank() -> "no Gemini API key is set"
+            !OfflineEngine.isOnline(this) -> "you are offline"
+            else -> null
+        }
+        val goOffline = mode == SettingsStore.MODE_OFFLINE || autoReason != null
+        // Show the engine that is actually about to answer; the card title changes to the
+        // engine label once a result is ready.
+        showLoadingPanel(if (goOffline) "Offline translation" else "Gemini")
         try {
-            val answer = geminiClient.analyzeImage(
-                apiKey = apiKey,
-                model = settings.model,
-                prompt = prompt,
-                image = image
-            )
-            lastAnswer = answer
-            showResult(title = "Gemini", body = answer, isError = false)
+            if (goOffline) {
+                val notice = autoReason?.let {
+                    "⚠️ Gemini is not available ($it). This is an offline translation, not an answer to your prompt.\n\n"
+                }
+                runOffline(image, notice)
+            } else {
+                try {
+                    val answer = geminiClient.analyzeImage(
+                        apiKey = apiKey,
+                        model = settings.model,
+                        prompt = prompt,
+                        image = image
+                    )
+                    lastAnswer = answer
+                    showResult(title = "Gemini", body = answer, isError = false)
+                } catch (e: GeminiException) {
+                    // In Auto mode a dropped connection falls back to the on-device engine.
+                    if (mode == SettingsStore.MODE_AUTO && e.cause is java.io.IOException) {
+                        runOffline(
+                            image,
+                            "⚠️ Could not reach Gemini. This is an offline translation, not an answer to your prompt.\n\n"
+                        )
+                    } else {
+                        throw e
+                    }
+                }
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: GeminiException) {
@@ -473,6 +531,13 @@ class OverlayService : LifecycleService() {
             image.recycle()
             setBubbleLoading(false)
         }
+    }
+
+    private suspend fun runOffline(image: Bitmap, notice: String? = null) {
+        val result = offlineEngine.analyze(image)
+        lastAnswer = result.text
+        val body = if (notice != null) notice + result.text else result.text
+        showResult(title = result.engineLabel, body = body, isError = false)
     }
 
     private fun buildPrompt(isCrop: Boolean): String {
@@ -568,9 +633,13 @@ class OverlayService : LifecycleService() {
                     showResult(title = "Error", body = "Could not prepare the image.", isError = true)
                     return@launch
                 }
-                if (apiKey.isBlank()) {
+                if (settings.engineMode == SettingsStore.MODE_ONLINE && apiKey.isBlank()) {
                     image.recycle()
-                    showResult(title = "Setup needed", body = "Open Floaty Gemini and enter your Gemini API key.", isError = true)
+                    showResult(
+                        title = "Setup needed",
+                        body = "Open Floaty Gemini and enter your Gemini API key, or switch to Offline / Auto mode.",
+                        isError = true
+                    )
                     return@launch
                 }
                 runAnalysis(image, buildPrompt(isCrop = true), apiKey)
@@ -677,6 +746,18 @@ class OverlayService : LifecycleService() {
             visibility = View.GONE
         }
         container.addView(progress, FrameLayout.LayoutParams(size - dp(10), size - dp(10), Gravity.CENTER))
+        val badge = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#34A853"))
+                setStroke(dp(2), Color.WHITE)
+            }
+            visibility = View.GONE
+        }
+        container.addView(badge, FrameLayout.LayoutParams(dp(14), dp(14), Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(3)
+            marginEnd = dp(3)
+        })
 
         val metrics = currentScreenMetrics()
         val params = WindowManager.LayoutParams(
@@ -706,6 +787,7 @@ class OverlayService : LifecycleService() {
         bubbleView = container
         bubbleIcon = icon
         bubbleProgress = progress
+        bubbleBadge = badge
         bubbleParams = params
     }
 
@@ -794,9 +876,26 @@ class OverlayService : LifecycleService() {
     }
 
     private fun setOverlaysHidden(hidden: Boolean) {
-        val visibility = if (hidden) View.INVISIBLE else View.VISIBLE
-        bubbleView?.visibility = visibility
-        resultView?.visibility = visibility
+        bubbleView?.visibility = if (hidden) View.INVISIBLE else View.VISIBLE
+        resultView?.visibility = if (hidden || resultCollapsed) View.GONE else View.VISIBLE
+    }
+
+    /** Hides or shows the answer card without discarding it. */
+    private fun setResultCollapsed(collapsed: Boolean) {
+        val view = resultView ?: return
+        resultCollapsed = collapsed
+        if (collapsed) {
+            view.animate().alpha(0f).setDuration(120).withEndAction {
+                if (resultCollapsed) view.visibility = View.GONE
+            }.start()
+        } else {
+            view.animate().cancel()
+            view.alpha = 0f
+            view.visibility = View.VISIBLE
+            view.animate().alpha(1f).setDuration(120).start()
+        }
+        // A small dot on the bubble shows that a hidden answer is waiting.
+        bubbleBadge?.visibility = if (collapsed) View.VISIBLE else View.GONE
     }
 
     // ------------------------------------------------------------------------------------------
@@ -937,9 +1036,9 @@ class OverlayService : LifecycleService() {
         isFocusable = true
     }
 
-    private fun showLoadingPanel() {
+    private fun showLoadingPanel(title: String = "Gemini") {
         if (!ensureResultPanel()) return
-        resultTitle?.text = "Gemini"
+        resultTitle?.text = title
         resultLoading?.visibility = View.VISIBLE
         resultText?.visibility = View.GONE
         resultCopyButton?.visibility = View.GONE
@@ -952,6 +1051,8 @@ class OverlayService : LifecycleService() {
         // to copy; clearing lastAnswer also stops Copy from ever exposing a stale answer.
         if (isError) lastAnswer = ""
         if (!ensureResultPanel()) return
+        // A new answer always shows itself, even if the card was hidden while loading.
+        if (resultCollapsed) setResultCollapsed(false)
         resultTitle?.text = title
         resultTitle?.setTextColor(if (isError) Color.parseColor("#D93025") else Color.parseColor("#1A73E8"))
         resultLoading?.visibility = View.GONE
@@ -962,6 +1063,8 @@ class OverlayService : LifecycleService() {
     }
 
     private fun removeResultPanel() {
+        resultCollapsed = false
+        bubbleBadge?.visibility = View.GONE
         removeViewSafely(resultView)
         resultView = null
         resultText = null
@@ -1080,9 +1183,10 @@ class OverlayService : LifecycleService() {
             val title = resultTitle?.text?.toString().orEmpty()
             val body = resultText?.text
             val isError = resultIsError
+            val wasCollapsed = resultCollapsed
             removeResultPanel()
             if (wasLoading) {
-                showLoadingPanel()
+                showLoadingPanel(title.ifEmpty { "Gemini" })
             } else if (body != null) {
                 if (!ensureResultPanel()) return
                 resultTitle?.text = title
@@ -1093,6 +1197,11 @@ class OverlayService : LifecycleService() {
                 resultText?.text = body
                 resultIsError = isError
                 resultCopyButton?.visibility = if (!isError && lastAnswer.isNotBlank()) View.VISIBLE else View.GONE
+            }
+            if (wasCollapsed) {
+                resultView?.visibility = View.GONE
+                resultCollapsed = true
+                bubbleBadge?.visibility = View.VISIBLE
             }
         }
     }
@@ -1135,7 +1244,18 @@ class OverlayService : LifecycleService() {
             .build()
     }
 
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        // On a 4 GB phone the offline LLM is the biggest thing we hold; drop it under pressure
+        // and skip Gemma for the rest of this service session so the next answer does not OOM.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            offlineEngine.releaseForLowMemory()
+        }
+    }
+
     override fun onDestroy() {
+        offlineEngine.closeWhenIdle()
         isRunning = false
         // Stop listening for projection revocation before tearing the session down, so an
         // onStop() delivered by our own mediaProjection.stop() below cannot re-enter stopSelf().
@@ -1147,6 +1267,7 @@ class OverlayService : LifecycleService() {
         removeResultPanel()
         removeViewSafely(bubbleView)
         bubbleView = null
+        bubbleBadge = null
 
         try {
             virtualDisplay?.release()
@@ -1187,6 +1308,7 @@ class OverlayService : LifecycleService() {
         private const val TAG = "OverlayService"
         const val ACTION_START = "com.floaty.gemini.action.START"
         const val ACTION_STOP = "com.floaty.gemini.action.STOP"
+        const val ACTION_RELEASE_OFFLINE_MODEL = "com.floaty.gemini.action.RELEASE_OFFLINE_MODEL"
         const val EXTRA_RESULT_CODE = "extra_result_code"
         const val EXTRA_RESULT_DATA = "extra_result_data"
 

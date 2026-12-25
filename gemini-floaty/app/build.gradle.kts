@@ -12,11 +12,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.floaty.gemini"
+        applicationId = "com.floaty.gemini.offline"
         minSdk = 26
         targetSdk = 35
-        versionCode = versionCodeOverride ?: 3
-        versionName = versionNameOverride ?: "1.2.0"
+        versionCode = versionCodeOverride ?: 6
+        versionName = versionNameOverride ?: "1.5.0"
     }
 
     signingConfigs {
@@ -41,6 +41,11 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            // The offline engine's native libraries (ML Kit + MediaPipe) add ~100 MB across four
+            // ABIs. Release builds ship 64-bit ARM only; debug builds keep all ABIs for emulators.
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -83,4 +88,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+
+    // Offline mode: on-device OCR, language detection, translation and a small LLM (Gemma).
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:language-id:17.0.6")
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mediapipe:tasks-genai:0.10.24")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.9.0")
 }
