@@ -1,0 +1,28 @@
+name: Feature Request / 功能建议
+description: Suggest a new feature or improvement / 提出新功能或优化建议
+title: "[Feat]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: module
+    attributes:
+      label: 目标模块 / Target Module
+      options:
+        - FloatyAnswer (主应用 / app)
+        - Floaty Gemini Offline (伴生应用 / gemini-floaty)
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与痛点 / Use Case & Problem
+      description: 你在什么场景下遇到不便，希望解决什么问题？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望方案 / Proposed Solution
+      description: 你希望如何交互或实现？（可选）

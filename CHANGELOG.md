@@ -4,9 +4,36 @@ All notable changes to FloatyAnswer will be documented in this file.
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-26
+
 ### Added
-- Support for `deepseek-flash` and the compatible aliases `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` as VLM vision models, usable for both the language model and the vision model
-- Fixed custom OpenAI-compatible provider resolution so the API host, key, and model always come from the same provider
+- Support for `deepseek-flash` and compatible aliases `deepseek-v4-flash` / `deepseek-v4-flash-vision-exp` as VLM vision models, usable for both language and vision stages (#6)
+- Added standalone companion app `gemini-floaty/` (Floaty Gemini Offline): draw-to-select floating bubble, dynamic Gemini model picker, and Online / Offline / Auto offline translation (ML Kit + optional on-device Gemma 3 1B) (#8, #9)
+- Added `network_security_config.xml` (enforcing HTTPS globally with localhost/127.0.0.1 exception for local Ollama) and Android 12+ `data_extraction_rules.xml`
+- Added open-source community documentation: GitHub Issue Forms, PR template, `CONTRIBUTING.md`, `SECURITY.md`, and documented `gemini-floaty/` in root READMEs
+
+### Security
+- **Removed process-wide trust-all `X509TrustManager`**: deleted custom TLS bypass in `ModelWhitelistUpdater`, restoring default system certificate validation
+- **Stopped release `x-api-key` logcat leak**: guarded `DynamicApiClient`'s `HttpLoggingInterceptor` behind `BuildConfig.DEBUG`, added `x-api-key` and `api-key` header redaction, disabled redirects, and removed leftover debug `Log.e` calls
+- **Hardened broadcast & temp-crop file path handling**: switched `FloatingWindowService` to `ContextCompat.registerReceiver(..., RECEIVER_NOT_EXPORTED)` and enforced canonical `cacheDir/temp_crop_*.jpg` path validation on `ACTION_CROP_RESULT`
+- **Encrypted credential storage & log isolation**: encrypted `WebSearchStorage` secrets (API keys & Basic Auth passwords) via `EncryptedSharedPreferences` with automatic migration, added Vision API key migration in `ConfigStorage`, cleared legacy `tavily_api_key` after migration, and isolated file logs under `cacheDir/logs/` scoped in `file_paths.xml`
+
+### Fixed
+- **Provider ID / Host resolution mismatch**: fixed custom OpenAI-compatible providers and built-in providers whose UI IDs differed from catalog IDs (`silicon`, `moonshot`, `gemini`, `hunyuan`, etc.) losing their default API host; fixed `ProviderStorage.isAnyProviderConfigured()` ignoring disabled status
+- **Multi-version & multi-provider endpoints**: updated Google Gemini default host to `/v1beta/openai` and Perplexity to `/chat/completions`; fixed `DynamicApiClient` model list path for `/v3` / `/v4` / `/v1beta/openai`, fixed Anthropic double `/v1/v1/messages` in connection test, and replaced raw JSON string interpolation with Gson serialization
+- **Capture crash & invisible-bubble lockout**: caught capture exceptions in recording and multi-image flows to prevent Main-thread crashes; moved overlay alpha & `FLAG_SECURE` restoration into `finally` blocks for normal and accessibility+VLM capture paths
+- **Custom theme export/import**: fixed Compose `Color.value` upper-32-bit shift bug in `SerializableThemeColors.fromTh()` and `ThemeManager.getPreviewColors()`, and added `@SerializedName` + R8 keep rules
+- **Thread safety & accessibility reading**: replaced shared `SimpleDateFormat` in `AppLog` with thread-safe `DateTimeFormatter` + IO lock; synchronized `textHashes.clear()` in `RecordingCoordinator` and `ImageCollector`; filtered `ScreenReaderService` windows to `TYPE_APPLICATION` excluding our own package and fixed manifest `exported` attribute; fixed wrong `float_button_size_dp` MMKV key in `FloatingWindowViewModel` and residual old brand text in `CaptureModeCard`
+- **Zero Android Lint errors**: wrapped `derivedStateOf` in `remember` (`MergedCard`), added missing English quick-toggle translations, fixed `CaptureHandler` indentation and broadcast receiver flag lint errors
+- **`gemini-floaty` reliability fixes**: synchronized Keystore key creation in `SettingsStore`, fixed Back-cancel race and teardown hang in `OverlayService`, avoided eager `OfflineEngine` creation on teardown/trim, made model replacement atomic in `ModelImporter`, moved large model deletion off Main thread in `MainActivity`, and excluded `files/models` from backup/device-transfer rules
+
+### Changed & CI/CD
+- Removed timestamp from APK filenames, keeping clean versioned names (`FloatyAnswer_v1.8.0.apk`)
+- Upgraded `android_build.yml` and `floaty_gemini_build.yml` to Node 24-native SHA-pinned Actions, re-enabled PR checks (lint + tests), removed `continue-on-error` from lint, fixed Kover report upload path (`reportDebug.xml`) and `workflow_dispatch` release version parsing, and attached `provider_data.json` to GitHub Releases
+
+## [1.7.0] - 2026-08-11
+
+### Added
 - Web search now supports LLM Tool Calling mode (function calling): the request carries a `web_search` tool definition, the model decides when to search and may ask follow-up rounds, with results fed back as tool messages
 - Web search unified to LLM Tool Calling mode; the legacy pre-search injection mode and its settings selector have been removed (models without function-calling support search silently disabled)
 - Non-tool-mode answering requests enable `response_format: json_object` for enforced JSON output (not sent in tool mode for compatibility)
@@ -20,8 +47,14 @@ All notable changes to FloatyAnswer will be documented in this file.
 - Floating window C/D: WRAP_CONTENT adaptive height
 - M14 landscape/portrait rotation support
 - Settings page real-time refresh support
+- Four-window floating architecture: Split single floating window into A (Pill), B (Toggles), C (Status Card), D (Answer Detail) independent windows
+- Constants: Added STEALTH_ALPHA, VISIBLE_ALPHA, HIDDEN_ALPHA named constants replacing hardcoded magic numbers
+- WindowAContent / WindowBContent / WindowCContent / WindowDContent standalone Composables
+- Configurable long-press duration slider in Settings (300ms~3000ms), user-customizable floating button hold time
+- Model detection on CTA button: grays out "Configure AI Model First" when no language model is configured
 
 ### Changed
+- Unified app branding and release pipeline to FloatyAnswer; lowered `minSdk` to 29 (Android 10)
 - OpenAIClient: SSE parsing now handles `delta.tool_calls` (accumulated by index); in tool mode, answering requests run up to 3 rounds (2 tool rounds + final answer), each with an independent 60s timeout
 - ChatMessage supports `tool_calls`/`tool_call_id` with nullable content; ChatRequest adds `tools`/`tool_choice`/`response_format` parameters
 - Answer parsing hardened: tool pseudo-text is stripped block-wise preserving surrounding text (no more truncation at first `<`); question-number prefixes in answer values are stripped (e.g. `第2题：C` → `C`); Markdown answers after tool blocks are no longer discarded
@@ -29,6 +62,16 @@ All notable changes to FloatyAnswer will be documented in this file.
 - Recording prompt explicitly forbids question-number prefixes in the answer/question fields (root-cause fix)
 - Tool call arguments sanitized (256-char limit, control characters stripped); invalid arguments fall back to the original recognized text
 - Full AI response logging downgraded to debug level to avoid unconditional log-file writes
+- FloatingWindowManager fully rewritten for multi-window management: added attachA/B/C/D, detachA/B/C/D, per-window updateLayoutA/B/C/D
+- FloatingWindowService heavily refactored for multi-window coordination and position synchronization
+- FloatingWindowViewModel: Removed deprecated single-window methods (updateWindowPosition, updateWindowHeight, getCurrentWindowHeightPx, setCurrentWindowHeightPx, updateFloatingWindowHeight)
+- RecordingResultCard refactored
+- FloatingComponents: Added cardWidthDp (360.dp) as Window C/D fixed width
+- Window C/D lifecycle decoupled: C for status messages only, D for answer content only
+- Window D height fixed at 400% of Window C height, with vertical scrolling (capped at 560dp)
+- Long-press threshold exactly aligned with animation completion progress
+- HomePage model check uses `ProviderStorage.getEnabledProvidersFromUserConfigs()` to verify actual model selection
+- FloatingWindowManagerTest: Added 669 lines of multi-window operation test coverage
 
 ### Fixed
 - Warning log added when the tool loop hits its round cap, eliminating silent degradation
@@ -51,17 +94,6 @@ All notable changes to FloatyAnswer will be documented in this file.
 - Front service notification sound removed
 - POST_NOTIFICATIONS permission compatibility
 - Unit test JVM explicit heap sizing and parallel limit (fixes full-suite OOM and CPU overload)
-
-## [1.7.0] - 2026-07-27
-
-### Added
-- Four-window floating architecture: Split single floating window into A (Pill), B (Toggles), C (Status Card), D (Answer Detail) independent windows
-- Constants: Added STEALTH_ALPHA, VISIBLE_ALPHA, HIDDEN_ALPHA named constants replacing hardcoded magic numbers
-- WindowAContent / WindowBContent / WindowCContent / WindowDContent standalone Composables
-- Configurable long-press duration slider in Settings (300ms~3000ms), user-customizable floating button hold time
-- Model detection on CTA button: grays out "Configure AI Model First" when no language model is configured
-
-### Fixed
 - Notification content now hidden when stealth mode is enabled — shows app name only instead of detailed content
 - Stealth mode reading consolidated through AppConfig.isStealthModeEnabled(), eliminating duplicate direct MMKV access
 - Window D appearing before content ready: `imageCallbacks.onResult` now sets `showAnswer` AFTER data is populated
@@ -73,18 +105,6 @@ All notable changes to FloatyAnswer will be documented in this file.
 - `removeWindowC()` no longer cascades to destroy Window D; their lifecycles are decoupled
 - Window D positioning changed to relative-to-A (instead of relative-to-C), works correctly when C is hidden
 - Floating window answer card now sits flush against the main button: card positioning compensates for the button's centered transparent margin inside Window A (pillEdgeMargin), reducing the visual gap from 16dp to 0
-
-### Changed
-- FloatingWindowManager fully rewritten for multi-window management: added attachA/B/C/D, detachA/B/C/D, per-window updateLayoutA/B/C/D
-- FloatingWindowService heavily refactored for multi-window coordination and position synchronization
-- FloatingWindowViewModel: Removed deprecated single-window methods (updateWindowPosition, updateWindowHeight, getCurrentWindowHeightPx, setCurrentWindowHeightPx, updateFloatingWindowHeight)
-- RecordingResultCard refactored
-- FloatingComponents: Added cardWidthDp (360.dp) as Window C/D fixed width
-- Window C/D lifecycle decoupled: C for status messages only, D for answer content only
-- Window D height fixed at 400% of Window C height, with vertical scrolling (capped at 560dp)
-- Long-press threshold exactly aligned with animation completion progress
-- HomePage model check uses `ProviderStorage.getEnabledProvidersFromUserConfigs()` to verify actual model selection
-- FloatingWindowManagerTest: Added 669 lines of multi-window operation test coverage
 
 ### Removed
 - PaginatedAnswerRegressionTest (obsolete after three-window architecture change)

@@ -195,7 +195,6 @@ com.hwb.aianswerer/
 ├── RecordingCoordinator.kt    # Recording mode coordinator
 ├── ImageCollector.kt          # Image collector
 ├── AnswerFetcher.kt           # Answer fetcher
-├── FloatingAnswerCard.kt      # Answer card component
 ├── ConfirmTextActivity.kt     # Recognition text confirmation/editing
 ├── ImageCropActivity.kt       # Image cropping (four-corner drag)
 ├── SettingsActivity.kt        # General settings
@@ -248,6 +247,19 @@ com.hwb.aianswerer/
     ├── ImageCropUtil.kt       # Image cropping utility
     └── LanguageUtil.kt        # Language switching utility
 ```
+
+### Companion App: Floaty Gemini Offline (`gemini-floaty/`)
+
+This repository also ships an independent lightweight companion Android project under [`gemini-floaty/`](gemini-floaty/) (application ID `com.floaty.gemini.offline`, installable side-by-side with FloatyAnswer):
+
+- Floating bubble with draw-to-select screenshot capture powered directly by the Google Gemini API;
+- **Online / Offline / Auto** mode switch with on-device ML Kit OCR/translation and optional Gemma 3 1B inference.
+- See [gemini-floaty/README.md](gemini-floaty/README.md) for usage and build instructions.
+
+### Contributing & Security
+
+- See [CONTRIBUTING.md](CONTRIBUTING.md) for dual-module build, test, and PR guidelines.
+- See [SECURITY.md](SECURITY.md) for privacy details and responsible vulnerability disclosure.
 
 ### Changelog
 

@@ -1,0 +1,62 @@
+name: Bug Report / 问题反馈
+description: Report a bug, crash, or API connection issue / 反馈崩溃、功能异常或 API 配置问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈问题！请尽量填写以下信息，以便快速复现和定位（**切勿粘贴你的 API Key**）。
+        Thanks for reporting! Please fill out the details below (**never paste your API Key**).
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 应用模块 / App Module
+      options:
+        - FloatyAnswer (主应用 / app)
+        - Floaty Gemini Offline (伴生应用 / gemini-floaty)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本 / App Version
+      description: 可在「关于」页或系统应用信息中查看
+      placeholder: "例如 v1.8.0 (20)"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: 机型与 Android 版本 / Device & Android Version
+      placeholder: "例如 Xiaomi 14 / Android 15 (HyperOS 2)"
+    validations:
+      required: true
+
+  - type: input
+    id: provider
+    attributes:
+      label: 使用的模型厂商与模式 / Provider & Mode (可选)
+      placeholder: "例如 DeepSeek (deepseek-flash) / 硅基流动 / 截图模式 + VLM"
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: 复现步骤与现象 / Steps to Reproduce & Behavior
+      description: 请说明操作步骤、预期表现和实际报错提示
+      placeholder: |
+        1. 打开设置 → 模型厂商，配置了 ...
+        2. 点击悬浮球后 ...
+        3. 实际报错：...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错截图或日志 / Screenshots or Logs (请脱敏 API Key)
+      description: 可在设置页导出日志 ZIP，或直接粘贴关键错误行与截图
+      placeholder: "粘贴日志或拖入截图..."

@@ -27,8 +27,8 @@ android {
         applicationId = "com.hwb.aianswerer"
         minSdk = 29
         targetSdk = 34
-        versionCode = 19
-        versionName = "1.7.0"
+        versionCode = 20
+        versionName = "1.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -81,7 +81,6 @@ android {
 
     // APK命名规则
     applicationVariants.all {
-        val buildTypeName = buildType.name
         val versionNameValue = versionName
         outputs.all {
             // 使用安全的方式重命名APK，避免依赖AGP内部API
@@ -107,7 +106,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Release签名：签名配置不完整时自动降级到debug签名
+            // Release签名：未提供完整签名配置时保持未签名，不静默降级到 debug 密钥
             val releaseSigningConfig = signingConfigs.getByName("release")
             if (releaseSigningConfig.storeFile != null) {
                 signingConfig = releaseSigningConfig
