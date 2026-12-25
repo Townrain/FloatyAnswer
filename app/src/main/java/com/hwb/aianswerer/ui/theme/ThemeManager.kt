@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.toArgb
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.hwb.aianswerer.config.AppConfig
@@ -89,9 +90,9 @@ object ThemeManager {
      */
     fun getPreviewColors(presetId: String): Pair<Long, Long>? {
         ThemePresets.BUILT_IN[presetId]?.let { (_, light, _) ->
-            // 只取低 32 位 ARGB，避免颜色空间编码干扰预览渲染
-            val bg1 = light.bg1.value.toLong() and 0xFFFFFFFFL
-            val p = light.p.value.toLong() and 0xFFFFFFFFL
+            // 使用 toArgb() 提取 0xAARRGGBB 低 32 位，避免 Compose Color.value 高 32 位偏移
+            val bg1 = light.bg1.toArgb().toLong() and 0xFFFFFFFFL
+            val p = light.p.toArgb().toLong() and 0xFFFFFFFFL
             return bg1 to p
         }
         customThemes[presetId]?.let { def ->

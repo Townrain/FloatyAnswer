@@ -188,6 +188,8 @@ private suspend fun Call.awaitCancellable(): Response =
             override fun onResponse(call: Call, response: Response) {
                 if (!cont.isCancelled) {
                     cont.resume(response)
+                } else {
+                    response.close()
                 }
             }
         })

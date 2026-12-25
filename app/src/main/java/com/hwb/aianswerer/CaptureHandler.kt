@@ -179,10 +179,24 @@ class CaptureHandler(
                         callbacks.setWindowAlpha(0f)           // hide window
                         callbacks.setFlagSecure(enabled = false) // remove FLAG_SECURE for clean screenshot
                         delay(FLAG_SECURE_DELAY_MS)
-                        var bitmap = screenCaptureManager?.captureScreen()
+                        var bitmap = try {
+                            screenCaptureManager?.captureScreen()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AppLog.w("CaptureHandler", "Recording capture attempt 1 failed: ${e.message}")
+                            null
+                        }
                         if (bitmap == null) {
                             delay(300)
-                            bitmap = screenCaptureManager?.captureScreen()
+                            bitmap = try {
+                                screenCaptureManager?.captureScreen()
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                AppLog.w("CaptureHandler", "Recording capture attempt 2 failed: ${e.message}")
+                                null
+                            }
                         }
                         callbacks.setCaptureInProgress(false)
                         if (bitmap == null) {
@@ -277,10 +291,24 @@ class CaptureHandler(
                     callbacks.setWindowAlpha(0f)           // hide window
                     callbacks.setFlagSecure(enabled = false) // remove FLAG_SECURE for clean screenshot
                     delay(FLAG_SECURE_DELAY_MS)
-                    var bitmap = screenCaptureManager?.captureScreen()
+                    var bitmap = try {
+                        screenCaptureManager?.captureScreen()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLog.w("CaptureHandler", "Image collecting capture attempt 1 failed: ${e.message}")
+                        null
+                    }
                     if (bitmap == null) {
                         delay(300)
-                        bitmap = screenCaptureManager?.captureScreen()
+                        bitmap = try {
+                            screenCaptureManager?.captureScreen()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            AppLog.w("CaptureHandler", "Image collecting capture attempt 2 failed: ${e.message}")
+                            null
+                        }
                     }
                     callbacks.setCaptureInProgress(false)
                     if (bitmap == null) {
@@ -367,15 +395,18 @@ class CaptureHandler(
                 callbacks.setCurrentWindowHeightPx(idleH)
                 callbacks.updateWindowPosition()
 
-                callbacks.setWindowAlpha(0f)
-                callbacks.setFlagSecure(enabled = false)
-                delay(FLAG_SECURE_DELAY_MS)
-                val bitmap = withTimeout(8_000L) {
-                    screenCaptureManager?.captureScreen()
+                val bitmap = try {
+                    callbacks.setWindowAlpha(0f)
+                    callbacks.setFlagSecure(enabled = false)
+                    delay(FLAG_SECURE_DELAY_MS)
+                    withTimeout(8_000L) {
+                        screenCaptureManager?.captureScreen()
+                    }
+                } finally {
+                    callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
+                    if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
+                    callbacks.setCaptureInProgress(false)
                 }
-                callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
-                if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
-                callbacks.setCaptureInProgress(false)
 
                 AppLog.d("CaptureHandler", "captureScreen done, bitmap=${bitmap != null}")
 
@@ -388,9 +419,6 @@ class CaptureHandler(
 
                 dispatchCropThenRecognize(bitmap)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
-                if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
-                callbacks.setCaptureInProgress(false)
                 callbacks.setStatus(FloatingStatus.Idle)
                 callbacks.setStatusMessage(null)
                 callbacks.showToast("截图超时，请重试")
@@ -436,13 +464,21 @@ class CaptureHandler(
             callbacks.setStatus(FloatingStatus.Capturing)
             delay(COMPOSE_DELAY_MS)
             val wasStealth = callbacks.isStealthModeEnabled()
-            callbacks.setWindowAlpha(0f)
-            callbacks.setFlagSecure(enabled = false)
-            delay(FLAG_SECURE_DELAY_MS)
-            val bitmap = screenCaptureManager?.captureScreen()
+            val bitmap = try {
+                callbacks.setWindowAlpha(0f)
+                callbacks.setFlagSecure(enabled = false)
+                delay(FLAG_SECURE_DELAY_MS)
+                screenCaptureManager?.captureScreen()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.w("CaptureHandler", "Accessibility+VLM capture failed: ${e.message}")
+                null
+            } finally {
                 callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
                 if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
-            callbacks.setCaptureInProgress(false)
+                callbacks.setCaptureInProgress(false)
+            }
             if (bitmap != null) {
                 processBitmapWithVlm(bitmap)
             } else if (hasQuestionText) {

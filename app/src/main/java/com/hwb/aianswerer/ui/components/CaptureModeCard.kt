@@ -95,7 +95,7 @@ internal fun CaptureModeCard(t: Th, scrollState: androidx.compose.foundation.Scr
                 if (!isAccessibilityEnabled) {
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "请在系统设置中开启 AI答题助手 的无障碍服务 →",
+                        "请在系统设置中开启 FloatyAnswer 的无障碍服务 →",
                         style = DW.BodySmall.copy(color = t.p),
                         modifier = Modifier.clickable {
                             context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

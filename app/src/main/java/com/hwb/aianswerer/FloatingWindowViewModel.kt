@@ -201,8 +201,7 @@ class FloatingWindowViewModel : ViewModel() {
         }
         override fun getFloatButtonSizeDp(): Int {
             return try {
-                val mmkv = com.tencent.mmkv.MMKV.defaultMMKV()
-                mmkv.decodeInt("float_button_size_dp", 40)
+                AppConfig.getFloatButtonSize()
             } catch (_: Exception) { 40 }
         }
         override fun getDensity() = ctx?.getDensity() ?: 3f

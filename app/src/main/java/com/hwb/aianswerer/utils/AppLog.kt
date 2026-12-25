@@ -9,8 +9,8 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.FileWriter
 import java.io.PrintWriter
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -26,9 +26,13 @@ import java.util.zip.ZipOutputStream
 object AppLog {
 
     private const val TAG = "AIAnswerer"
+    private val ioLock = Any()
+    @Volatile
     private var logFile: File? = null
+    @Volatile
     private var logDir: File? = null
-    private val dateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault())
+    private val dateFormatter: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT)
 
     /** 初始化日志 — 在 MyApplication.onCreate 中调用 */
     fun init(dir: File) {
@@ -57,18 +61,23 @@ object AppLog {
     // ── 文件写入（始终执行） ──
 
     private fun raw(msg: String) {
-        try {
-            logFile?.let { f ->
-                PrintWriter(FileWriter(f, true)).use { it.println(msg) }
-            }
-        } catch (_: Exception) { /* 绝不 crash */ }
+        synchronized(ioLock) {
+            try {
+                logFile?.let { f ->
+                    PrintWriter(FileWriter(f, true)).use { it.println(msg) }
+                }
+            } catch (_: Exception) { /* 绝不 crash */ }
+        }
     }
 
     private fun write(level: String, tag: String, msg: String, th: Throwable? = null) {
         val thread = Thread.currentThread().name
-        val line = "[${dateFormat.format(Date())}] [$level] [$thread] [$tag] $msg"
-        raw(line)
-        th?.let { raw(it.stackTraceToString()) }
+        val ts = LocalDateTime.now().format(dateFormatter)
+        val line = "[$ts] [$level] [$thread] [$tag] $msg"
+        synchronized(ioLock) {
+            raw(line)
+            th?.let { raw(it.stackTraceToString()) }
+        }
     }
 
     private fun logcat(level: Int, msg: String, th: Throwable? = null) {
@@ -159,30 +168,32 @@ object AppLog {
      * 调用方负责通过 Intent 分享或清理临时文件。
      */
     fun exportLogsZip(): File? {
-        return try {
-            val files = getLogFiles()
-            if (files.isEmpty()) return null
+        return synchronized(ioLock) {
+            try {
+                val files = getLogFiles()
+                if (files.isEmpty()) return@synchronized null
 
-            // 先将当前日志缓冲区刷盘
-            logFile?.let { f ->
-                try { raw("═══ Export triggered ═══") } catch (_: Exception) {}
-            }
-
-            val zipFile = File(logDir, "aianswerer_logs_export.zip")
-            ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
-                for (f in files.take(10)) {  // 最多导出最近 10 个文件
-                    if (!f.exists() || f.length() == 0L) continue
-                    zos.putNextEntry(ZipEntry(f.name))
-                    FileInputStream(f).use { input ->
-                        input.copyTo(zos, 4096)
-                    }
-                    zos.closeEntry()
+                // 先将当前日志缓冲区刷盘
+                logFile?.let {
+                    try { raw("═══ Export triggered ═══") } catch (_: Exception) {}
                 }
+
+                val zipFile = File(logDir, "aianswerer_logs_export.zip")
+                ZipOutputStream(BufferedOutputStream(FileOutputStream(zipFile))).use { zos ->
+                    for (f in files.take(10)) {  // 最多导出最近 10 个文件
+                        if (!f.exists() || f.length() == 0L) continue
+                        zos.putNextEntry(ZipEntry(f.name))
+                        FileInputStream(f).use { input ->
+                            input.copyTo(zos, 4096)
+                        }
+                        zos.closeEntry()
+                    }
+                }
+                zipFile
+            } catch (e: Exception) {
+                android.util.Log.e(TAG, "exportLogsZip failed", e)
+                null
             }
-            zipFile
-        } catch (e: Exception) {
-            android.util.Log.e(TAG, "exportLogsZip failed", e)
-            null
         }
     }
 

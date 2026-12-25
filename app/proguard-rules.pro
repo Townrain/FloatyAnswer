@@ -73,6 +73,8 @@
 -keep class com.hwb.aianswerer.config.** { *; }
 -keep class com.hwb.aianswerer.models.** { *; }
 -keep class com.hwb.aianswerer.providers.** { *; }
+-keep class com.hwb.aianswerer.ui.theme.CustomThemeDefinition { *; }
+-keep class com.hwb.aianswerer.ui.theme.SerializableThemeColors { *; }
 
 # Gson 的内部类
 -keep class * implements com.google.gson.TypeAdapterFactory

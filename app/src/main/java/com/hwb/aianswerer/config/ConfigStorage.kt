@@ -130,16 +130,17 @@ internal object ConfigStorage {
     }
 
     /**
-     * 将旧的明文API Key迁移到加密存储
+     * 将旧的明文API Key（LLM + 视觉模型）迁移到加密存储
      */
     private fun migrateApiKeyIfNeeded() {
         val prefs = securePrefs ?: return
-        val mmkvKey = requireMmkv().decodeString(KEY_API_KEY, null)
-        if (!mmkvKey.isNullOrEmpty() && prefs.getString(KEY_API_KEY, null).isNullOrEmpty()) {
-            // 旧的明文Key存在且加密存储中没有，执行迁移
-            prefs.edit().putString(KEY_API_KEY, mmkvKey).apply()
-            // 删除旧的明文Key
-            requireMmkv().removeValueForKey(KEY_API_KEY)
+        val mmkvInstance = requireMmkv()
+        listOf(KEY_API_KEY, KEY_VISION_API_KEY).forEach { key ->
+            val mmkvKey = mmkvInstance.decodeString(key, null)
+            if (!mmkvKey.isNullOrEmpty() && prefs.getString(key, null).isNullOrEmpty()) {
+                prefs.edit().putString(key, mmkvKey).apply()
+                mmkvInstance.removeValueForKey(key)
+            }
         }
     }
 }

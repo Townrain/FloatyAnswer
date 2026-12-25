@@ -1,6 +1,8 @@
 package com.hwb.aianswerer.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.google.gson.annotations.SerializedName
 
 /**
  * 主题预设定义 — 8 款内置可视化主题，每款包含亮色/暗色两套配色。
@@ -281,16 +283,30 @@ object ThemePresets {
  * 所有颜色存储为 0xAARRGGBB 格式的 Long 值
  */
 data class SerializableThemeColors(
-    val bg1: Long, val bg2: Long, val bg3: Long, val bg4: Long, val bg5: Long,
-    val primary: Long, val primaryEnd: Long, val primaryDim: Long,
-    val primaryContainer: Long, val onPrimaryContainer: Long,
-    val success: Long,
-    val onBg: Long, val onBgVariant: Long,
-    val glassTop: Long, val glassBorder: Long, val glassDarkPrimary: Long,
-    val headerTop: Long, val headerDarkPrimary: Long,
-    val accent: Long,
-    val uiAccent: Long, val uiAccentLight: Long,
-    val trackOff: Long, val error: Long, val white: Long,
+    @SerializedName("bg1") val bg1: Long,
+    @SerializedName("bg2") val bg2: Long,
+    @SerializedName("bg3") val bg3: Long,
+    @SerializedName("bg4") val bg4: Long,
+    @SerializedName("bg5") val bg5: Long,
+    @SerializedName("primary") val primary: Long,
+    @SerializedName("primaryEnd") val primaryEnd: Long,
+    @SerializedName("primaryDim") val primaryDim: Long,
+    @SerializedName("primaryContainer") val primaryContainer: Long,
+    @SerializedName("onPrimaryContainer") val onPrimaryContainer: Long,
+    @SerializedName("success") val success: Long,
+    @SerializedName("onBg") val onBg: Long,
+    @SerializedName("onBgVariant") val onBgVariant: Long,
+    @SerializedName("glassTop") val glassTop: Long,
+    @SerializedName("glassBorder") val glassBorder: Long,
+    @SerializedName("glassDarkPrimary") val glassDarkPrimary: Long,
+    @SerializedName("headerTop") val headerTop: Long,
+    @SerializedName("headerDarkPrimary") val headerDarkPrimary: Long,
+    @SerializedName("accent") val accent: Long,
+    @SerializedName("uiAccent") val uiAccent: Long,
+    @SerializedName("uiAccentLight") val uiAccentLight: Long,
+    @SerializedName("trackOff") val trackOff: Long,
+    @SerializedName("error") val error: Long,
+    @SerializedName("white") val white: Long,
 ) {
     /**
      * 将存储的 Long 值转回 Compose Color。
@@ -314,18 +330,20 @@ data class SerializableThemeColors(
     )
 
     companion object {
+        private fun Color.toArgbLong(): Long = toArgb().toLong() and 0xFFFFFFFFL
+
         fun fromTh(th: Th) = SerializableThemeColors(
-            bg1 = th.bg1.value.toLong(), bg2 = th.bg2.value.toLong(), bg3 = th.bg3.value.toLong(),
-            bg4 = th.bg4.value.toLong(), bg5 = th.bg5.value.toLong(),
-            primary = th.p.value.toLong(), primaryEnd = th.pe.value.toLong(), primaryDim = th.pd.value.toLong(),
-            primaryContainer = th.pc.value.toLong(), onPrimaryContainer = th.opc.value.toLong(),
-            success = th.ok.value.toLong(),
-            onBg = th.ob.value.toLong(), onBgVariant = th.osv.value.toLong(),
-            glassTop = th.gt.value.toLong(), glassBorder = th.gb.value.toLong(), glassDarkPrimary = th.gdp.value.toLong(),
-            headerTop = th.ht.value.toLong(), headerDarkPrimary = th.hdp.value.toLong(),
-            accent = th.ac.value.toLong(),
-            uiAccent = th.ua.value.toLong(), uiAccentLight = th.ual.value.toLong(),
-            trackOff = th.to.value.toLong(), error = th.err.value.toLong(), white = th.w.value.toLong(),
+            bg1 = th.bg1.toArgbLong(), bg2 = th.bg2.toArgbLong(), bg3 = th.bg3.toArgbLong(),
+            bg4 = th.bg4.toArgbLong(), bg5 = th.bg5.toArgbLong(),
+            primary = th.p.toArgbLong(), primaryEnd = th.pe.toArgbLong(), primaryDim = th.pd.toArgbLong(),
+            primaryContainer = th.pc.toArgbLong(), onPrimaryContainer = th.opc.toArgbLong(),
+            success = th.ok.toArgbLong(),
+            onBg = th.ob.toArgbLong(), onBgVariant = th.osv.toArgbLong(),
+            glassTop = th.gt.toArgbLong(), glassBorder = th.gb.toArgbLong(), glassDarkPrimary = th.gdp.toArgbLong(),
+            headerTop = th.ht.toArgbLong(), headerDarkPrimary = th.hdp.toArgbLong(),
+            accent = th.ac.toArgbLong(),
+            uiAccent = th.ua.toArgbLong(), uiAccentLight = th.ual.toArgbLong(),
+            trackOff = th.to.toArgbLong(), error = th.err.toArgbLong(), white = th.w.toArgbLong(),
         )
     }
 }
@@ -334,12 +352,12 @@ data class SerializableThemeColors(
  * 自定义主题定义 — 用于 JSON 导入/导出
  */
 data class CustomThemeDefinition(
-    val id: String,
-    val name: String,
-    val author: String = "",
-    val description: String = "",
-    val light: SerializableThemeColors,
-    val dark: SerializableThemeColors,
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("author") val author: String = "",
+    @SerializedName("description") val description: String = "",
+    @SerializedName("light") val light: SerializableThemeColors,
+    @SerializedName("dark") val dark: SerializableThemeColors,
 ) {
     fun toThPair(): Pair<Th, Th> = light.toTh(true) to dark.toTh(false)
 }

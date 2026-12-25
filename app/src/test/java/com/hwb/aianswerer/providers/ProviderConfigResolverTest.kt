@@ -272,6 +272,21 @@ class ProviderConfigResolverTest {
     }
 
     @Test
+    fun `resolveApiUrl - supports Gemini v1beta openai, Zhipu v4, Doubao v3, and Perplexity full URL`() {
+        val cases = listOf(
+            "https://generativelanguage.googleapis.com/v1beta/openai" to "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+            "https://open.bigmodel.cn/api/paas/v4" to "https://open.bigmodel.cn/api/paas/v4/chat/completions",
+            "https://ark.cn-beijing.volces.com/api/v3" to "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
+            "https://api.perplexity.ai/chat/completions" to "https://api.perplexity.ai/chat/completions"
+        )
+        for ((host, expected) in cases) {
+            every { ProviderStorage.getMergedProviders() } returns listOf(createTestProvider(apiHost = host))
+            every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
+            assertEquals("Failed for host=$host", expected, ProviderConfigResolver.resolveApiUrl())
+        }
+    }
+
+    @Test
     fun `resolveApiUrl - exception returns null`() {
         every { ProviderStorage.getMergedProviders() } throws RuntimeException("Test exception")
 

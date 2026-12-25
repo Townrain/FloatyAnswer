@@ -63,6 +63,23 @@ object ImageCropUtil {
     }
 
     /**
+     * 校验临时裁剪文件路径是否严格位于应用 cacheDir 内且符合 temp_crop_*.jpg 命名规范，
+     * 防止通过外部广播传入任意路径导致私有文件读取或删除。
+     */
+    fun isValidTempCropPath(filePath: String, cacheDir: java.io.File): Boolean {
+        if (filePath.isBlank()) return false
+        return try {
+            val canonicalCache = cacheDir.canonicalFile
+            val target = java.io.File(filePath).canonicalFile
+            target.parentFile == canonicalCache &&
+                target.name.startsWith("temp_crop_") &&
+                target.name.endsWith(".jpg")
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
      * 删除临时文件
      * @param filePath 文件路径
      */

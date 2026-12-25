@@ -81,7 +81,7 @@ class ImageCollector(
         collectCount.set(0)
         captureCount.set(0)
         collectedTexts.clear()
-        textHashes.clear()
+        synchronized(stateLock) { textHashes.clear() }
         isProcessing = false
         submitScheduled.set(false)
         notifyJob?.cancel() // 取消上一会话遗留的等待协程
@@ -291,7 +291,7 @@ class ImageCollector(
         jobs.forEach { it.cancel() }
         jobs.clear()
         collectedTexts.clear()
-        textHashes.clear()
+        synchronized(stateLock) { textHashes.clear() }
         collectCount.set(0)
         captureCount.set(0)
         submitScheduled.set(false)

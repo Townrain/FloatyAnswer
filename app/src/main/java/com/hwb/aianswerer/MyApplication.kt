@@ -5,6 +5,7 @@ import android.content.Context
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.providers.TavilyMigration
 import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.LanguageUtil
 
@@ -30,10 +31,12 @@ class MyApplication : Application() {
         // EncryptedSharedPreferences 需要可用的 Application context，不能在 attachBaseContext 中初始化
         AppConfig.initSecurePrefs(this)
         ProviderStorage.initSecurePrefs(this)
+        WebSearchStorage.initSecurePrefs(this)
 
-        // 初始化文件日志（写入 cacheDir，系统低存储时会自动清理）
-        AppLog.init(cacheDir)
-        AppLog.i("=== AIAnswerer started ===")
+        // 初始化文件日志（限定在 cacheDir/logs/ 子目录，与 FileProvider 路径隔离 temp_crop_*.jpg）
+        val logsDir = java.io.File(cacheDir, "logs").apply { mkdirs() }
+        AppLog.init(logsDir)
+        AppLog.i("=== FloatyAnswer started ===")
         AppLog.i("Version: ${BuildConfig.VERSION_NAME}, Debug: ${BuildConfig.DEBUG}")
 
         // 清理残留的临时裁剪文件

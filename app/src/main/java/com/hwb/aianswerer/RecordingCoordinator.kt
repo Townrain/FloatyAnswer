@@ -89,7 +89,7 @@ class RecordingCoordinator(
         _totalQuestions.set(0)
         answers.clear()
         copyTexts.clear()
-        textHashes.clear()
+        synchronized(stateLock) { textHashes.clear() }
         // P0-3: 取消上一会话遗留任务（对齐 cancel() 的 jobs.forEach{cancel}），
         //       防止旧 OCR/VLM/LLM job 完成后写入新会话 answers 与计数
         jobs.forEach { it.cancel() }
@@ -461,7 +461,7 @@ class RecordingCoordinator(
         isActive = false
         isProcessing = false
         // Clean up state to prevent stale data on next start
-        textHashes.clear()
+        synchronized(stateLock) { textHashes.clear() }
         answers.clear()
         copyTexts.clear()
         _captureCount.set(0)

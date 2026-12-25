@@ -65,6 +65,7 @@ class FloatingWindowServiceTest {
             every { ProviderStorage.initSecurePrefs(any()) } just runs
 
             mockkObject(WebSearchStorage)
+            every { WebSearchStorage.initSecurePrefs(any()) } just runs
             every { WebSearchStorage.isSearchEnabled() } returns false
             every { WebSearchStorage.getEnabledProviders() } returns emptyList()
 
@@ -109,6 +110,12 @@ class FloatingWindowServiceTest {
 
     @Before
     fun setUp() {
+        // Robolectric SDK 30 不会自动授予签名级权限，手动授予 ContextCompat RECEIVER_NOT_EXPORTED 所需权限
+        val app = RuntimeEnvironment.getApplication()
+        org.robolectric.Shadows.shadowOf(app).grantPermissions(
+            "${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        )
+
         // ── AppConfig stubs needed by SettingsService & showFloatingWindow ──
         every { AppConfig.isVisionEnabled() } returns false
         every { AppConfig.getReasoningEffort() } returns null

@@ -1,0 +1,99 @@
+package com.hwb.aianswerer
+
+import com.hwb.aianswerer.providers.DynamicApiClient
+import com.hwb.aianswerer.ui.theme.SerializableThemeColors
+import com.hwb.aianswerer.ui.theme.ThemePresets
+import com.hwb.aianswerer.utils.ImageCropUtil
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+
+/**
+ * 维护回归测试：锁定本次审查修复的安全与核心逻辑不变式。
+ */
+class MaintenanceSecurityRegressionTest {
+
+    private fun mainSource(path: String): String {
+        val candidates = listOf(
+            "src/main/java/com/hwb/aianswerer/$path",
+            "app/src/main/java/com/hwb/aianswerer/$path"
+        )
+        val file = candidates.map(::File).firstOrNull { it.exists() }
+            ?: error("找不到源码: $path")
+        return file.readText()
+    }
+
+    @Test
+    fun `ModelWhitelistUpdater must never disable TLS verification`() {
+        val src = mainSource("utils/ModelWhitelistUpdater.kt")
+        assertFalse("禁止存在自定义 X509TrustManager", src.contains("X509TrustManager"))
+        assertFalse("禁止修改全局默认 SSLSocketFactory", src.contains("setDefaultSSLSocketFactory"))
+    }
+
+    @Test
+    fun `DynamicApiClient guards HTTP logging behind BuildConfig DEBUG and redacts x-api-key`() {
+        val src = mainSource("providers/DynamicApiClient.kt")
+        assertTrue("HttpLoggingInterceptor 必须受 BuildConfig.DEBUG 守卫", src.contains("if (BuildConfig.DEBUG)"))
+        assertTrue("必须脱敏 x-api-key 请求头", src.contains("redactHeader(\"x-api-key\")"))
+        assertFalse("禁止残留生产 Log.e 调试日志", src.contains("testConnection ENTERED"))
+    }
+
+    @Test
+    fun `SerializableThemeColors fromTh exports valid 32-bit ARGB longs and round-trips`() {
+        val serialized = SerializableThemeColors.fromTh(ThemePresets.WarmAutumnLight)
+        val allValues = listOf(
+            serialized.bg1, serialized.bg2, serialized.bg3, serialized.bg4, serialized.bg5,
+            serialized.primary, serialized.primaryEnd, serialized.primaryDim,
+            serialized.primaryContainer, serialized.onPrimaryContainer,
+            serialized.success, serialized.onBg, serialized.onBgVariant,
+            serialized.glassTop, serialized.glassBorder, serialized.glassDarkPrimary,
+            serialized.headerTop, serialized.headerDarkPrimary,
+            serialized.accent, serialized.uiAccent, serialized.uiAccentLight,
+            serialized.trackOff, serialized.error, serialized.white
+        )
+        for (value in allValues) {
+            assertTrue("导出的 ARGB 值应在 [1, 0xFFFFFFFF] 范围内，实际: $value", value in 1L..0xFFFFFFFFL)
+        }
+        val restored = serialized.toTh(isLight = true)
+        assertEquals(ThemePresets.WarmAutumnLight.bg1, restored.bg1)
+        assertEquals(ThemePresets.WarmAutumnLight.p, restored.p)
+        assertEquals(ThemePresets.WarmAutumnLight.w, restored.w)
+    }
+
+    @Test
+    fun `ImageCropUtil isValidTempCropPath blocks traversal and non-temp paths`() {
+        val cacheDir = java.nio.file.Files.createTempDirectory("crop_guard_test_").toFile()
+        try {
+            val validFile = File(cacheDir, "temp_crop_123456.jpg")
+            assertTrue(ImageCropUtil.isValidTempCropPath(validFile.absolutePath, cacheDir))
+
+            // 路径穿越到上级目录
+            val traversal = File(cacheDir, "../temp_crop_123456.jpg").absolutePath
+            assertFalse(ImageCropUtil.isValidTempCropPath(traversal, cacheDir))
+
+            // 缓存目录下但非 temp_crop_ 前缀
+            val wrongPrefix = File(cacheDir, "other.jpg").absolutePath
+            assertFalse(ImageCropUtil.isValidTempCropPath(wrongPrefix, cacheDir))
+
+            // 子目录内的文件也不允许
+            val nested = File(File(cacheDir, "logs"), "temp_crop_123456.jpg").absolutePath
+            assertFalse(ImageCropUtil.isValidTempCropPath(nested, cacheDir))
+
+            assertFalse(ImageCropUtil.isValidTempCropPath("", cacheDir))
+        } finally {
+            cacheDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `DynamicApiClient modelListPath supports v3, v4, and Gemini openai endpoints`() {
+        val method = DynamicApiClient::class.java.getDeclaredMethod(
+            "modelListPath", String::class.java, String::class.java
+        ).apply { isAccessible = true }
+
+        assertEquals("/models", method.invoke(DynamicApiClient, "openai", "https://open.bigmodel.cn/api/paas/v4"))
+        assertEquals("/models", method.invoke(DynamicApiClient, "openai", "https://ark.cn-beijing.volces.com/api/v3"))
+        assertEquals("/models", method.invoke(DynamicApiClient, "gemini", "https://generativelanguage.googleapis.com/v1beta/openai"))
+        assertEquals("/v1/models", method.invoke(DynamicApiClient, "openai", "https://api.groq.com/openai"))
+    }
+}

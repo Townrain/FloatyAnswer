@@ -54,9 +54,6 @@ class OpenAIClient {
             .connectTimeout(CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
             .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
             .writeTimeout(WRITE_TIMEOUT_SEC, TimeUnit.SECONDS)
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
             .apply {
                 if (com.hwb.aianswerer.BuildConfig.DEBUG) {
@@ -473,7 +470,6 @@ class OpenAIClient {
         modelName: String
     ): Result<String> = withContext(Dispatchers.IO) {
         val _start = System.currentTimeMillis()
-        android.util.Log.e("AIAnswerer", "[API] ====== testConnection ENTERED ======")
         AppLog.enter("API", "testConnection")
         try {
             // 验证配置有效性

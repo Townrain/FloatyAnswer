@@ -21,6 +21,7 @@ object TavilyMigration {
                     WebSearchStorage.saveSearchEnabled(oldEnabled)
                 }
             }
+            mmkv.removeValueForKey("tavily_api_key")
             mmkv.encode("migrated_tavily_to_websearch", true)
         } catch (e: Exception) {
             android.util.Log.w("TavilyMigration", "Migration failed", e)

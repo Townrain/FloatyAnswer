@@ -429,6 +429,9 @@ Output only the cleaned complete text itself, with no explanations, markers, or 
     <string name="recording_no_valid_answers">Recording finished, but no valid answers were obtained</string>
     <string name="recording_no_captures">No questions captured</string>
     <string name="recording_concurrency_limit">Concurrency limit reached (%1$d/%2$d), wait for current questions to finish</string>
+    <string name="quick_toggle_vlm">Vision</string>
+    <string name="quick_toggle_search">Web Search</string>
+    <string name="quick_toggle_reasoning">Reasoning</string>
     <string name="quick_toggle_record">Record</string>
 
     <!-- Quick Button Layout Mode -->

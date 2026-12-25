@@ -55,7 +55,7 @@ object ProviderConfigResolver {
             val host = provider.apiHost.trimEnd('/')
             when {
                 host.endsWith("/chat/completions") -> host
-                host.matches(Regex(".*/v\\d+\\w*$")) -> "$host/chat/completions"
+                host.matches(Regex(".*/v\\d+\\w*(?:/openai)?$")) -> "$host/chat/completions"
                 else -> "$host/v1/chat/completions"
             }
         } catch (_: Exception) { null }
@@ -112,14 +112,16 @@ object ProviderConfigResolver {
             if (visionModel.isNotBlank()) {
                 val target = userConfigs.firstOrNull { it.selectedModels.contains(visionModel) }
                 if (target != null) {
-                    allProviders.firstOrNull { it.id == target.id }
+                    val resolved = allProviders.firstOrNull { it.id == target.id }
                         ?: target.takeIf { it.apiHost.isNotBlank() && it.apiKey.isNotBlank() }
-                } else {
-                    allProviders.firstOrNull()
+                    if (resolved != null) return resolved
+                    allProviders.firstOrNull { it.selectedModels.contains(visionModel) }
+                        ?.let { return it }
+                    return null
                 }
-            } else {
-                allProviders.firstOrNull()
             }
+            allProviders.firstOrNull()
+                ?: userConfigs.firstOrNull { it.apiHost.isNotBlank() && it.apiKey.isNotBlank() }
         } catch (_: Exception) { null }
     }
 
@@ -132,7 +134,7 @@ object ProviderConfigResolver {
             val host = provider.apiHost.trimEnd('/')
             return when {
                 host.endsWith("/chat/completions") -> host
-                host.matches(Regex(".*/v\\d+\\w*$")) -> "$host/chat/completions"
+                host.matches(Regex(".*/v\\d+\\w*(?:/openai)?$")) -> "$host/chat/completions"
                 else -> "$host/v1/chat/completions"
             }
         }

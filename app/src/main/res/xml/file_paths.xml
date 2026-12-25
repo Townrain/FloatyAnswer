@@ -2,5 +2,5 @@
 <paths>
     <cache-path
         name="debug_logs"
-        path="/" />
+        path="logs/" />
 </paths>

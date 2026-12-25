@@ -1,7 +1,10 @@
 package com.hwb.aianswerer.providers
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
 import com.google.gson.JsonSyntaxException
 import com.google.gson.annotations.SerializedName
+import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.utils.JsonUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,12 +42,17 @@ object DynamicApiClient {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(false)
             .retryOnConnectionFailure(true)
             .apply {
-                addInterceptor(HttpLoggingInterceptor().apply {
-                    level = HttpLoggingInterceptor.Level.HEADERS
-                    redactHeader("Authorization")
-                })
+                if (BuildConfig.DEBUG) {
+                    addInterceptor(HttpLoggingInterceptor().apply {
+                        level = HttpLoggingInterceptor.Level.HEADERS
+                        redactHeader("Authorization")
+                        redactHeader("x-api-key")
+                        redactHeader("api-key")
+                    })
+                }
             }
             .build()
     }
@@ -61,9 +69,8 @@ object DynamicApiClient {
             type == "ollama" || host.contains("localhost:11434") -> "/api/tags"
             // Anthropic 没有公开的模型列表 API
             type == "anthropic" -> ""
-            // host 已经包含 /v1/ 之类的路径，直接拼 /models
-            host.contains("/v1") -> "/models"
-            host.contains("/v2") -> "/models"
+            // host 已经包含版本路径（/v1、/v2、/v3、/v4、/v1beta/openai 等），直接拼 /models
+            host.matches(Regex(".*/v\\d+\\w*(?:/openai)?$")) || host.contains("/v1/") || host.contains("/v2/") -> "/models"
             // 默认 OpenAI 兼容
             else -> "/v1/models"
         }
@@ -189,27 +196,37 @@ object DynamicApiClient {
         modelName: String,
         type: String = "openai"
     ): Result<Long> = withContext(Dispatchers.IO) {
-        android.util.Log.e("AIAnswerer", "[DYN] ====== testConnection ENTERED ======")
         AppLog.enter("DYN", "testConnection $type")
         try {
+            val base = apiHost.trimEnd('/')
             val chatEndpoint = when (type) {
-                "anthropic" -> "/v1/messages"
-                else -> {
-                    val host = apiHost.trimEnd('/')
-                    when {
-                        host.endsWith("/chat/completions") || host.endsWith("/v1/chat/completions") -> ""
-                        host.matches(Regex(".*/v\\d+\\w*$")) -> "/chat/completions"
-                        else -> "/v1/chat/completions"
-                    }
+                "anthropic" -> when {
+                    base.endsWith("/v1/messages") || base.endsWith("/messages") -> ""
+                    base.matches(Regex(".*/v\\d+\\w*$")) -> "/messages"
+                    else -> "/v1/messages"
+                }
+                else -> when {
+                    base.endsWith("/chat/completions") -> ""
+                    base.matches(Regex(".*/v\\d+\\w*(?:/openai)?$")) -> "/chat/completions"
+                    else -> "/v1/chat/completions"
+                }
             }
-        }
-            val base = apiHost.trimEnd('/').trimEnd('/')
-            val url = "$base${chatEndpoint}"
+            val url = "$base$chatEndpoint"
 
-            val requestBody = when (type) {
-                "anthropic" -> """{"model":"$modelName","max_tokens":16,"messages":[{"role":"user","content":"Hi"}]}"""
-                else -> """{"model":"$modelName","messages":[{"role":"user","content":"Hi"}],"max_tokens":16,"stream":false}"""
+            val payload = JsonObject().apply {
+                addProperty("model", modelName)
+                addProperty("max_tokens", 16)
+                add("messages", JsonArray().apply {
+                    add(JsonObject().apply {
+                        addProperty("role", "user")
+                        addProperty("content", "Hi")
+                    })
+                })
+                if (type != "anthropic") {
+                    addProperty("stream", false)
+                }
             }
+            val requestBody = gson.toJson(payload)
 
             val requestBuilder = Request.Builder()
                 .url(url)

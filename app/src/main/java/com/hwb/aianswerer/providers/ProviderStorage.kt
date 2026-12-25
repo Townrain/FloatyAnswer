@@ -242,16 +242,24 @@ object ProviderStorage {
 
     fun getEnabledProvidersFromUserConfigs(): List<LocalProviderConfig> {
         val allConfigs = loadAllUserConfigs()
+        val mergedList = getMergedProviders()
         return allConfigs.mapNotNull { (id, config) ->
             if (!config.enabled) return@mapNotNull null
             val apiKey = getUserApiKey(id)
-            // 尝试从云端数据获取显示名称，fallback 到硬编码映射
-            val mergedName = getMergedProviders().find { it.id == id }?.name
+            // 尝试从云端数据或内置 UI 定义补全名称与默认 Host（解决 silicon/moonshot/gemini 等 ID 差异）
+            val merged = mergedList.find { it.id == id }
+            val builtIn = com.hwb.aianswerer.ui.pages.models.MODEL_PROVIDERS.find { it.id == id }
+            val mergedName = merged?.name
+                ?: builtIn?.name
                 ?: PROVIDER_DISPLAY_NAMES[id] ?: id
+            val resolvedHost = config.customApiHost?.takeIf { it.isNotBlank() }
+                ?: merged?.apiHost?.takeIf { it.isNotBlank() }
+                ?: builtIn?.apiHost?.takeIf { it.isNotBlank() }
+                ?: ""
             LocalProviderConfig(
-                id = id, name = mergedName, type = "",
-                apiHost = config.customApiHost ?: "", anthropicApiHost = null,
-                models = listOf(), websites = null,
+                id = id, name = mergedName, type = merged?.type ?: "",
+                apiHost = resolvedHost, anthropicApiHost = merged?.anthropicApiHost,
+                models = merged?.models ?: listOf(), websites = merged?.websites,
                 apiKey = apiKey, enabled = true, selectedModels = config.selectedModels
             )
         }
@@ -265,6 +273,7 @@ object ProviderStorage {
         val allConfigs = loadAllUserConfigs()
         android.util.Log.d("ProviderStorage", "isAnyProviderConfigured: ${allConfigs.size} configs found, ids=${allConfigs.keys}")
         for ((id, config) in allConfigs) {
+            if (!config.enabled) continue
             val apiKey = getUserApiKey(id)
             android.util.Log.d("ProviderStorage", "  $id: enabled=${config.enabled}, apiKey=${if (apiKey.isNotBlank()) "present" else "absent"}")
             if (apiKey.isNotBlank()) return true

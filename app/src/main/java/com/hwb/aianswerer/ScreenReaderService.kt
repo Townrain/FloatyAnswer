@@ -7,6 +7,7 @@ import android.os.Build
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import com.hwb.aianswerer.utils.AppLog
 
 /**
@@ -41,6 +42,7 @@ class ScreenReaderService : AccessibilityService() {
     }
 
     companion object {
+        @Volatile
         var instance: ScreenReaderService? = null
             private set
 
@@ -79,11 +81,12 @@ class ScreenReaderService : AccessibilityService() {
             val allWindows = service.windows ?: emptyList()
             for (window in allWindows) {
                 if (window == null) continue
+                // 只读取目标应用窗口，避免误读系统状态栏/输入法/自身悬浮窗
+                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 try {
                     @Suppress("DEPRECATION")
                     val root = window.getRoot() ?: continue
-                    // Skip our own empty floating window
-                    if (root.packageName == service.packageName && root.childCount <= 1) {
+                    if (root.packageName == service.packageName) {
                         root.recycle()
                         continue
                     }

@@ -13,6 +13,7 @@ import android.os.IBinder
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -225,6 +226,10 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     val brY = intent.getFloatExtra(ImageCropActivity.EXTRA_BOTTOM_RIGHT_Y, 0f)
 
                     if (imagePath != null) {
+                        if (!com.hwb.aianswerer.utils.ImageCropUtil.isValidTempCropPath(imagePath, cacheDir)) {
+                            AppLog.w("FW", "Rejected invalid crop image path")
+                            return
+                        }
                         val cropRect = CropRect(
                             topLeft = android.graphics.PointF(tlX, tlY),
                             bottomRight = android.graphics.PointF(brX, brY)
@@ -345,13 +350,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         filter.addAction(Constants.ACTION_REQUEST_ANSWER)
         filter.addAction(ACTION_CROP_RESULT)
         filter.addAction(Constants.ACTION_REFRESH_SETTINGS)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(answerReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            // API 26-32: 接收方无法指定 NOT_EXPORTED，但所有发送方均已 setPackage(packageName)
-            // （ConfirmTextActivity/ImageCropActivity/MainActivity），外部应用无法注入，安全性由发送方保证
-            registerReceiver(answerReceiver, filter)
-        }
+        ContextCompat.registerReceiver(this, answerReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

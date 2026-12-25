@@ -5,11 +5,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.cert.X509Certificate
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLContext
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
 /**
  * 从 GitHub 在线检查模型白名单更新，并存储到本地
@@ -135,30 +130,24 @@ object ModelWhitelistUpdater {
     }
 
     private fun fetchFromGitHub(urlString: String): String {
-        val trustAllCerts = arrayOf<TrustManager>(object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = arrayOf()
-        })
-
-        val sslContext = SSLContext.getInstance("TLS")
-        sslContext.init(null, trustAllCerts, java.security.SecureRandom())
-        HttpsURLConnection.setDefaultSSLSocketFactory(sslContext.socketFactory)
-
         val url = URL(urlString)
         val connection = url.openConnection() as HttpURLConnection
-        connection.requestMethod = "GET"
-        connection.setRequestProperty("User-Agent", "FloatyAnswer")
-        connection.connectTimeout = 15000
-        connection.readTimeout = 15000
+        try {
+            connection.requestMethod = "GET"
+            connection.setRequestProperty("User-Agent", "FloatyAnswer")
+            connection.connectTimeout = 15000
+            connection.readTimeout = 15000
 
-        return if (connection.responseCode == 200) {
-            connection.inputStream.bufferedReader().readText()
-        } else {
-            val code = connection.responseCode
-            val msg = if (code == 404) "同步源暂时不可用（资源未找到），已使用本地数据"
-                      else "HTTP $code"
-            throw Exception(msg)
+            return if (connection.responseCode == 200) {
+                connection.inputStream.bufferedReader().use { it.readText() }
+            } else {
+                val code = connection.responseCode
+                val msg = if (code == 404) "同步源暂时不可用（资源未找到），已使用本地数据"
+                          else "HTTP $code"
+                throw Exception(msg)
+            }
+        } finally {
+            connection.disconnect()
         }
     }
 
