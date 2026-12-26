@@ -10,31 +10,33 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.IBinder
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.core.content.ContextCompat
-import androidx.compose.runtime.Composable
+import androidx.core.content.IntentCompat
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.getValue
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.lifecycle.ViewModelProvider
 import androidx.savedstate.SavedStateRegistry
-import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.hwb.aianswerer.overlay.ComposeOverlayHost
+import com.hwb.aianswerer.overlay.EdgeSnapDragStrategy
+import com.hwb.aianswerer.overlay.OverlayBoundsResolver
+import com.hwb.aianswerer.overlay.OverlayDragStrategy
+import com.hwb.aianswerer.overlay.SafeScreenBounds
+import com.hwb.aianswerer.ui.components.DismissZoneGeometry
 import com.hwb.aianswerer.ui.components.FloatingStatus
 import com.hwb.aianswerer.ui.components.FWDims
 import com.hwb.aianswerer.ui.components.QuickAction
@@ -42,6 +44,7 @@ import com.hwb.aianswerer.ui.components.WindowAContent
 import com.hwb.aianswerer.ui.components.WindowBContent
 import com.hwb.aianswerer.ui.components.WindowCContent
 import com.hwb.aianswerer.ui.components.WindowDContent
+import com.hwb.aianswerer.ui.components.WindowEContent
 import com.hwb.aianswerer.ui.components.IcGlobe
 import com.hwb.aianswerer.ui.components.IcBulb
 import com.hwb.aianswerer.ui.components.IcImage
@@ -130,11 +133,12 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     // ── Infrastructure ──────────────────────────────────────────────────
 
-    // Window A, B, C ComposeViews (owned by service, managed through windowMgr)
+    // Window A, B, C, D, E ComposeViews (owned by service, managed through windowMgr)
     private var windowAView: ComposeView? = null
     private var windowBView: ComposeView? = null
     private var windowCView: ComposeView? = null
     private var windowDView: ComposeView? = null
+    private var windowEView: ComposeView? = null
 
     @Volatile private var destroyed = false
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -145,6 +149,19 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private lateinit var windowMgr: FloatingWindowManager
     private lateinit var recorder: RecordingCoordinator
     private lateinit var imageCollector: ImageCollector
+
+    // ── Extracted overlay architecture (FloatingX / EasyWindow / EasyFloat) ──
+
+    private val overlayHost = ComposeOverlayHost()
+    internal var dragStrategy: OverlayDragStrategy = EdgeSnapDragStrategy()
+    private var lastScreenBounds: SafeScreenBounds? = null
+
+    // ── Window E (Bottom Dismiss Zone) state ────────────────────────────
+    private val isDismissZoneVisible = mutableStateOf(false)
+    private val dismissTargetActive = mutableStateOf(false)
+    private val dismissProximity = mutableFloatStateOf(0f)
+    private val dismissBottomInsetDp = mutableFloatStateOf(0f)
+    private var dismissHideJob: Job? = null
 
     // ── Extracted helpers ───────────────────────────────────────────────
 
@@ -179,21 +196,17 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     /** 收起过渡完成、C 窗以透明状态创建,等待测量收缩后淡入(一次性)。 */
     private var pendingCFadeIn = false
 
-    // ── M14: 旋转适配 ──
-    /** 上一次已知屏幕尺寸（用于旋转后按比例映射偏移，保留相对位置） */
-    private var lastScreenSize = android.graphics.Point(0, 0)
-
     // ── LifecycleOwner / ViewModelStoreOwner / SavedStateRegistryOwner ──
+    // 委托给独立 ComposeOverlayHost，保持 Service 对外契约与单测兼容
 
-    private val lifecycleRegistry = LifecycleRegistry(this)
-    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val lifecycle: Lifecycle get() = overlayHost.lifecycle
+    override val viewModelStore: ViewModelStore get() = overlayHost.viewModelStore
+    override val savedStateRegistry: SavedStateRegistry get() = overlayHost.savedStateRegistry
 
-    private val _viewModelStore = ViewModelStore()
-    override val viewModelStore: ViewModelStore get() = _viewModelStore
-
-    private val savedStateRegistryController = SavedStateRegistryController.create(this)
-    override val savedStateRegistry: SavedStateRegistry
-        get() = savedStateRegistryController.savedStateRegistry
+    private fun currentBounds(): SafeScreenBounds {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        return OverlayBoundsResolver.resolve(wm, resources)
+    }
 
     // ── BroadcastReceiver ───────────────────────────────────────────────
 
@@ -270,8 +283,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     override fun onCreate() {
         super.onCreate()
         isRunning = true
-        savedStateRegistryController.performRestore(null)
-        lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        overlayHost.onCreate()
 
         screenCaptureManager = ScreenCaptureManager(this)
         windowMgr = FloatingWindowManager(this)
@@ -291,7 +303,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 }
             }
             override fun copyToClipboard(text: String) { ClipboardUtil.copyToClipboard(this@FloatingWindowService, text) }
-            override fun isLeftSide(): Boolean { val w = resources.displayMetrics.widthPixels.toFloat(); return viewModel.floatOffsetX.value < w / 2f }
+            override fun isLeftSide(): Boolean = viewModel.floatOffsetX.floatValue < currentBounds().centerX
             override fun getDensity() = resources.displayMetrics.density
             override fun setFlagSecure(enabled: Boolean) { windowMgr.setAllFlagSecure(enabled) }
             override fun setWindowAlpha(alpha: Float) { windowMgr.setAllAlpha(alpha) }
@@ -329,20 +341,12 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             startForeground(Constants.NOTIFICATION_ID, notification)
         }
 
+        // 记录初始安全区边界，供旋转/折叠屏变化后按比例恢复相对位置
+        lastScreenBounds = currentBounds()
         showFloatingWindow()
 
-        // M14: 记录初始屏幕尺寸，供旋转后按比例映射偏移
-        val wm2 = getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
-        val initMetrics = android.util.DisplayMetrics()
-        wm2.defaultDisplay.getRealMetrics(initMetrics)
-        lastScreenSize.set(initMetrics.widthPixels, initMetrics.heightPixels)
-
-        // ── Stealth mode observer (D3: dynamic FLAG_SECURE + notification) ─
-        // Monitored from within Window A's composable via LaunchedEffect + snapshotFlow
-        // (see showFloatingWindow setContent block)
-
-        lifecycleRegistry.currentState = Lifecycle.State.STARTED
-        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        overlayHost.onStart()
+        overlayHost.onResume()
     }
 
     private fun registerReceiver() {
@@ -361,7 +365,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         intent?.let {
             if (it.hasExtra("resultCode") && it.hasExtra("data")) {
                 val resultCode = it.getIntExtra("resultCode", Activity.RESULT_CANCELED)
-                val data = it.getParcelableExtra<Intent>("data")
+                val data = IntentCompat.getParcelableExtra(it, "data", Intent::class.java)
                 if (resultCode == Activity.RESULT_OK && data != null) {
                     // M1: 重入守卫——服务已运行时再次 start 会带相同 extra，跳过已就绪的 MediaProjection
                     if (screenCaptureManager?.isReady != true) {
@@ -388,125 +392,97 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     /**
      * Creates Window A (Pill) — the primary always-visible window.
-     * Windows B and C are created lazily when needed.
+     * Windows B, C, D, E are created lazily when needed.
      */
     private fun showFloatingWindow() {
-        val metrics = resources.displayMetrics
-        val screenW = metrics.widthPixels.toFloat()
-        val screenH = metrics.heightPixels.toFloat()
-        val density = metrics.density
-        val buttonSizePx = settings.floatButtonSizeDp.value * density
-        val buttonHalf = buttonSizePx / 2f
+        val bounds = currentBounds()
+        val aSize = getAWindowSize().toFloat()
+        val buttonSizePx = settings.floatButtonSizeDp.value * bounds.density
         val isStealth = settings.stealthMode.value
 
-        // Initial position: right edge, 30% down
-        viewModel.floatOffsetX.value = screenW - buttonHalf
-        viewModel.floatOffsetY.value = screenH * 0.30f
+        // Initial position: right safe edge, 30% down inside safe area
+        viewModel.floatOffsetX.floatValue = bounds.clampCenterX(bounds.safeRight - aSize / 2f, aSize)
+        viewModel.floatOffsetY.floatValue = bounds.clampTopY(bounds.safeTop + bounds.safeHeight * 0.30f, aSize)
 
-        val aComposeView = ComposeView(this).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            clipChildren = false
-            setViewTreeLifecycleOwner(this@FloatingWindowService)
-            setViewTreeViewModelStoreOwner(this@FloatingWindowService)
-            setViewTreeSavedStateRegistryOwner(this@FloatingWindowService)
-            // M3: 显式组合策略——detach 时自动释放 composition，避免泄漏
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
-            if (isStealth) {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-
-            setContent {
-                AIAnswererTheme {
-                    // Window A — always visible pill button
-                    WindowAContent(
-                        buttonSize = settings.floatButtonSizeDp.value,
-                        buttonAlpha = settings.floatButtonAlpha.value,
-                        floatingStatus = viewModel.floatingStatus.value,
-                        isRecording = viewModel.isRecording.value,
-                        isImageCollecting = viewModel.isImageCollecting.value,
-                        isLeftSide = viewModel.floatOffsetX.value < screenW / 2f,
-                        isDragging = false,
-                        onCaptureClick = { captureHandler.handleCapture() },
-                        onLongPress = {
-                            AppLog.d("FWS", "onLongPress triggered, isArcExpanded=$isArcExpanded")
-                            isArcExpanded = !isArcExpanded
-                            if (isArcExpanded) {
-                                try {
-                                    AppLog.d("FWS", "ensureWindowB calling...")
-                                    ensureWindowB()
-                                    AppLog.d("FWS", "ensureWindowB done")
-                                } catch (e: Exception) {
-                                    AppLog.e("FWS", "ensureWindowB failed", e)
-                                }
-                            } else {
-                                // M5: removeView 移出 Compose 回调，避免 snapshot 系统重入死锁（代码自身注释警告过）
-                                android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                    removeWindowB()
-                                }
-                            }
-                        },
-                        onMove = { deltaX, deltaY -> dragWindowBy(deltaX, deltaY) },
-                        onDragEnd = { leftSide ->
-                            // M13: snapX 用窗口半宽（含 padding），与 dragWindowBy 的 halfSize 映射一致
-                            val halfSize = getAWindowSize() / 2f
-                            val snapX = if (leftSide) halfSize else screenW - halfSize
-                            viewModel.floatOffsetX.value = snapX
-                            val windowX = if (leftSide) 0f else (screenW - getAWindowSize()).coerceAtLeast(0f)
-                            animateWindowX(windowX, animated = true)
-                        },
-                        onMeasuredSize = { w, h -> measuredSizeA = w to h }
-                    )
-
-                    // Window C/D lifecycle observer — separate windows for status (C)
-                    // and answer content (D). When answer arrives, C is hidden and D
-                    // appears directly below (or above) Window A.
-                    LaunchedEffect(Unit) {
-                        // 观察答案/状态/折叠三态：展开态显示 D 窗，收起态显示 C 窗（紧凑摘要）
-                        // M-EXPAND: 答案生成(show false→true)时自动展开 D 窗显示完整答案，
-                        //           避免用户需手动点展开才看到结果；用户手动收起后保持收起
-                        var prevShow = false
-                        snapshotFlow {
-                            Triple(viewModel.showAnswer.value, viewModel.statusMessage.value, isDetailExpanded.value)
-                        }.collect { (show, msg, expanded) ->
-                            // 答案新到达且当前收起态 → 自动展开
-                            if (show && !prevShow && !expanded) {
-                                AppLog.d("FWS", "snapshotFlow: answer arrived, auto-expanding");
-                                isDetailExpanded.value = true
-                                prevShow = true
-                                return@collect
-                            }
-                            prevShow = show
-                            // 折叠过渡动画进行中:窗口增删由动画回调统一收尾,
-                            // 此处跳过避免与动画帧竞争(收起先收缩再替换 C 窗)
-                            if (windowTransitionJob?.isActive == true) {
-                                AppLog.d("FWS", "snapshotFlow: transition anim active, skip window ops")
-                                return@collect
-                            }
-                            // M4: 收集器内任何窗口操作异常都不允许杀死 LaunchedEffect(否则状态变化永久失去响应)
+        val aComposeView = overlayHost.createComposeView(this, isStealth) {
+            AIAnswererTheme {
+                // Window A — always visible pill button
+                WindowAContent(
+                    buttonSize = settings.floatButtonSizeDp.value,
+                    buttonAlpha = settings.floatButtonAlpha.value,
+                    floatingStatus = viewModel.floatingStatus.value,
+                    isRecording = viewModel.isRecording.value,
+                    isImageCollecting = viewModel.isImageCollecting.value,
+                    isLeftSide = viewModel.floatOffsetX.floatValue < currentBounds().centerX,
+                    isDragging = false,
+                    onCaptureClick = { captureHandler.handleCapture() },
+                    onLongPress = {
+                        AppLog.d("FWS", "onLongPress triggered, isArcExpanded=$isArcExpanded")
+                        isArcExpanded = !isArcExpanded
+                        if (isArcExpanded) {
                             try {
-                                syncWindows(show, msg, expanded)
+                                ensureWindowB()
                             } catch (e: Exception) {
-                                AppLog.e("FWS", "snapshotFlow collect failed", e)
+                                AppLog.e("FWS", "ensureWindowB failed", e)
+                            }
+                        } else {
+                            // M5: removeView 移出 Compose 回调，避免 snapshot 系统重入死锁
+                            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                removeWindowB()
                             }
                         }
-                    }
+                    },
+                    onDragStart = { showDismissZone() },
+                    onMove = { deltaX, deltaY -> dragWindowBy(deltaX, deltaY) },
+                    onDragEnd = { _ -> handleDragEnd() },
+                    onDragCancel = { hideDismissZone() },
+                    onMeasuredSize = { w, h -> measuredSizeA = w to h }
+                )
 
-                    // Stealth mode toggle observer (D3) — reactively update FLAG_SECURE
-                    // on all 3 windows when the user toggles stealth in settings.
-                    LaunchedEffect(Unit) {
-                        snapshotFlow { settings.stealthMode.value }
-                            .distinctUntilChanged()
-                            .collect { isStealth ->
-                                windowMgr.setAllFlagSecure(isStealth)
-                                windowMgr.setAllAlpha(if (isStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
-                                listOfNotNull(windowAView, windowBView, windowCView, windowDView).forEach { view ->
-                                    view.importantForAccessibility = if (isStealth)
-                                        View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                                    else View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                                }
-                                updateNotification(isStealth)
-                            }
+                // Window C/D lifecycle observer — separate windows for status (C)
+                // and answer content (D). When answer arrives, C is hidden and D
+                // appears directly below (or above) Window A.
+                LaunchedEffect(Unit) {
+                    // 观察答案/状态/折叠三态：展开态显示 D 窗，收起态显示 C 窗（紧凑摘要）
+                    var prevShow = false
+                    snapshotFlow {
+                        Triple(viewModel.showAnswer.value, viewModel.statusMessage.value, isDetailExpanded.value)
+                    }.collect { (show, msg, expanded) ->
+                        // 答案新到达且当前收起态 → 自动展开
+                        if (show && !prevShow && !expanded) {
+                            AppLog.d("FWS", "snapshotFlow: answer arrived, auto-expanding")
+                            isDetailExpanded.value = true
+                            prevShow = true
+                            return@collect
+                        }
+                        prevShow = show
+                        if (windowTransitionJob?.isActive == true) {
+                            AppLog.d("FWS", "snapshotFlow: transition anim active, skip window ops")
+                            return@collect
+                        }
+                        // M4: 收集器内任何窗口操作异常都不允许杀死 LaunchedEffect
+                        try {
+                            syncWindows(show, msg, expanded)
+                        } catch (e: Exception) {
+                            AppLog.e("FWS", "snapshotFlow collect failed", e)
+                        }
                     }
+                }
+
+                // Stealth mode toggle observer (D3) — reactively update FLAG_SECURE on all windows
+                LaunchedEffect(Unit) {
+                    snapshotFlow { settings.stealthMode.value }
+                        .distinctUntilChanged()
+                        .collect { stealth ->
+                            windowMgr.setAllFlagSecure(stealth)
+                            windowMgr.setAllAlpha(if (stealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
+                            listOfNotNull(windowAView, windowBView, windowCView, windowDView, windowEView).forEach { view ->
+                                view.importantForAccessibility = if (stealth)
+                                    View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                                else View.IMPORTANT_FOR_ACCESSIBILITY_YES
+                            }
+                            updateNotification(stealth)
+                        }
                 }
             }
         }
@@ -564,100 +540,66 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         AppLog.d("FWS", "ensureWindowB: start")
         if (windowMgr.bView != null) { AppLog.d("FWS", "ensureWindowB: already exists, return"); return }
 
-        val metrics = resources.displayMetrics
-        val density = metrics.density
+        val bounds = currentBounds()
+        val density = bounds.density
         val buttonSizePx = settings.floatButtonSizeDp.value * density
         val isStealth = settings.stealthMode.value
-        val isLeft = viewModel.floatOffsetX.value < resources.displayMetrics.widthPixels.toFloat() / 2f
-        AppLog.d("FWS", "ensureWindowB: isLeft=$isLeft density=$density buttonSizePx=$buttonSizePx")
+        val isLeft = viewModel.floatOffsetX.floatValue < bounds.centerX
 
-        // 1. Build quick actions FIRST (before creating ComposeView) to catch any resource exceptions early
-        AppLog.d("FWS", "ensureWindowB: building quick actions...")
-        // NOT calling composable buildQuickActions here - will use inside setContent
-
-        AppLog.d("FWS", "ensureWindowB: creating ComposeView...")
-        val bComposeView = ComposeView(this).apply {
-            AppLog.d("FWS", "ensureWindowB: ComposeView.apply start")
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            clipChildren = false
-            setViewTreeLifecycleOwner(this@FloatingWindowService)
-            setViewTreeViewModelStoreOwner(this@FloatingWindowService)
-            setViewTreeSavedStateRegistryOwner(this@FloatingWindowService)
-            // M3
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
-            if (isStealth) {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-
-            AppLog.d("FWS", "ensureWindowB: calling setContent...")
-            setContent {
-                AIAnswererTheme {
-                    WindowBContent(
-                        t = sandboxTheme(),
-                        actions = buildQuickActions(),
-                        scale = 1f,
-                        isLeftSide = isLeft,
-                        transformOrigin = if (isLeft) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f),
-                        onMeasuredSize = { w, h ->
-                            AppLog.d("FWS", "WindowB onMeasuredSize: $w x $h")
-                            if (w > 0 && h > 0) {
-                                val bParams = windowMgr.bParams ?: return@WindowBContent
-                                windowMgr.updateLayoutB(
-                                    windowX = bParams.x,
-                                    windowY = bParams.y,
-                                    width = w.toInt(),
-                                    height = h.toInt(),
-                                    alpha = Constants.VISIBLE_ALPHA,
-                                    screenW = resources.displayMetrics.widthPixels.toFloat(),
-                                    screenH = resources.displayMetrics.heightPixels.toFloat()
-                                )
-                                syncB()
-                            }
+        val bComposeView = overlayHost.createComposeView(this, isStealth) {
+            AIAnswererTheme {
+                WindowBContent(
+                    t = sandboxTheme(),
+                    actions = buildQuickActions(),
+                    scale = 1f,
+                    isLeftSide = isLeft,
+                    transformOrigin = if (isLeft) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f),
+                    onMeasuredSize = { w, h ->
+                        AppLog.d("FWS", "WindowB onMeasuredSize: $w x $h")
+                        if (w > 0 && h > 0) {
+                            val bParams = windowMgr.bParams ?: return@WindowBContent
+                            val latest = currentBounds()
+                            windowMgr.updateLayoutB(
+                                windowX = bParams.x,
+                                windowY = bParams.y,
+                                width = w.toInt(),
+                                height = h.toInt(),
+                                alpha = Constants.VISIBLE_ALPHA,
+                                screenW = latest.screenWidth.toFloat(),
+                                screenH = latest.screenHeight.toFloat()
+                            )
+                            syncB()
                         }
-                    )
-                }
+                    }
+                )
             }
-            AppLog.d("FWS", "ensureWindowB: setContent done")
         }
 
-        AppLog.d("FWS", "ensureWindowB: creating layout params...")
         val bParams = windowMgr.createLayoutParams(
             windowId = FloatingWindowManager.WindowId.B,
             buttonSizePx = buttonSizePx.toInt(),
             isStealth = isStealth
         )
-        AppLog.d("FWS", "ensureWindowB: bParams size=${bParams.width}x${bParams.height}")
 
-        // IMPORTANT: Do NOT remove/re-add Window A for Z-order here.
-        // Doing so while inside a Compose callback (onLongPress) causes a
-        // reentrancy deadlock in Compose's snapshot system (removeView triggers
-        // onDetachedFromWindow → composition disposal while still in the callback).
-        // B will appear on top of A — acceptable since they are side-by-side.
-
-        AppLog.d("FWS", "ensureWindowB: calling attachB...")
         var attachBOk = false
         try {
             windowMgr.attachB(bComposeView, bParams)
             attachBOk = windowMgr.bView != null
-            AppLog.d("FWS", "ensureWindowB: attachB done")
         } catch (e: Exception) {
             AppLog.e("FWS", "attachB failed", e)
         }
 
-        // P4: attach 失败时不要赋值 windowBView / 不要 syncB，避免对未附加 View 操作
         if (!attachBOk) {
             AppLog.e("FWS", "ensureWindowB: attachB failed, window not created"); return
         }
         windowBView = bComposeView
-        AppLog.d("FWS", "ensureWindowB: calling syncB...")
         syncB()
-        AppLog.d("FWS", "ensureWindowB: COMPLETE")
     }
 
     /** Detaches and disposes Window B. */
     private fun removeWindowB() {
         windowMgr.detachB()
-        windowBView?.disposeComposition()
+        overlayHost.disposeView(windowBView)
         windowBView = null
     }
 
@@ -795,74 +737,51 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             measuredWindowCHeight = (FWDims.cardStatusInitHeight.value * density).toFloat()
         }
 
-        val cComposeView = ComposeView(this).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            clipChildren = false
-            setViewTreeLifecycleOwner(this@FloatingWindowService)
-            setViewTreeViewModelStoreOwner(this@FloatingWindowService)
-            setViewTreeSavedStateRegistryOwner(this@FloatingWindowService)
-            // M3
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
-            if (isStealth) {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-
-            setContent {
-                AIAnswererTheme {
-                    WindowCContent(
-                        showAnswer = viewModel.showAnswer.value,
-                        hasAnswer = hasCardContent(),
-                        statusMessage = viewModel.statusMessage.value,
-                        floatingStatus = viewModel.floatingStatus.value,
-                        cardAlpha = settings.floatCardAlpha.value,
-                        recordingCaptureCount = viewModel.recordingCaptureCount.value,
-                        isRecording = viewModel.isRecording.value,
-                        isProcessingRecording = viewModel.isProcessingRecording.value,
-                        onCloseAnswer = { closeAnswer() },
-                        onCloseStatus = { closeStatus() },
-                        onMeasuredHeight = { h ->
-                            // 诊断日志:确认 C 窗测量回调是否触发及上报值(修好后可移除)
-                            AppLog.d("FWS", "WindowC measuredHeight=$h (was=${measuredWindowCHeight})")
-                            // 防御:上报值达到上限(180dp)时视为测量异常假值(内容被父约束撑满),
-                            // 不采纳,保持模式初始高度(72/96dp)——否则窗口永不收缩且透明区拦截触摸
-                            val upper = (FWDims.cardCompactMaxHeight.value * density).toFloat()
-                            if (h < upper - 1f) {
-                                measuredWindowCHeight = h
-                            }
-                            syncC()
-                            // 收起过渡:透明创建的 C 窗在测量收缩到实际高度后淡入,
-                            // 先压回透明再渐入,避免 syncC 重置 alpha 造成的一帧闪白
-                            if (pendingCFadeIn) {
-                                pendingCFadeIn = false
-                                val target = if (settings.stealthMode.value)
-                                    Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA
-                                windowMgr.setAlpha(windowMgr.cView, 0f)
-                                windowMgr.animateWindowAlpha(
-                                    scope = serviceScope,
-                                    view = windowMgr.cView,
-                                    from = 0f,
-                                    to = target,
-                                    durationMs = 90L
-                                )
-                            }
+        val cComposeView = overlayHost.createComposeView(this, isStealth) {
+            AIAnswererTheme {
+                WindowCContent(
+                    showAnswer = viewModel.showAnswer.value,
+                    hasAnswer = hasCardContent(),
+                    statusMessage = viewModel.statusMessage.value,
+                    floatingStatus = viewModel.floatingStatus.value,
+                    cardAlpha = settings.floatCardAlpha.value,
+                    recordingCaptureCount = viewModel.recordingCaptureCount.value,
+                    isRecording = viewModel.isRecording.value,
+                    isProcessingRecording = viewModel.isProcessingRecording.value,
+                    onCloseAnswer = { closeAnswer() },
+                    onCloseStatus = { closeStatus() },
+                    onMeasuredHeight = { h ->
+                        AppLog.d("FWS", "WindowC measuredHeight=$h (was=${measuredWindowCHeight})")
+                        val upper = (FWDims.cardCompactMaxHeight.value * density).toFloat()
+                        if (h < upper - 1f) {
+                            measuredWindowCHeight = h
+                        }
+                        syncC()
+                        if (pendingCFadeIn) {
+                            pendingCFadeIn = false
+                            val target = if (settings.stealthMode.value)
+                                Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA
+                            windowMgr.setAlpha(windowMgr.cView, 0f)
+                            windowMgr.animateWindowAlpha(
+                                scope = serviceScope,
+                                view = windowMgr.cView,
+                                from = 0f,
+                                to = target,
+                                durationMs = 90L
+                            )
+                        }
+                    },
+                    onDismissRequest = { removeWindowC() },
+                    isExpanded = isDetailExpanded.value,
+                    onToggleExpanded = { expanded -> isDetailExpanded.value = expanded },
+                    summaryText = buildCollapsedAnswerSummary(
+                        copyTexts = viewModel.paginatedCopyTexts.value.ifEmpty {
+                            viewModel.recordingCopyTexts.value
                         },
-                        onDismissRequest = { removeWindowC() },
-                        isExpanded = isDetailExpanded.value,
-                        onToggleExpanded = { expanded ->
-                            // 状态驱动：snapshotFlow 监听 isDetailExpanded，自动切换 C/D 窗
-                            isDetailExpanded.value = expanded
-                        },
-                        // 收起态答案摘要："答案:" + 第 1 题纯答案，≤7 字符全显，>7 截断加省略号
-                        // （选择题短答案如 ABCD 可直接阅读；填空/问答题为长答案预留省略）
-                        summaryText = buildCollapsedAnswerSummary(
-                            copyTexts = viewModel.paginatedCopyTexts.value.ifEmpty {
-                                viewModel.recordingCopyTexts.value
-                            },
-                            fallbackAnswer = viewModel.answerText.value,
-                            prefix = getString(R.string.float_answer_title) + ":"
-                        )
+                        fallbackAnswer = viewModel.answerText.value,
+                        prefix = getString(R.string.float_answer_title) + ":"
                     )
-                }
+                )
             }
         }
 
@@ -898,65 +817,62 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private fun removeWindowC() {
         AppLog.d("FWS", "removeWindowC called! cView=${windowMgr.cView != null}")
         windowMgr.detachC()
-        windowCView?.disposeComposition()
+        overlayHost.disposeView(windowCView)
         windowCView = null
-        // 保留上次实测高度：收起/展开过渡与重新创建时窗口初始高度直接贴合内容，
-        // 避免窗口大于内容产生透明触摸区（模式切换时由 ensureWindowC 重新设定）
         pendingCFadeIn = false
     }
 
-    // ── Window D (Answer Detail) ─────────────────────────────────────────
+    // ── Window D (Answer Detail + Follow-up Q&A) ─────────────────────────
 
-    /** Creates and attaches Window D (full answer content) below Window C. */
+    /** Dynamically switches Window D focusability for the in-overlay follow-up keyboard. */
+    private fun setWindowDFocusable(focusable: Boolean) {
+        if (destroyed || !::windowMgr.isInitialized) return
+        windowMgr.setWindowFocusable(FloatingWindowManager.WindowId.D, focusable)
+    }
+
+    /** Creates and attaches Window D (full answer content + follow-up Q&A) below/above Window A. */
     private fun ensureWindowD() {
         if (windowMgr.dView != null) return
         AppLog.d("FWS", "ensureWindowD: start")
 
         val density = resources.displayMetrics.density
 
-        val dComposeView = ComposeView(this).apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            clipChildren = false
-            setViewTreeLifecycleOwner(this@FloatingWindowService)
-            setViewTreeViewModelStoreOwner(this@FloatingWindowService)
-            setViewTreeSavedStateRegistryOwner(this@FloatingWindowService)
-            // M3
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
-            if (settings.stealthMode.value) {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            }
-
-            setContent {
-                AIAnswererTheme {
-                    WindowDContent(
-                        hasAnswer = hasCardContent(),
-                        paginatedAnswers = viewModel.paginatedAnswers.value,
-                        recordingAnswers = viewModel.recordingAnswers.value,
-                        isRecording = viewModel.isRecording.value,
-                        isProcessingRecording = viewModel.isProcessingRecording.value,
-                        recordingProcessedCount = viewModel.recordingProcessedCount.value,
-                        recordingCaptureCount = viewModel.recordingCaptureCount.value,
-                        // Fix C: 多图模式答案卡 header 总数用进站截图数（录制模式用 recordingCaptureCount）
-                        imageCaptureCount = viewModel.imageCaptureCount.value,
-                        isImageResult = viewModel.isImageResultActive.value,
-                        onCopyRecordingAnswer = { text ->
-                            ClipboardUtil.copyToClipboard(this@FloatingWindowService, text)
-                        },
-                        onCloseAnswer = { closeAnswer() },
-                        onMeasuredHeight = { h ->
-                            AppLog.d("FWS", "WindowD measuredHeight=$h")
-                            measuredWindowDHeight = h
-                            // 过渡动画进行中:窗口尺寸/透明度由动画帧接管,
-                            // 跳过重新定位——否则窗口缩小触发重测→重置全高→再缩小,形成闪烁反馈回路
-                            if (windowTransitionJob?.isActive != true) {
-                                positionWindowD()
-                            }
-                        },
-                        cardAlpha = settings.floatCardAlpha.value,
-                        // 折叠功能：收起 D 窗（渐出动画），恢复紧凑 C 窗
-                        onCollapse = { collapseWindowD() }
-                    )
-                }
+        val dComposeView = overlayHost.createComposeView(this, settings.stealthMode.value) {
+            AIAnswererTheme {
+                WindowDContent(
+                    hasAnswer = hasCardContent(),
+                    paginatedAnswers = viewModel.paginatedAnswers.value,
+                    recordingAnswers = viewModel.recordingAnswers.value,
+                    isRecording = viewModel.isRecording.value,
+                    isProcessingRecording = viewModel.isProcessingRecording.value,
+                    recordingProcessedCount = viewModel.recordingProcessedCount.value,
+                    recordingCaptureCount = viewModel.recordingCaptureCount.value,
+                    imageCaptureCount = viewModel.imageCaptureCount.value,
+                    isImageResult = viewModel.isImageResultActive.value,
+                    onCopyRecordingAnswer = { text ->
+                        ClipboardUtil.copyToClipboard(this@FloatingWindowService, text)
+                    },
+                    onCloseAnswer = { closeAnswer() },
+                    onMeasuredHeight = { h ->
+                        AppLog.d("FWS", "WindowD measuredHeight=$h")
+                        measuredWindowDHeight = h
+                        if (windowTransitionJob?.isActive != true) {
+                            positionWindowD()
+                        }
+                    },
+                    cardAlpha = settings.floatCardAlpha.value,
+                    onCollapse = { collapseWindowD() },
+                    followUpTurns = viewModel.followUpTurns.value,
+                    isFollowUpLoading = viewModel.isFollowUpLoading.value,
+                    followUpError = viewModel.followUpError.value,
+                    isFollowUpInputVisible = viewModel.isFollowUpInputVisible.value,
+                    onToggleFollowUpInput = { visible ->
+                        viewModel.isFollowUpInputVisible.value = visible
+                        if (!visible) setWindowDFocusable(false)
+                    },
+                    onFollowUpInputFocusChanged = { focused -> setWindowDFocusable(focused) },
+                    onSubmitFollowUp = { question -> viewModel.submitFollowUp(question) }
+                )
             }
         }
 
@@ -965,8 +881,6 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             buttonSizePx = (settings.floatButtonSizeDp.value * density).toInt(),
             isStealth = settings.stealthMode.value
         )
-        AppLog.d("FWS", "ensureWindowD: dParams size=${dParams.width}x${dParams.height}")
-        // S6: ensureWindowD 的 attachD 加异常保护——addView 失败时不崩溃（原代码无 try-catch）
         try {
             windowMgr.attachD(dComposeView, dParams)
         } catch (e: Exception) {
@@ -976,21 +890,112 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             return
         }
         windowDView = dComposeView
-        measuredWindowDHeight = null // reset before first measure
-        // 展开过渡:首次测量后从紧凑高度(与 C 窗一致)伸展到内容高度并淡入
+        measuredWindowDHeight = null
         pendingExpandAnim = true
         positionWindowD()
-        AppLog.d("FWS", "ensureWindowD: COMPLETE")
     }
 
-    /** Detaches and disposes Window D. */
+    /** Detaches and disposes Window D, always restoring non-focusable flag first. */
     private fun removeWindowD() {
+        setWindowDFocusable(false)
+        viewModel.isFollowUpInputVisible.value = false
         windowMgr.detachD()
-        windowDView?.disposeComposition()
+        overlayHost.disposeView(windowDView)
         windowDView = null
         measuredWindowDHeight = null
         pendingExpandAnim = false
         isDetailExpanded.value = false
+    }
+
+    // ── Window E (Bottom Drag-to-Close Hotzone) ──────────────────────────
+
+    private fun showDismissZone() {
+        if (destroyed || !::windowMgr.isInitialized) return
+        dismissHideJob?.cancel()
+        dismissHideJob = null
+        val bounds = currentBounds()
+        val safeBottomInsetPx = (bounds.screenHeight - bounds.safeBottom).coerceAtLeast(0)
+        dismissBottomInsetDp.floatValue = safeBottomInsetPx / bounds.density
+        dismissTargetActive.value = false
+        dismissProximity.floatValue = 0f
+
+        if (windowMgr.eView == null) {
+            val eComposeView = overlayHost.createComposeView(this, settings.stealthMode.value) {
+                AIAnswererTheme {
+                    WindowEContent(
+                        t = sandboxTheme(),
+                        visible = isDismissZoneVisible.value,
+                        isTargetActive = dismissTargetActive.value,
+                        proximity = dismissProximity.floatValue,
+                        bottomInsetDp = dismissBottomInsetDp.floatValue.dp
+                    )
+                }
+            }
+            val eParams = windowMgr.createLayoutParams(
+                windowId = FloatingWindowManager.WindowId.E,
+                buttonSizePx = 0,
+                isStealth = settings.stealthMode.value
+            )
+            try {
+                windowMgr.attachE(eComposeView, eParams)
+                windowEView = eComposeView
+            } catch (e: Exception) {
+                AppLog.e("FWS", "attachE failed", e)
+                overlayHost.disposeView(eComposeView)
+                return
+            }
+        }
+        isDismissZoneVisible.value = true
+    }
+
+    private fun updateDismissZoneForDrag(pillCenterX: Float, pillCenterY: Float, bounds: SafeScreenBounds) {
+        val safeBottomInsetPx = (bounds.screenHeight - bounds.safeBottom).coerceAtLeast(0).toFloat()
+        dismissBottomInsetDp.floatValue = safeBottomInsetPx / bounds.density
+        val proximity = DismissZoneGeometry.computeProximity(
+            fingerCenterX = pillCenterX,
+            fingerCenterY = pillCenterY,
+            screenWidth = bounds.screenWidth.toFloat(),
+            screenHeight = bounds.screenHeight.toFloat(),
+            safeBottomInsetPx = safeBottomInsetPx,
+            density = bounds.density
+        )
+        val wasActive = dismissTargetActive.value
+        val active = DismissZoneGeometry.isPointInDismissZone(
+            fingerCenterX = pillCenterX,
+            fingerCenterY = pillCenterY,
+            screenWidth = bounds.screenWidth.toFloat(),
+            screenHeight = bounds.screenHeight.toFloat(),
+            safeBottomInsetPx = safeBottomInsetPx,
+            density = bounds.density,
+            wasActive = wasActive
+        )
+        dismissProximity.floatValue = proximity
+        dismissTargetActive.value = active
+        if (active && !wasActive) {
+            windowAView?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        }
+    }
+
+    private fun hideDismissZone(immediate: Boolean = false) {
+        isDismissZoneVisible.value = false
+        dismissTargetActive.value = false
+        dismissProximity.floatValue = 0f
+        dismissHideJob?.cancel()
+        if (immediate || destroyed) {
+            dismissHideJob = null
+            windowMgr.detachE()
+            overlayHost.disposeView(windowEView)
+            windowEView = null
+            return
+        }
+        dismissHideJob = serviceScope.launch {
+            delay(180L)
+            if (!isDismissZoneVisible.value) {
+                windowMgr.detachE()
+                overlayHost.disposeView(windowEView)
+                windowEView = null
+            }
+        }
     }
 
     /**
@@ -999,6 +1004,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
      * 动画被中断(如拖拽、状态变化)时由 onDone 立即完成窗口替换,降级为瞬间切换。
      */
     private fun collapseWindowD() {
+        setWindowDFocusable(false)
+        viewModel.isFollowUpInputVisible.value = false
         if (windowMgr.dView == null) {
             isDetailExpanded.value = false
             return
@@ -1051,50 +1058,36 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private fun positionWindowD() {
         if (windowMgr.dView == null) return
         val aParams = windowMgr.aParams ?: return
-        val wm2 = getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
-        val realMetrics = android.util.DisplayMetrics()
-        wm2.defaultDisplay.getRealMetrics(realMetrics)
-        val screenW = realMetrics.widthPixels.toFloat()
-        val screenH = realMetrics.heightPixels.toFloat()
-        val density = realMetrics.density
+        val bounds = currentBounds()
+        val screenW = bounds.screenWidth.toFloat()
+        val screenH = bounds.screenHeight.toFloat()
+        val density = bounds.density
         AppLog.d("FWS", "positionWindowD: aPos=${aParams.x},${aParams.y} aSize=${aParams.width}x${aParams.height}")
 
         val dW = (FWDims.cardWidthDp.value * density).toInt()
-        // 视觉贴合：补偿按钮在窗口 A 内的居中透明边距（pillEdgeMargin），使卡片紧贴可见按钮边缘
         val gapPx = ((FWDims.cardVisualGapDp - FWDims.pillEdgeMargin).value * density).toInt()
-        val spaceBelow = screenH.toInt() - (aParams.y + aParams.height + gapPx)
-        val spaceAbove = aParams.y - gapPx
+        val spaceBelow = bounds.safeBottom - (aParams.y + aParams.height + gapPx)
+        val spaceAbove = aParams.y - gapPx - bounds.safeTop
         val maxH = maxOf(spaceBelow, spaceAbove, 1)
-        // H1 修复：D 窗口高度优先用内容实测高度（onMeasuredHeight 上报，最高 cardMaxHeight=560dp）；
-        //     未测量时用最大可用空间让 Compose 内容完整布局（若给 240dp 小窗，内容会被压缩且上报压缩值，永远无法扩展）
-        //     任何情况下不超过上下可用空间，防止窗口盖住 A
         val dH = (measuredWindowDHeight ?: (FWDims.cardMaxHeight.value * density).toFloat())
             .toInt().coerceIn(1, maxH)
 
-        // Center D horizontally relative to A
         val dX = aParams.x + (aParams.width - dW) / 2
-
-        // Place D below A if there's room, otherwise above A
         val dY = if (dH > 0 && spaceBelow >= dH) {
             aParams.y + aParams.height + gapPx
         } else {
-            (aParams.y - dH - gapPx).coerceAtLeast(0)
+            (aParams.y - dH - gapPx).coerceAtLeast(bounds.safeTop)
         }
 
-        AppLog.d("FWS", "positionWindowD: dX=$dX dY=$dY dSize=${dW}x${dH} below=${spaceBelow >= dH}")
-
-        // 展开过渡动画:首次测量后从紧凑高度(与 C 窗一致)伸展到内容高度并淡入
         if (pendingExpandAnim && measuredWindowDHeight != null) {
             pendingExpandAnim = false
             val startH = (measuredWindowCHeight ?: (FWDims.cardCompactInitHeight.value * density).toFloat())
                 .toInt().coerceIn(1, dH)
-            // D 在 A 下方:顶部固定、向下伸展;在上方:底部固定、向上伸展
             val keepTop = dY > aParams.y
             val anchorY = if (keepTop) dY else dY + dH
             windowMgr.updateLayoutD(
-                windowX = dX.coerceIn(0, maxOf(0, screenW.toInt() - dW)),
-                windowY = (if (keepTop) anchorY else anchorY - startH)
-                    .coerceIn(0, maxOf(0, screenH.toInt() - startH)),
+                windowX = bounds.clampWindowX(dX, dW),
+                windowY = bounds.clampWindowY(if (keepTop) anchorY else anchorY - startH, startH),
                 width = dW,
                 height = startH,
                 alpha = 0f,
@@ -1113,7 +1106,6 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 toAlpha = if (settings.stealthMode.value) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA,
                 durationMs = 160L
             ) {
-                // 服务销毁中(scope.cancel 触发):跳过窗口操作,避免销毁后创建窗口
                 if (destroyed) return@animateWindowHeight
                 windowTransitionJob = null
                 syncWindows(viewModel.showAnswer.value, viewModel.statusMessage.value, isDetailExpanded.value)
@@ -1122,10 +1114,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         }
 
         windowMgr.updateLayoutD(
-            windowX = dX.coerceIn(0, maxOf(0, screenW.toInt() - dW)),
-            windowY = dY.coerceIn(0, maxOf(0, screenH.toInt() - dH)),
+            windowX = bounds.clampWindowX(dX, dW),
+            windowY = bounds.clampWindowY(dY, dH),
             width = dW,
-            // 窗口高度保持 WRAP_CONTENT：由系统按内容自动包裹，避免固定高度产生透明触摸区
             height = WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
             screenW = screenW,
@@ -1159,17 +1150,22 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private fun updateWindowAPosition() {
         if (destroyed) return
         val aParams = windowMgr.aParams ?: return
-        val wm2 = getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
-        val realMetrics = android.util.DisplayMetrics()
-        wm2.defaultDisplay.getRealMetrics(realMetrics)
-        val screenW = realMetrics.widthPixels.toFloat()
-        val screenH = realMetrics.heightPixels.toFloat()
+        val bounds = currentBounds()
+        val screenW = bounds.screenWidth.toFloat()
+        val screenH = bounds.screenHeight.toFloat()
         val aSize = getAWindowSize()
-        val isLeft = viewModel.floatOffsetX.value < screenW / 2f
+        val snap = dragStrategy.onDragEnd(
+            currentCenterX = viewModel.floatOffsetX.floatValue,
+            currentTopY = viewModel.floatOffsetY.floatValue,
+            windowSize = aSize.toFloat(),
+            bounds = bounds
+        )
 
-        val x = if (isLeft) 0 else (screenW - aSize).toInt().coerceAtLeast(0)
-        val y = viewModel.floatOffsetY.value.toInt().coerceIn(0, maxOf(0, screenH.toInt() - aSize))
+        val x = bounds.clampWindowX(snap.windowX.toInt(), aSize)
+        val y = bounds.clampWindowY(snap.topY.toInt(), aSize)
 
+        viewModel.floatOffsetX.floatValue = snap.centerX
+        viewModel.floatOffsetY.floatValue = snap.topY
         viewModel.displayWindowX.floatValue = x.toFloat()
         windowMgr.updateLayoutA(
             windowX = x,
@@ -1191,15 +1187,11 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private fun syncB() {
         val aParams = windowMgr.aParams ?: return
         if (windowMgr.bView == null) return
-        // S9: 统一使用 realMetrics（与 syncC/positionWindowD/updateWindowAPosition 一致），
-        //     避免 displayMetrics（不含系统栏）与 A 窗口 realMetrics 坐标基准不一致导致 B 错位
-        val wm2 = getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
-        val realMetrics = android.util.DisplayMetrics()
-        wm2.defaultDisplay.getRealMetrics(realMetrics)
-        val screenW = realMetrics.widthPixels.toFloat()
-        val screenH = realMetrics.heightPixels.toFloat()
-        val density = realMetrics.density
-        val isLeft = viewModel.floatOffsetX.value < screenW / 2f
+        val bounds = currentBounds()
+        val screenW = bounds.screenWidth.toFloat()
+        val screenH = bounds.screenHeight.toFloat()
+        val density = bounds.density
+        val isLeft = viewModel.floatOffsetX.floatValue < bounds.centerX
         val gapPx = (FWDims.quickPanelGap.value * density).toInt()
 
         val bP = windowMgr.bParams ?: return
@@ -1217,55 +1209,45 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         val bY = aParams.y + (aParams.height - effectiveH) / 2
 
         windowMgr.updateLayoutB(
-            windowX = bX,
-            windowY = bY,
-            width = if (bP.width > 0) bP.width else android.view.WindowManager.LayoutParams.WRAP_CONTENT,
-            height = if (bP.height > 0) bP.height else android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            windowX = bounds.clampWindowX(bX, effectiveW),
+            windowY = bounds.clampWindowY(bY, effectiveH),
+            width = if (bP.width > 0) bP.width else WindowManager.LayoutParams.WRAP_CONTENT,
+            height = if (bP.height > 0) bP.height else WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
             screenW = screenW,
             screenH = screenH
         )
     }
 
-    /** Positions Window C below (or above) Window A, using real display metrics. */
+    /** Positions Window C below (or above) Window A, using inset-aware screen bounds. */
     private fun syncC() {
         val aParams = windowMgr.aParams ?: return
         if (windowMgr.cView == null) return
-        val wm2 = getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
-        val realMetrics = android.util.DisplayMetrics()
-        wm2.defaultDisplay.getRealMetrics(realMetrics)
-        val screenW = realMetrics.widthPixels.toFloat()
-        val screenH = realMetrics.heightPixels.toFloat()
-        val density = realMetrics.density
-        AppLog.d("FWS", "syncC: realScreen=${screenW.toInt()}x${screenH.toInt()} aPos=${aParams.x},${aParams.y} aSize=${aParams.width}x${aParams.height}")
+        val bounds = currentBounds()
+        val screenW = bounds.screenWidth.toFloat()
+        val screenH = bounds.screenHeight.toFloat()
+        val density = bounds.density
 
         val cW = (FWDims.cardWidthDp.value * density).toInt()
-        // 测量前窗口保持紧凑高度：ensureWindowC 已按内容模式设定初始高度
-        // （答案单行=紧凑值，状态消息=上限），onGloballyPositioned 上报真实高度后收缩
         val defaultH = (FWDims.cardCompactInitHeight.value * density).toInt()
         val cH = (measuredWindowCHeight ?: defaultH.toFloat()).toInt()
 
-        // 视觉贴合：补偿按钮在窗口 A 内的居中透明边距（pillEdgeMargin），使卡片紧贴可见按钮边缘
         val gapPx = ((FWDims.cardVisualGapDp - FWDims.pillEdgeMargin).value * density).toInt()
         val cX = aParams.x + (aParams.width - cW) / 2
 
-        val spaceBelow = screenH.toInt() - (aParams.y + aParams.height + gapPx)
+        val spaceBelow = bounds.safeBottom - (aParams.y + aParams.height + gapPx)
         val cY = if (cH > 0 && spaceBelow >= cH) {
             aParams.y + aParams.height + gapPx
         } else if (cH > 0) {
-            (aParams.y - cH - gapPx).coerceAtLeast(0)
+            (aParams.y - cH - gapPx).coerceAtLeast(bounds.safeTop)
         } else {
             aParams.y + aParams.height + gapPx
         }
 
-        val clampedX = cX.coerceIn(0, maxOf(0, screenW.toInt() - cW))
-        val clampedY = cY.coerceIn(0, maxOf(0, screenH.toInt() - cH))
-        AppLog.d("FWS", "syncC: computed cX=$cX cY=$cY clamped=$clampedX,$clampedY cSize=${cW}x${cH}")
         windowMgr.updateLayoutC(
-            windowX = clampedX,
-            windowY = clampedY,
+            windowX = bounds.clampWindowX(cX, cW),
+            windowY = bounds.clampWindowY(cY, cH),
             width = cW,
-            // 窗口高度保持 WRAP_CONTENT：由系统按内容自动包裹，避免固定高度产生透明触摸区
             height = WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
             screenW = screenW,
@@ -1273,68 +1255,104 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         )
     }
 
-    /** Handles drag gesture on Window A — updates offset and repositions all windows. */
+    /** Handles drag gesture on Window A via pluggable [dragStrategy] and updates Window E hotzone. */
     private fun dragWindowBy(deltaX: Float, deltaY: Float) {
-        // S8: 拖拽开始即取消吸附动画，避免动画 onFrame 与拖拽双写窗口坐标
         viewModel.windowXAnimJob?.cancel()
         viewModel.windowXAnimJob = null
-        // 折叠过渡动画同样在拖拽时终止：取消后 onDone 立即完成窗口替换（降级为瞬间切换）
         windowTransitionJob?.cancel()
-        val wm2 = getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
-        val realMetrics = android.util.DisplayMetrics()
-        wm2.defaultDisplay.getRealMetrics(realMetrics)
-        val screenW = realMetrics.widthPixels.toFloat()
-        val screenH = realMetrics.heightPixels.toFloat()
+        val bounds = currentBounds()
         val aSize = getAWindowSize().toFloat()
-        // M13: 用窗口半宽 aSize/2（含 padding）而非 buttonHalf，统一 floatOffsetX 与窗口中心映射
-        val halfSize = aSize / 2f
 
-        viewModel.floatOffsetX.value = (viewModel.floatOffsetX.value + deltaX)
-            .coerceIn(halfSize, screenW - halfSize)
-        viewModel.floatOffsetY.value = (viewModel.floatOffsetY.value + deltaY)
-            .coerceIn(0f, maxOf(0f, screenH - aSize))
+        // 拖动时放宽底部边界至屏幕底缘，允许悬浮球自由拖入底部关闭热区
+        val dragBounds = bounds.copy(safeBottom = bounds.screenHeight)
+        val pos = dragStrategy.onDrag(
+            currentCenterX = viewModel.floatOffsetX.floatValue,
+            currentTopY = viewModel.floatOffsetY.floatValue,
+            deltaX = deltaX,
+            deltaY = deltaY,
+            windowSize = aSize,
+            bounds = dragBounds
+        )
 
-        // During drag: position window at actual finger position (continuous, not snapped)
-        val dragX = (viewModel.floatOffsetX.value - halfSize).toInt()
-            .coerceIn(0, maxOf(0, screenW.toInt() - aSize.toInt()))
+        viewModel.floatOffsetX.floatValue = pos.centerX
+        viewModel.floatOffsetY.floatValue = pos.topY
+        viewModel.displayWindowX.floatValue = pos.windowX.toFloat()
 
-        val dragY = viewModel.floatOffsetY.value.toInt()
-            .coerceIn(0, maxOf(0, screenH.toInt() - aSize.toInt()))
-        viewModel.displayWindowX.floatValue = dragX.toFloat()
         windowMgr.updateLayoutA(
-            windowX = dragX,
-            windowY = dragY,
+            windowX = pos.windowX,
+            windowY = pos.windowY,
             width = aSize.toInt(),
             height = aSize.toInt(),
             alpha = Constants.VISIBLE_ALPHA,
-            screenW = screenW,
-            screenH = screenH
+            screenW = bounds.screenWidth.toFloat(),
+            screenH = bounds.screenHeight.toFloat()
         )
         syncB()
         syncC()
         positionWindowD()
+        updateDismissZoneForDrag(
+            pillCenterX = pos.centerX,
+            pillCenterY = pos.topY + aSize / 2f,
+            bounds = bounds
+        )
+    }
+
+    /** Handles release after dragging Window A: stops service if inside Window E hotzone, else snaps via strategy. */
+    private fun handleDragEnd() {
+        val shouldDismiss = dismissTargetActive.value
+        if (shouldDismiss) {
+            hideDismissZone(immediate = true)
+            Toast.makeText(this, getString(R.string.toast_mode_stopped), Toast.LENGTH_SHORT).show()
+            stopSelf()
+            return
+        }
+        hideDismissZone()
+        val bounds = currentBounds()
+        val aSize = getAWindowSize().toFloat()
+        val snap = dragStrategy.onDragEnd(
+            currentCenterX = viewModel.floatOffsetX.floatValue,
+            currentTopY = viewModel.floatOffsetY.floatValue,
+            windowSize = aSize,
+            bounds = bounds
+        )
+        viewModel.floatOffsetX.floatValue = snap.centerX
+        viewModel.floatOffsetY.floatValue = snap.topY
+        // 若松手时悬浮球在底部导航栏区域，平滑回弹到安全区内
+        windowMgr.aParams?.let { aP ->
+            val clampedY = bounds.clampWindowY(snap.topY.toInt(), aSize.toInt())
+            if (clampedY != aP.y) {
+                windowMgr.updateLayoutA(
+                    windowX = aP.x,
+                    windowY = clampedY,
+                    width = aP.width,
+                    height = aP.height,
+                    alpha = Constants.VISIBLE_ALPHA,
+                    screenW = bounds.screenWidth.toFloat(),
+                    screenH = bounds.screenHeight.toFloat()
+                )
+            }
+        }
+        animateWindowX(snap.windowX, animated = snap.animated)
     }
 
     /**
      * Animates Window A to target X position (edge snap).
      * Uses displayWindowX as the animated window coordinate.
-     * floatOffsetX is not changed during animation (side stays constant during snap).
      */
     private fun animateWindowX(targetX: Float, animated: Boolean) {
         viewModel.windowXAnimJob?.cancel()
         if (!animated) {
             viewModel.displayWindowX.floatValue = targetX
-            // Apply final position directly
             val aParams = windowMgr.aParams ?: return
-            val metrics = resources.displayMetrics
+            val bounds = currentBounds()
             windowMgr.updateLayoutA(
                 windowX = targetX.toInt(),
                 windowY = aParams.y,
                 width = aParams.width,
                 height = aParams.height,
                 alpha = Constants.VISIBLE_ALPHA,
-                screenW = metrics.widthPixels.toFloat(),
-                screenH = metrics.heightPixels.toFloat()
+                screenW = bounds.screenWidth.toFloat(),
+                screenH = bounds.screenHeight.toFloat()
             )
             syncB()
             syncC()
@@ -1347,19 +1365,17 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             to = targetX
         ) anim@{ currentX ->
             viewModel.displayWindowX.floatValue = currentX
-            // Directly update Window A position using animated X
             val aParams = windowMgr.aParams ?: return@anim
-            val metrics = resources.displayMetrics
+            val bounds = currentBounds()
             windowMgr.updateLayoutA(
                 windowX = currentX.toInt(),
                 windowY = aParams.y,
                 width = aParams.width,
                 height = aParams.height,
                 alpha = Constants.VISIBLE_ALPHA,
-                screenW = metrics.widthPixels.toFloat(),
-                screenH = metrics.heightPixels.toFloat()
+                screenW = bounds.screenWidth.toFloat(),
+                screenH = bounds.screenHeight.toFloat()
             )
-            // M16: 动画帧节流——B/C/D 跟随同步限频 20Hz（每 50ms 一次），减少 updateViewLayout 压力
             val now = android.os.SystemClock.uptimeMillis()
             if (now - lastAnimSyncMs >= 50L) {
                 lastAnimSyncMs = now
@@ -1383,6 +1399,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     private fun closeAnswer() {
         AppLog.d("FWS", "closeAnswer called")
+        setWindowDFocusable(false)
+        viewModel.resetFollowUpState()
         viewModel.currentFetchJob?.cancel()
         viewModel.currentFetchJob = null
         val recordingActive = viewModel.isRecording.value || viewModel.isProcessingRecording.value
@@ -1462,28 +1480,36 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         isRunning = false
         // M2: 清理链整体包裹——任何一步异常都不允许中断后续清理
         try {
+            dismissHideJob?.cancel()
+            dismissHideJob = null
             recorder.cancel()
             imageCollector.cancel()
             viewModel.isRecording.value = false
             viewModel.isProcessingRecording.value = false
+            viewModel.resetFollowUpState()
             viewModel.currentFetchJob?.cancel()
             viewModel.currentFetchJob = null
             serviceScope.cancel()
-            lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
             try { unregisterReceiver(answerReceiver) } catch (_: IllegalArgumentException) {}
 
-            // Remove all windows
-            windowMgr.detachD()
-            windowMgr.detachC()
-            windowMgr.detachB()
-            windowMgr.detachA()
+            // Remove all windows (A/B/C/D/E)
+            if (::windowMgr.isInitialized) {
+                windowMgr.setWindowFocusable(FloatingWindowManager.WindowId.D, false)
+                windowMgr.detachE()
+                windowMgr.detachD()
+                windowMgr.detachC()
+                windowMgr.detachB()
+                windowMgr.detachA()
+            }
 
             // Dispose composition for each
-            windowDView?.disposeComposition()
-            windowCView?.disposeComposition()
-            windowBView?.disposeComposition()
-            windowAView?.disposeComposition()
+            overlayHost.disposeView(windowEView)
+            overlayHost.disposeView(windowDView)
+            overlayHost.disposeView(windowCView)
+            overlayHost.disposeView(windowBView)
+            overlayHost.disposeView(windowAView)
 
+            windowEView = null
             windowDView = null
             windowCView = null
             windowBView = null
@@ -1493,46 +1519,51 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         } catch (e: Exception) {
             AppLog.e("FWS", "onDestroy cleanup failed", e)
         } finally {
-            // 无论清理是否成功，ViewModel 与超类都必须释放
-            _viewModelStore.clear()
+            // 无论清理是否成功，生命周期、ViewModelStore 与超类都必须释放
+            overlayHost.onDestroy()
             super.onDestroy()
         }
     }
 
     /**
-     * M14: 横竖屏/配置变更适配。
-     * 旋转后屏幕尺寸变化，绝对像素偏移会失效：
-     *   - 将 floatOffsetX/Y 按旧屏幕尺寸的比例映射到新屏幕（保留相对位置）；
-     *   - 重新定位全部窗口（A/B/C/D）。
+     * M14 + FloatingX 安全区比例恢复：
+     * 横竖屏旋转或折叠屏展开/折起时，利用 [OverlayBoundsResolver.remapProportionalPosition]
+     * 在安全区（避开刘海/状态栏/导航栏）内按比例恢复悬浮球位置，并重排全部伴生窗口。
      */
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
         if (destroyed || !::windowMgr.isInitialized) return
-        val wm2 = getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager
-        val metrics = android.util.DisplayMetrics()
-        wm2.defaultDisplay.getRealMetrics(metrics)
-        val newW = metrics.widthPixels
-        val newH = metrics.heightPixels
-        val oldW = lastScreenSize.x
-        val oldH = lastScreenSize.y
-        if (oldW <= 0 || oldH <= 0 || (oldW == newW && oldH == newH)) {
-            lastScreenSize.set(newW, newH)
+        val newBounds = currentBounds()
+        val oldBounds = lastScreenBounds
+        if (oldBounds == null ||
+            (oldBounds.screenWidth == newBounds.screenWidth &&
+                oldBounds.screenHeight == newBounds.screenHeight &&
+                oldBounds.safeLeft == newBounds.safeLeft &&
+                oldBounds.safeTop == newBounds.safeTop &&
+                oldBounds.safeRight == newBounds.safeRight &&
+                oldBounds.safeBottom == newBounds.safeBottom)
+        ) {
+            lastScreenBounds = newBounds
             return
         }
 
-        // 按比例映射偏移：floatOffsetX 为窗口中心 x（aSize/2 基准），floatOffsetY 为窗口顶部 y
         val aSize = getAWindowSize().toFloat()
-        val halfSize = aSize / 2f
-        val ratioX = newW.toFloat() / oldW.toFloat()
-        val ratioY = newH.toFloat() / oldH.toFloat()
-        val newOffsetX = (viewModel.floatOffsetX.value * ratioX).coerceIn(halfSize, newW - halfSize)
-        val newOffsetY = (viewModel.floatOffsetY.value * ratioY).coerceIn(0f, maxOf(0f, newH - aSize))
-        viewModel.floatOffsetX.value = newOffsetX
-        viewModel.floatOffsetY.value = newOffsetY
-        lastScreenSize.set(newW, newH)
+        val (newOffsetX, newOffsetY) = OverlayBoundsResolver.remapProportionalPosition(
+            oldCenterX = viewModel.floatOffsetX.floatValue,
+            oldTopY = viewModel.floatOffsetY.floatValue,
+            oldBounds = oldBounds,
+            newBounds = newBounds,
+            windowSize = aSize
+        )
+        viewModel.floatOffsetX.floatValue = newOffsetX
+        viewModel.floatOffsetY.floatValue = newOffsetY
+        lastScreenBounds = newBounds
 
-        AppLog.d("FWS", "onConfigurationChanged: ${oldW}x$oldH -> ${newW}x$newH, offset=$newOffsetX,$newOffsetY")
-        // 全窗口重排：A 定位 + B/C/D 跟随
+        AppLog.d(
+            "FWS",
+            "onConfigurationChanged: ${oldBounds.screenWidth}x${oldBounds.screenHeight} -> " +
+                "${newBounds.screenWidth}x${newBounds.screenHeight}, offset=$newOffsetX,$newOffsetY"
+        )
         updateWindowAPosition()
         windowMgr.setAllAlpha(if (settings.stealthMode.value) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
     }

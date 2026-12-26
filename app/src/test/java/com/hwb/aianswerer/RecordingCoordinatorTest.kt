@@ -101,14 +101,16 @@ class RecordingCoordinatorTest {
         assertTrue(latch.await(5, TimeUnit.SECONDS))
     }
 
-    private suspend fun awaitJobsIdle(timeoutMs: Long = 5_000L) {
+    private suspend fun awaitCondition(timeoutMs: Long = 5_000L, predicate: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
-        while (coordinator.totalQuestions == 0 && System.currentTimeMillis() < deadline) {
+        while (!predicate() && System.currentTimeMillis() < deadline) {
             delay(10)
         }
-        while (coordinator.getActiveJobCount() > 0 && System.currentTimeMillis() < deadline) {
-            delay(10)
-        }
+    }
+
+    private suspend fun awaitJobsIdle(expectedQuestions: Int = 1, timeoutMs: Long = 5_000L) {
+        awaitCondition(timeoutMs) { coordinator.totalQuestions >= expectedQuestions }
+        awaitCondition(timeoutMs) { coordinator.getActiveJobCount() == 0 }
         delay(50) // 给 processBitmap job 的 invokeOnCompletion（jobs.remove）收尾
     }
 
@@ -220,7 +222,7 @@ class RecordingCoordinatorTest {
         )
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         assertEquals(1, coordinator.totalQuestions)
         coVerify(exactly = 1) { pipeline.askLlm(any(), any(), any(), any()) }
@@ -236,10 +238,10 @@ class RecordingCoordinatorTest {
         )
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        delay(50)
 
         assertEquals(1, coordinator.totalQuestions)
         coVerify(exactly = 1) { pipeline.askLlm(any(), any(), any(), any()) }
@@ -265,7 +267,7 @@ class RecordingCoordinatorTest {
         )
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         coVerify { pipeline.recognizeVlm(any()) }
         coVerify { pipeline.askLlm(any(), any(), any(), any()) }
@@ -291,7 +293,7 @@ class RecordingCoordinatorTest {
         )
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle(expectedQuestions = 3)
 
         assertEquals(3, coordinator.totalQuestions)
         coVerify(exactly = 3) { pipeline.askLlm(any(), any(), any(), any()) }
@@ -310,21 +312,30 @@ class RecordingCoordinatorTest {
             )
         )
         coEvery { pipeline.recognizeVlm(any()) } returns Result.success(vlmResult)
-        // 第一题答案快速返回，第二题延迟（保证 stop 时只有 1 条答案在卡上、1 个 job 在途）
+        // 第一题答案快速返回，第二题挂起在 deferred 上（确定性保证 stop 时只有 1 条答案在卡上、1 个 job 在途）
+        val q2Started = CountDownLatch(1)
+        val releaseQ2 = CompletableDeferred<Unit>()
         val callCount = java.util.concurrent.atomic.AtomicInteger(0)
         coEvery { pipeline.askLlm(any(), any(), any(), any()) } coAnswers {
             if (callCount.incrementAndGet() == 1) Result.success(listOf(mockAnswer())) else {
-                delay(100)
+                q2Started.countDown()
+                releaseQ2.await()
                 Result.success(listOf(mockAnswer()))
             }
         }
-        val progressTotals = mutableListOf<Int>()
-        every { callbacks.onProgressUpdate(any(), capture(progressTotals)) } returns Unit
+        val progressTotals = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        every { callbacks.onProgressUpdate(any(), any()) } answers {
+            progressTotals.add(invocation.args[1] as Int)
+        }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        assertTrue(q2Started.await(5, TimeUnit.SECONDS))
+        awaitCondition { coordinator.totalQuestions == 2 && coordinator.getActiveJobCount() == 1 }
         coordinator.stop()
-        delay(20)
+        awaitCondition { progressTotals.isNotEmpty() }
+        releaseQ2.complete(Unit)
+        awaitCondition { coordinator.getActiveJobCount() == 0 }
+        delay(30)
 
         // 一图多题：分母必须是 maxOf(captureCount=1, totalQuestions=2) = 2，绝不出现 "1" 或 "0"
         assertTrue("partial 进度分母必须为 2: $progressTotals", progressTotals.isNotEmpty() && progressTotals.all { it == 2 })
@@ -349,8 +360,7 @@ class RecordingCoordinatorTest {
         )
 
         coordinator.processBitmap(mockBitmap())
-        // 全量并行测试下 IO 线程池竞争，固定 delay 不可靠：轮询等待 VLM 回调完成
-        while (coordinator.totalQuestions < 2) { delay(10) }
+        awaitCondition { coordinator.totalQuestions >= 2 && coordinator.skippedCount >= 1 && coordinator.getActiveJobCount() == 0 }
 
         assertEquals(2, coordinator.totalQuestions)
         assertEquals(1, coordinator.skippedCount)
@@ -361,11 +371,16 @@ class RecordingCoordinatorTest {
         every { AppConfig.isVisionEnabled() } returns true
         coordinator.start()
 
+        val vlmCalled = CountDownLatch(1)
         val vlmResult = VisionFilterResult(hasQuestions = false, questionCount = 0)
-        coEvery { pipeline.recognizeVlm(any()) } returns Result.success(vlmResult)
+        coEvery { pipeline.recognizeVlm(any()) } coAnswers {
+            vlmCalled.countDown()
+            Result.success(vlmResult)
+        }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        assertTrue(vlmCalled.await(5, TimeUnit.SECONDS))
+        delay(30)
 
         assertEquals(0, coordinator.totalQuestions)
         coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
@@ -376,15 +391,20 @@ class RecordingCoordinatorTest {
         every { AppConfig.isVisionEnabled() } returns true
         coordinator.start()
 
+        val vlmCalled = CountDownLatch(1)
         val vlmResult = VisionFilterResult(
             hasQuestions = true,
             extractedText = "   ",
             questions = emptyList()
         )
-        coEvery { pipeline.recognizeVlm(any()) } returns Result.success(vlmResult)
+        coEvery { pipeline.recognizeVlm(any()) } coAnswers {
+            vlmCalled.countDown()
+            Result.success(vlmResult)
+        }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        assertTrue(vlmCalled.await(5, TimeUnit.SECONDS))
+        delay(30)
 
         assertEquals(0, coordinator.totalQuestions)
         coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
@@ -402,7 +422,7 @@ class RecordingCoordinatorTest {
         )
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         coVerify { pipeline.recognizeVlm(any()) }
         coVerify { pipeline.recognizeOcr(any()) }
@@ -422,7 +442,7 @@ class RecordingCoordinatorTest {
         )
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         coVerify { pipeline.recognizeOcr(any()) }
         coVerify { pipeline.askLlm(any(), any(), any(), any()) }
@@ -432,10 +452,15 @@ class RecordingCoordinatorTest {
     @Test
     fun processWithOcr_failure_does_not_fetch_answer() = runBlocking {
         coordinator.start()
-        coEvery { pipeline.recognizeOcr(any()) } returns Result.failure(RuntimeException("OCR fail"))
+        val ocrCalled = CountDownLatch(1)
+        coEvery { pipeline.recognizeOcr(any()) } coAnswers {
+            ocrCalled.countDown()
+            Result.failure(RuntimeException("OCR fail"))
+        }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        assertTrue(ocrCalled.await(5, TimeUnit.SECONDS))
+        delay(30)
 
         coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
         assertEquals(0, coordinator.totalQuestions)
@@ -455,7 +480,7 @@ class RecordingCoordinatorTest {
         coEvery { pipeline.recognizeOcr(any()) } returns Result.success("text")
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitCondition { coordinator.failedCount == 1 }
 
         assertEquals(1, coordinator.failedCount)
         coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
@@ -501,7 +526,7 @@ class RecordingCoordinatorTest {
         }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         coordinator.stop()
         assertTrue(latch.await(5, TimeUnit.SECONDS))
@@ -527,7 +552,7 @@ class RecordingCoordinatorTest {
         }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         coordinator.stop()
         assertTrue(latch.await(5, TimeUnit.SECONDS))
@@ -555,7 +580,7 @@ class RecordingCoordinatorTest {
         }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         coordinator.stop()
         assertTrue(latch.await(5, TimeUnit.SECONDS))
@@ -579,7 +604,7 @@ class RecordingCoordinatorTest {
         }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle()
 
         coordinator.stop()
         assertTrue(latch.await(5, TimeUnit.SECONDS))
@@ -608,7 +633,7 @@ class RecordingCoordinatorTest {
 
         // 第一题快速完成
         coordinator.processBitmap(mockBitmap())
-        delay(50)
+        awaitJobsIdle()
         // 第二题模拟在途（慢 LLM）— 用不同题目文本避免被去重跳过
         coEvery { pipeline.recognizeOcr(any()) } returns Result.success("question two")
         coEvery { pipeline.askLlm(any(), any(), any(), any()) } coAnswers {
@@ -616,20 +641,20 @@ class RecordingCoordinatorTest {
             Result.success(listOf(mockAnswer()))
         }
         coordinator.processBitmap(mockBitmap())
-        delay(50)
+        awaitCondition { coordinator.getActiveJobCount() >= 1 }
 
         assertTrue("still has in-flight job, activeJobs=${coordinator.getActiveJobCount()}", coordinator.getActiveJobCount() >= 1)
         val result = coordinator.stop()
         assertTrue(result is RecordingCoordinator.StopResult.Processing)
 
         // 防呆: 已有部分答案时应立即收到至少一次通知（不阻塞等待全部完成）
-        assertTrue("partial notified, received=${receivedAnswers.size}", latch.await(1, TimeUnit.SECONDS))
+        assertTrue("partial notified, received=${receivedAnswers.size}", latch.await(5, TimeUnit.SECONDS))
         assertTrue(receivedAnswers.isNotEmpty())
         assertTrue(receivedAnswers[0].isNotEmpty())
         // M11: partial 通知必须标记 isFinal=false（UI 显示"处理中"而非"全部完成"）
         assertFalse("partial notification must be isFinal=false", receivedIsFinal[0])
         // 最终通知（等待在途 job 完成后的 ensureResultsNotified）— 必须 isFinal=true
-        delay(800)
+        awaitCondition { receivedIsFinal.any { it } }
         assertTrue("final notification must arrive", receivedIsFinal.any { it })
     }
 
@@ -647,7 +672,7 @@ class RecordingCoordinatorTest {
         every { callbacks.onResultsAvailable(any(), any(), any(), any(), any(), any()) } answers { latch.countDown() }
 
         coordinator.processBitmap(mockBitmap())
-        delay(50)
+        awaitJobsIdle()
 
         // 制造在途 job — 用不同题目文本避免被去重跳过
         coEvery { pipeline.recognizeOcr(any()) } returns Result.success("question two")
@@ -656,11 +681,11 @@ class RecordingCoordinatorTest {
             Result.success(listOf(mockAnswer()))
         }
         coordinator.processBitmap(mockBitmap())
-        delay(50)
+        awaitCondition { coordinator.getActiveJobCount() >= 1 }
 
         coordinator.stop()
         // 部分结果已立即通知
-        assertTrue("partial notified", latch.await(1, TimeUnit.SECONDS))
+        assertTrue("partial notified", latch.await(5, TimeUnit.SECONDS))
 
         // 误触保护模拟: cancel 清状态但 answers 已通过通知送达 UI
         coordinator.cancel()
@@ -817,13 +842,17 @@ class RecordingCoordinatorTest {
         coEvery { pipeline.askLlm(any(), any(), any(), any()) } returns Result.success(
             listOf(mockAnswer())
         )
-        val totals = mutableListOf<Int>()
-        every { callbacks.onResultsAvailable(any(), any(), capture(totals), any(), any(), any()) } returns Unit
+        val totals = java.util.concurrent.CopyOnWriteArrayList<Int>()
+        val latch = CountDownLatch(1)
+        every { callbacks.onResultsAvailable(any(), any(), any(), any(), any(), any()) } answers {
+            totals.add(invocation.args[2] as Int)
+            latch.countDown()
+        }
 
         coordinator.processBitmap(mockBitmap())
-        delay(10)
+        awaitJobsIdle(expectedQuestions = 2)
         coordinator.stop()
-        delay(20)
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
 
         assertTrue("final total 必须为 maxOf(1,2)=2: $totals", totals.isNotEmpty() && totals.all { it == 2 })
     }

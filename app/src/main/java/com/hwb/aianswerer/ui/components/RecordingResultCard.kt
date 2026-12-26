@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,28 +22,42 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.R
+import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
+import kotlinx.coroutines.delay
 
 // ===== extracted from FloatingWindowContent.kt =====
 
@@ -86,16 +101,54 @@ internal fun RecordingResultCard(
     processedCount: Int = 0,
     totalCount: Int = 0,
     // 折叠功能：D 窗提供收起回调时，header 显示收起按钮（D 窗 → C 窗）
-    onCollapse: (() -> Unit)? = null
+    onCollapse: (() -> Unit)? = null,
+    // 悬浮窗内多轮追问状态与回调
+    followUpTurns: List<FollowUpTurn> = emptyList(),
+    isFollowUpLoading: Boolean = false,
+    followUpError: String? = null,
+    isFollowUpInputVisible: Boolean = false,
+    onToggleFollowUpInput: ((Boolean) -> Unit)? = null,
+    onFollowUpInputFocusChanged: ((Boolean) -> Unit)? = null,
+    onSubmitFollowUp: ((String) -> Unit)? = null
 ) {
     com.hwb.aianswerer.utils.AppLog.d("RRC", "RecordingResultCard: answers.size=${answers.size}")
     val cardR = FWDims.cardCornerRadius
     val cardShape = RoundedCornerShape(cardR)
 
+    val currentOnFollowUpInputFocusChanged by rememberUpdatedState(onFollowUpInputFocusChanged)
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    var draftQuestion by remember { mutableStateOf("") }
+    var hadFocus by remember(isFollowUpInputVisible) { mutableStateOf(false) }
+
     // Pagination state (always show expanded content, no collapse/expand toggle)
     val itemsPerPage = 1
     var curPage by remember { mutableStateOf(0) }
     LaunchedEffect(answers.size) { curPage = 0 }
+    LaunchedEffect(answers) { draftQuestion = "" }
+
+    // 卡片销毁（关闭或收起 D 窗）时始终通知 WindowManager 恢复 FLAG_NOT_FOCUSABLE
+    DisposableEffect(Unit) {
+        onDispose {
+            currentOnFollowUpInputFocusChanged?.invoke(false)
+        }
+    }
+
+    // 展开追问输入时先去掉 FLAG_NOT_FOCUSABLE，再请求焦点唤起软键盘；收起时清焦并恢复不可聚焦
+    LaunchedEffect(isFollowUpInputVisible) {
+        if (isFollowUpInputVisible) {
+            currentOnFollowUpInputFocusChanged?.invoke(true)
+            delay(60)
+            try {
+                focusRequester.requestFocus()
+            } catch (_: IllegalStateException) {
+                // 输入框可能在延迟期间被收起或移除
+            }
+        } else {
+            focusManager.clearFocus(force = true)
+            currentOnFollowUpInputFocusChanged?.invoke(false)
+        }
+    }
     val totalPages = (answers.size + itemsPerPage - 1) / itemsPerPage
     val pageAnswers = answers.drop(curPage * itemsPerPage).take(itemsPerPage)
 
@@ -215,6 +268,239 @@ internal fun RecordingResultCard(
                             Text("${stringResource(R.string.float_next_page)} ▶", style = DW.LabelMedium.copy(color = t.ac.copy(alpha = 0.3f)), modifier = Modifier.padding(8.dp))
                         }
                     }
+                }
+
+                // ── 多轮追问记录 ──
+                if (followUpTurns.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    followUpTurns.forEach { turn ->
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 3.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (t.isLight) Color.White.copy(alpha = 0.72f)
+                                    else Color.White.copy(alpha = 0.05f)
+                                )
+                                .border(
+                                    0.5.dp,
+                                    t.p.copy(alpha = if (t.isLight) 0.18f else 0.22f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .padding(10.dp)
+                        ) {
+                            Column {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(t.p.copy(alpha = if (t.isLight) 0.10f else 0.16f))
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "追问：${turn.question}",
+                                            style = DW.LabelSmall.copy(
+                                                color = t.p,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    CopyBtn(t, onCopy = { onCopyAnswer(turn.answer) })
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = turn.answer,
+                                    style = DW.BodySmall.copy(color = t.ob)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ── 追问加载提示 ──
+                if (isFollowUpLoading) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(t.p.copy(alpha = if (t.isLight) 0.06f else 0.10f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 1.5.dp,
+                            color = t.p
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "追问思考中…",
+                            style = DW.LabelSmall.copy(color = t.osv)
+                        )
+                    }
+                }
+
+                // ── 追问错误提示 ──
+                if (!followUpError.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(t.err.copy(alpha = if (t.isLight) 0.08f else 0.14f))
+                            .border(0.5.dp, t.err.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = followUpError,
+                            style = DW.LabelSmall.copy(color = t.err)
+                        )
+                    }
+                }
+
+                // ── 追问触发按钮 / 内联输入框 ──
+                if (onSubmitFollowUp != null && !isProcessing) {
+                    Spacer(Modifier.height(8.dp))
+                    if (!isFollowUpInputVisible) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Bouncy(onClick = { onToggleFollowUpInput?.invoke(true) }) {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(t.p.copy(alpha = if (t.isLight) 0.12f else 0.18f))
+                                        .border(0.5.dp, t.p.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "💬 继续追问",
+                                        style = DW.LabelMedium.copy(
+                                            color = t.p,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val submitDraft: () -> Unit = {
+                            val trimmed = draftQuestion.trim()
+                            if (trimmed.isNotBlank() && !isFollowUpLoading) {
+                                draftQuestion = ""
+                                hadFocus = false
+                                focusManager.clearFocus(force = true)
+                                currentOnFollowUpInputFocusChanged?.invoke(false)
+                                onSubmitFollowUp(trimmed)
+                            }
+                        }
+                        val canSend = draftQuestion.isNotBlank() && !isFollowUpLoading
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (t.isLight) Color.White.copy(alpha = 0.88f)
+                                    else Color.White.copy(alpha = 0.08f)
+                                )
+                                .border(
+                                    1.dp,
+                                    t.p.copy(alpha = if (t.isLight) 0.28f else 0.35f),
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(vertical = 4.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                if (draftQuestion.isEmpty()) {
+                                    Text(
+                                        text = "输入追问内容…",
+                                        style = DW.BodySmall.copy(color = t.osv.copy(alpha = 0.65f))
+                                    )
+                                }
+                                BasicTextField(
+                                    value = draftQuestion,
+                                    onValueChange = { draftQuestion = it },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .focusRequester(focusRequester)
+                                        .onFocusChanged { state ->
+                                            if (state.isFocused) {
+                                                hadFocus = true
+                                                currentOnFollowUpInputFocusChanged?.invoke(true)
+                                            } else if (hadFocus) {
+                                                hadFocus = false
+                                                currentOnFollowUpInputFocusChanged?.invoke(false)
+                                            }
+                                        },
+                                    enabled = !isFollowUpLoading,
+                                    singleLine = true,
+                                    textStyle = DW.BodySmall.copy(color = t.ob),
+                                    cursorBrush = SolidColor(t.p),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                                    keyboardActions = KeyboardActions(onSend = { submitDraft() })
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (canSend) t.p
+                                        else t.ac.copy(alpha = 0.12f)
+                                    )
+                                    .clickable(enabled = canSend) { submitDraft() }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "发送",
+                                    style = DW.LabelSmall.copy(
+                                        color = if (canSend) Color.White else t.osv.copy(alpha = 0.45f),
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Box(
+                                Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(t.ac.copy(alpha = 0.08f))
+                                    .clickable {
+                                        hadFocus = false
+                                        focusManager.clearFocus(force = true)
+                                        currentOnFollowUpInputFocusChanged?.invoke(false)
+                                        onToggleFollowUpInput?.invoke(false)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "✕",
+                                    style = DW.LabelSmall.copy(
+                                        color = t.osv,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
                 }
             }
         }

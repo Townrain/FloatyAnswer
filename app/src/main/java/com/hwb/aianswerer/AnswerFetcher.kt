@@ -5,6 +5,7 @@ import com.hwb.aianswerer.api.vision.SeparatedQuestion
 import com.hwb.aianswerer.api.vision.VisionFilterResult
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
+import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.ui.components.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
@@ -27,6 +28,12 @@ import java.util.concurrent.atomic.AtomicInteger
 sealed class AnswerResult {
     data class Success(val answers: List<AIAnswer>) : AnswerResult()
     data class Error(val message: String) : AnswerResult()
+}
+
+/** Outcome of an in-overlay follow-up Q&A request. */
+sealed class FollowUpResult {
+    data class Success(val answer: String) : FollowUpResult()
+    data class Error(val message: String) : FollowUpResult()
 }
 
 // ── UI callbacks (all run on Main) ─────────────────────────────────────
@@ -113,6 +120,51 @@ class AnswerFetcher(
                     AppLog.e("AnswerFetcher", "fetchAnswer unexpected: ${e.message}", e)
                     callback(AnswerResult.Error("获取答案失败: ${e.message ?: ""}"))
                 }
+            }
+        }
+    }
+
+    /** Cancellable follow-up Q&A request. Reports result through [callback]. */
+    fun fetchFollowUp(
+        originalContext: String,
+        history: List<FollowUpTurn>,
+        followUpQuestion: String,
+        callback: (FollowUpResult) -> Unit
+    ) {
+        scope.launch {
+            try {
+                if (!OpenAIClient.isNetworkAvailable()) {
+                    callback(FollowUpResult.Error("网络不可用"))
+                    return@launch
+                }
+
+                val result = withTimeoutOrNull(ANSWER_TIMEOUT_MS) {
+                    pipeline.askFollowUp(originalContext, history, followUpQuestion)
+                }
+                if (result == null) {
+                    AppLog.e("AnswerFetcher", "fetchFollowUp timed out after ${ANSWER_TIMEOUT_MS}ms")
+                    callback(FollowUpResult.Error("追问超时，请重试"))
+                    return@launch
+                }
+
+                result
+                    .onSuccess { answer ->
+                        if (answer.isBlank()) {
+                            AppLog.w("AnswerFetcher", "empty answer from follow-up path")
+                            callback(FollowUpResult.Error("未获取到回复"))
+                        } else {
+                            callback(FollowUpResult.Success(answer))
+                        }
+                    }
+                    .onFailure { error ->
+                        AppLog.e("AnswerFetcher", "follow-up request failed: ${error.message}", error)
+                        callback(FollowUpResult.Error("追问失败: ${error.message ?: ""}"))
+                    }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("AnswerFetcher", "fetchFollowUp unexpected: ${e.message}", e)
+                callback(FollowUpResult.Error("追问失败: ${e.message ?: ""}"))
             }
         }
     }

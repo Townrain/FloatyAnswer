@@ -10,6 +10,7 @@ import com.hwb.aianswerer.api.vision.VisionFilterResult
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
+import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.models.formatAnswerWithConfig
 import com.hwb.aianswerer.ui.components.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
@@ -115,6 +116,61 @@ class FloatingWindowViewModel : ViewModel() {
     var paginatedAnswers = mutableStateOf<List<Pair<Int, String>>>(emptyList())
     var paginatedCopyTexts = mutableStateOf<List<Pair<Int, String>>>(emptyList())
 
+    // ===== In-overlay follow-up Q&A state =====
+    var followUpTurns = mutableStateOf<List<FollowUpTurn>>(emptyList())
+    var isFollowUpLoading = mutableStateOf(false)
+    var followUpError = mutableStateOf<String?>(null)
+    var isFollowUpInputVisible = mutableStateOf(false)
+
+    fun resetFollowUpState() {
+        followUpTurns.value = emptyList()
+        isFollowUpLoading.value = false
+        followUpError.value = null
+        isFollowUpInputVisible.value = false
+    }
+
+    internal fun buildFollowUpContext(): String {
+        val entries = when {
+            paginatedAnswers.value.isNotEmpty() -> paginatedAnswers.value
+            recordingAnswers.value.isNotEmpty() -> recordingAnswers.value
+            else -> return answerText.value.orEmpty()
+        }
+        return if (entries.size == 1) {
+            entries.first().second
+        } else {
+            entries.joinToString("\n\n") { (idx, text) -> "第 $idx 题：\n$text" }
+        }
+    }
+
+    fun submitFollowUp(question: String, contextOverride: String? = null) {
+        val trimmed = question.trim()
+        if (trimmed.isBlank() || isFollowUpLoading.value) return
+        val fetcher = answerFetcher ?: return
+        val gen = captureGeneration
+        val context = contextOverride?.takeIf { it.isNotBlank() } ?: buildFollowUpContext()
+        val historySnapshot = followUpTurns.value.toList()
+        isFollowUpLoading.value = true
+        followUpError.value = null
+        fetcher.fetchFollowUp(context, historySnapshot, trimmed) { result ->
+            vmScope.launch {
+                if (!isCurrentGeneration(gen)) {
+                    AppLog.d("VM", "drop stale follow-up result (gen=$gen, current=$captureGeneration)")
+                    return@launch
+                }
+                isFollowUpLoading.value = false
+                when (result) {
+                    is FollowUpResult.Success -> {
+                        followUpTurns.value = followUpTurns.value + FollowUpTurn(trimmed, result.answer)
+                        followUpError.value = null
+                    }
+                    is FollowUpResult.Error -> {
+                        followUpError.value = result.message
+                    }
+                }
+            }
+        }
+    }
+
     // ===== RecordingCoordinator.Callbacks =====
     val recordingCallbacks = object : RecordingCoordinator.Callbacks {
         override fun onError(message: String) { ctx?.showErrorToUser(message) }
@@ -142,6 +198,7 @@ class FloatingWindowViewModel : ViewModel() {
             if (!isImageResultActive.value) {
                 AppLog.d("VM", "drop image result: no active image result window"); return
             }
+            resetFollowUpState()
             val autoCopy = AppConfig.getAutoCopy()
             // Reuse the existing answer display pipeline
             // NOTE: paginatedAnswers MUST be set BEFORE showAnswer, otherwise
@@ -262,6 +319,7 @@ class FloatingWindowViewModel : ViewModel() {
             }
             // S3: 新捕获开始即递增代次，让仍在途的旧 fetch/录制回调立即失效
             nextGeneration()
+            resetFollowUpState()
             // m5: 普通截图开始 → 关闭多图结果窗口，与 handleAnswerSuccess/startRecording 对齐
             isImageResultActive.value = false
             answerText.value = null
@@ -298,6 +356,7 @@ class FloatingWindowViewModel : ViewModel() {
     private suspend fun handleAnswerSuccess(aiAnswers: List<AIAnswer>, autoCopy: Boolean) {
         val showQuestion = AppConfig.getShowAnswerCardQuestion()
         val showOptions = AppConfig.getShowAnswerCardOptions()
+        resetFollowUpState()
         // P0-5: 普通答题开始展示 → 关闭多图结果窗口，旧多图结果到达时被 onResult 守卫丢弃
         isImageResultActive.value = false
         paginatedAnswers.value = aiAnswers.mapIndexed { index, answer ->
@@ -342,6 +401,7 @@ class FloatingWindowViewModel : ViewModel() {
         currentFetchJob = null
         // M8: 录制开始 = 新代次，使此前的普通 fetch 结果失效；录制结果回调校验此代次
         recordingGeneration = nextGeneration()
+        resetFollowUpState()
         // P0-5: 录制开始 → 关闭多图结果窗口，旧多图结果到达时被 onResult 守卫丢弃
         isImageResultActive.value = false
         recorder.start()
@@ -423,6 +483,7 @@ class FloatingWindowViewModel : ViewModel() {
             isProcessingRecording.value = false
             return
         }
+        resetFollowUpState()
         recordingAnswers.value = answers
         recordingCopyTexts.value = copyTexts
         // P1-2b: 最终/partial 通知的 total 同样钳制卡片 header 分母

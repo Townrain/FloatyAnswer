@@ -2,7 +2,6 @@ package com.hwb.aianswerer
 
 import android.content.Context
 import android.graphics.PixelFormat
-import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
@@ -13,12 +12,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.EnumMap
 
 /**
- * 悬浮窗管理 — 三窗口（A=Pill, B=Toggles, C=Card）的创建、位置、动画操作。
+ * 悬浮窗管理 — 多窗口（A=Pill, B=Toggles, C=Card, D=Detail, E=DismissZone）的创建、位置、焦点与动画操作。
  *
  * 不管 Compose 内容是什么，不管答题业务逻辑。
- * 只负责把 ComposeView 贴到屏幕上，并响应位置/大小变化。
+ * 只负责把 ComposeView 贴到屏幕上，并响应位置/大小/焦点变化。
  */
 class FloatingWindowManager(private val context: Context) {
     val windowManager: WindowManager =
@@ -26,17 +26,56 @@ class FloatingWindowManager(private val context: Context) {
 
     private var animJob: Job? = null
 
-    enum class WindowId { A, B, C, D }
+    enum class WindowId { A, B, C, D, E }
 
-    var aParams: WindowManager.LayoutParams? = null
-    var bParams: WindowManager.LayoutParams? = null
-    var cParams: WindowManager.LayoutParams? = null
-    var dParams: WindowManager.LayoutParams? = null
+    private class WindowSlot(
+        var view: View? = null,
+        var params: WindowManager.LayoutParams? = null
+    )
 
-    var aView: View? = null
-    var bView: View? = null
-    var cView: View? = null
-    var dView: View? = null
+    private val slots: EnumMap<WindowId, WindowSlot> =
+        EnumMap<WindowId, WindowSlot>(WindowId::class.java).apply {
+            WindowId.entries.forEach { put(it, WindowSlot()) }
+        }
+
+    private fun slot(id: WindowId): WindowSlot = slots.getValue(id)
+
+    private fun findSlotByView(view: View?): WindowSlot? {
+        if (view == null) return null
+        return slots.values.firstOrNull { it.view == view }
+    }
+
+    var aParams: WindowManager.LayoutParams?
+        get() = slot(WindowId.A).params
+        set(value) { slot(WindowId.A).params = value }
+    var bParams: WindowManager.LayoutParams?
+        get() = slot(WindowId.B).params
+        set(value) { slot(WindowId.B).params = value }
+    var cParams: WindowManager.LayoutParams?
+        get() = slot(WindowId.C).params
+        set(value) { slot(WindowId.C).params = value }
+    var dParams: WindowManager.LayoutParams?
+        get() = slot(WindowId.D).params
+        set(value) { slot(WindowId.D).params = value }
+    var eParams: WindowManager.LayoutParams?
+        get() = slot(WindowId.E).params
+        set(value) { slot(WindowId.E).params = value }
+
+    var aView: View?
+        get() = slot(WindowId.A).view
+        set(value) { slot(WindowId.A).view = value }
+    var bView: View?
+        get() = slot(WindowId.B).view
+        set(value) { slot(WindowId.B).view = value }
+    var cView: View?
+        get() = slot(WindowId.C).view
+        set(value) { slot(WindowId.C).view = value }
+    var dView: View?
+        get() = slot(WindowId.D).view
+        set(value) { slot(WindowId.D).view = value }
+    var eView: View?
+        get() = slot(WindowId.E).view
+        set(value) { slot(WindowId.E).view = value }
 
     // ── Layout params factory ────────────────────────────────────────
 
@@ -47,10 +86,31 @@ class FloatingWindowManager(private val context: Context) {
         isStealth: Boolean
     ): WindowManager.LayoutParams {
         val density = context.resources.displayMetrics.density
+        val secureFlag = if (isStealth) WindowManager.LayoutParams.FLAG_SECURE else 0
+
+        if (windowId == WindowId.E) {
+            val eFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                secureFlag
+            return WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                eFlags,
+                PixelFormat.TRANSLUCENT
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                x = 0
+                y = 0
+                if (isStealth) alpha = Constants.STEALTH_ALPHA
+            }
+        }
+
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            (if (isStealth) WindowManager.LayoutParams.FLAG_SECURE else 0)
+            secureFlag
 
         val (width, height) = when (windowId) {
             WindowId.A -> {
@@ -72,6 +132,9 @@ class FloatingWindowManager(private val context: Context) {
                 // Window D: 宽度同 C，高度 WRAP_CONTENT（同上，自动包裹答案内容）
                 (FWDims.cardWidthDp.value * density).toInt() to WindowManager.LayoutParams.WRAP_CONTENT
             }
+            WindowId.E -> {
+                WindowManager.LayoutParams.MATCH_PARENT to WindowManager.LayoutParams.WRAP_CONTENT
+            }
         }
 
         return WindowManager.LayoutParams(
@@ -88,94 +151,45 @@ class FloatingWindowManager(private val context: Context) {
         }
     }
 
-    // ── Attach ───────────────────────────────────────────────────────
+    // ── Unified slot API ─────────────────────────────────────────────
 
-    fun attachA(view: View, params: WindowManager.LayoutParams) {
+    fun attach(id: WindowId, view: View, params: WindowManager.LayoutParams) {
         // 先 addView 成功后赋值，避免 addView 失败后字段残留导致状态不一致（S4）
         windowManager.addView(view, params)
-        aView = view
-        aParams = params
+        val target = slot(id)
+        target.view = view
+        target.params = params
     }
 
-    fun attachB(view: View, params: WindowManager.LayoutParams) {
-        windowManager.addView(view, params)
-        bView = view
-        bParams = params
-    }
-
-    fun attachC(view: View, params: WindowManager.LayoutParams) {
-        windowManager.addView(view, params)
-        cView = view
-        cParams = params
-    }
-
-    fun attachD(view: View, params: WindowManager.LayoutParams) {
-        windowManager.addView(view, params)
-        dView = view
-        dParams = params
-    }
-
-    // ── Detach ──────────────────────────────────────────────────────
-
-    fun detachA() {
-        animJob?.cancel()
-        aView?.let { view ->
-            try { windowManager.removeView(view) } catch (e: Exception) { AppLog.e("FWM", "detachA failed", e) }
+    fun detach(id: WindowId) {
+        if (id == WindowId.A) {
+            animJob?.cancel()
         }
-        aView = null
-        aParams = null
-    }
-
-    fun detachB() {
-        bView?.let { view ->
-            try { windowManager.removeView(view) } catch (e: Exception) { AppLog.e("FWM", "detachB failed", e) }
+        val target = slot(id)
+        target.view?.let { view ->
+            try {
+                windowManager.removeView(view)
+            } catch (e: Exception) {
+                AppLog.e("FWM", "detach($id) failed", e)
+            }
         }
-        bView = null
-        bParams = null
+        target.view = null
+        target.params = null
     }
 
-    fun detachC() {
-        cView?.let { view ->
-            try { windowManager.removeView(view) } catch (e: Exception) { AppLog.e("FWM", "detachC failed", e) }
-        }
-        cView = null
-        cParams = null
-    }
-
-    fun detachD() {
-        dView?.let { view ->
-            try { windowManager.removeView(view) } catch (e: Exception) { AppLog.e("FWM", "detachD failed", e) }
-        }
-        dView = null
-        dParams = null
-    }
-
-    // ── Per-window layout update ─────────────────────────────────────
-
-    fun updateLayoutA(
-        windowX: Int, windowY: Int, width: Int, height: Int,
-        alpha: Float, screenW: Float, screenH: Float
+    fun updateLayout(
+        id: WindowId,
+        windowX: Int,
+        windowY: Int,
+        width: Int,
+        height: Int,
+        alpha: Float,
+        screenW: Float,
+        screenH: Float
     ) {
-        val view = aView ?: return
-        val p = aParams ?: return
-        p.width = width
-        p.height = height
-        p.x = windowX.coerceIn(0, maxOf(0, screenW.toInt() - p.width))
-        p.y = windowY.coerceIn(0, maxOf(0, screenH.toInt() - p.height))
-        p.alpha = alpha
-        try {
-            windowManager.updateViewLayout(view, p)
-        } catch (e: Exception) {
-            AppLog.e("FWM", "updateLayoutA failed", e)
-        }
-    }
-
-    fun updateLayoutB(
-        windowX: Int, windowY: Int, width: Int, height: Int,
-        alpha: Float, screenW: Float, screenH: Float
-    ) {
-        val view = bView ?: return
-        val p = bParams ?: return
+        val target = slot(id)
+        val view = target.view ?: return
+        val p = target.params ?: return
         p.width = width
         p.height = height
         val clampW = if (p.width > 0) p.width else 0
@@ -186,58 +200,107 @@ class FloatingWindowManager(private val context: Context) {
         try {
             windowManager.updateViewLayout(view, p)
         } catch (e: Exception) {
-            AppLog.e("FWM", "updateLayoutB failed", e)
+            AppLog.e("FWM", "updateLayout($id) failed", e)
         }
     }
+
+    fun getView(id: WindowId): View? = slot(id).view
+
+    fun getParams(id: WindowId): WindowManager.LayoutParams? = slot(id).params
+
+    // ── Dynamic keyboard focus toggle (EasyFloat style) ──────────────
+
+    fun setWindowFocusable(windowId: WindowId, focusable: Boolean): Boolean {
+        val target = slot(windowId)
+        val view = target.view ?: return false
+        val params = target.params ?: return false
+
+        if (focusable) {
+            params.flags = (params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()) or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            @Suppress("DEPRECATION")
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE
+        } else {
+            params.flags = params.flags or
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+            params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
+        }
+
+        return try {
+            windowManager.updateViewLayout(view, params)
+            true
+        } catch (e: Exception) {
+            AppLog.e("FWM", "setWindowFocusable($windowId, $focusable) failed", e)
+            false
+        }
+    }
+
+    fun isWindowFocusable(windowId: WindowId): Boolean {
+        val target = slot(windowId)
+        if (target.view == null) return false
+        val params = target.params ?: return false
+        return (params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0
+    }
+
+    // ── Attach (per-window delegates) ────────────────────────────────
+
+    fun attachA(view: View, params: WindowManager.LayoutParams) = attach(WindowId.A, view, params)
+
+    fun attachB(view: View, params: WindowManager.LayoutParams) = attach(WindowId.B, view, params)
+
+    fun attachC(view: View, params: WindowManager.LayoutParams) = attach(WindowId.C, view, params)
+
+    fun attachD(view: View, params: WindowManager.LayoutParams) = attach(WindowId.D, view, params)
+
+    fun attachE(view: View, params: WindowManager.LayoutParams) = attach(WindowId.E, view, params)
+
+    // ── Detach (per-window delegates) ────────────────────────────────
+
+    fun detachA() = detach(WindowId.A)
+
+    fun detachB() = detach(WindowId.B)
+
+    fun detachC() = detach(WindowId.C)
+
+    fun detachD() = detach(WindowId.D)
+
+    fun detachE() = detach(WindowId.E)
+
+    // ── Per-window layout update delegates ───────────────────────────
+
+    fun updateLayoutA(
+        windowX: Int, windowY: Int, width: Int, height: Int,
+        alpha: Float, screenW: Float, screenH: Float
+    ) = updateLayout(WindowId.A, windowX, windowY, width, height, alpha, screenW, screenH)
+
+    fun updateLayoutB(
+        windowX: Int, windowY: Int, width: Int, height: Int,
+        alpha: Float, screenW: Float, screenH: Float
+    ) = updateLayout(WindowId.B, windowX, windowY, width, height, alpha, screenW, screenH)
 
     fun updateLayoutC(
         windowX: Int, windowY: Int, width: Int, height: Int,
         alpha: Float, screenW: Float, screenH: Float
-    ) {
-        val view = cView ?: return
-        val p = cParams ?: return
-        p.width = width
-        p.height = height
-        p.x = windowX.coerceIn(0, maxOf(0, screenW.toInt() - p.width))
-        p.y = windowY.coerceIn(0, maxOf(0, screenH.toInt() - p.height))
-        p.alpha = alpha
-        try {
-            windowManager.updateViewLayout(view, p)
-        } catch (e: Exception) {
-            AppLog.e("FWM", "updateLayoutC failed", e)
-        }
-    }
+    ) = updateLayout(WindowId.C, windowX, windowY, width, height, alpha, screenW, screenH)
 
     fun updateLayoutD(
         windowX: Int, windowY: Int, width: Int, height: Int,
         alpha: Float, screenW: Float, screenH: Float
-    ) {
-        val view = dView ?: return
-        val p = dParams ?: return
-        p.width = width
-        p.height = height
-        p.x = windowX.coerceIn(0, maxOf(0, screenW.toInt() - p.width))
-        p.y = windowY.coerceIn(0, maxOf(0, screenH.toInt() - p.height))
-        p.alpha = alpha
-        try {
-            windowManager.updateViewLayout(view, p)
-        } catch (e: Exception) {
-            AppLog.e("FWM", "updateLayoutD failed", e)
-        }
-    }
+    ) = updateLayout(WindowId.D, windowX, windowY, width, height, alpha, screenW, screenH)
+
+    fun updateLayoutE(
+        windowX: Int, windowY: Int, width: Int, height: Int,
+        alpha: Float, screenW: Float, screenH: Float
+    ) = updateLayout(WindowId.E, windowX, windowY, width, height, alpha, screenW, screenH)
 
     // ── Batch operations ────────────────────────────────────────────
 
     /** Apply individual actions to matched windows by view identity. */
     fun applyToAllWindows(vararg views: Pair<View?, (WindowManager.LayoutParams) -> Unit>) {
         for ((view, action) in views) {
-            val p = when (view) {
-                aView -> aParams
-                bView -> bParams
-                cView -> cParams
-                dView -> dParams
-                else -> null
-            }
+            val p = findSlotByView(view)?.params
             if (view != null && p != null) {
                 action(p)
                 try {
@@ -252,16 +315,12 @@ class FloatingWindowManager(private val context: Context) {
     /** Add or remove FLAG_SECURE on all windows. */
     fun setAllFlagSecure(enabled: Boolean) {
         val flag = WindowManager.LayoutParams.FLAG_SECURE
-        listOfNotNull(
-            aView to aParams,
-            bView to bParams,
-            cView to cParams,
-            dView to dParams
-        ).forEach { (view, p) ->
-            val np = p ?: return@forEach
-            np.flags = if (enabled) np.flags or flag else np.flags and flag.inv()
+        slots.values.forEach { target ->
+            val view = target.view ?: return@forEach
+            val params = target.params ?: return@forEach
+            params.flags = if (enabled) params.flags or flag else params.flags and flag.inv()
             try {
-                windowManager.updateViewLayout(view, np)
+                windowManager.updateViewLayout(view, params)
             } catch (e: Exception) {
                 AppLog.e("FWM", "setAllFlagSecure failed", e)
             }
@@ -270,16 +329,12 @@ class FloatingWindowManager(private val context: Context) {
 
     /** Set alpha on all windows. */
     fun setAllAlpha(alpha: Float) {
-        listOfNotNull(
-            aView to aParams,
-            bView to bParams,
-            cView to cParams,
-            dView to dParams
-        ).forEach { (view, p) ->
-            val np = p ?: return@forEach
-            np.alpha = alpha
+        slots.values.forEach { target ->
+            val view = target.view ?: return@forEach
+            val params = target.params ?: return@forEach
+            params.alpha = alpha
             try {
-                windowManager.updateViewLayout(view, np)
+                windowManager.updateViewLayout(view, params)
             } catch (e: Exception) {
                 AppLog.e("FWM", "setAllAlpha failed", e)
             }
@@ -375,7 +430,7 @@ class FloatingWindowManager(private val context: Context) {
                     // keepTop: 顶部固定、底部随高度移动(从下往上收起/展开)
                     // 否则:底部固定(anchorY = 底部 y)、顶部随高度移动
                     val y = if (keepTop) anchorY else anchorY - h
-                    val p = when (view) {
+                    val p = if (view == null) null else when (view) {
                         dView -> dParams
                         cView -> cParams
                         else -> null
@@ -399,6 +454,7 @@ class FloatingWindowManager(private val context: Context) {
         }
         return job
     }
+
     // ── Backward compat delegates ───────────────────────────────────
 
     fun attach(view: View, params: WindowManager.LayoutParams) {
@@ -406,13 +462,7 @@ class FloatingWindowManager(private val context: Context) {
     }
 
     fun setAlpha(view: View?, alpha: Float) {
-        val p = when (view) {
-            aView -> aParams
-            bView -> bParams
-            cView -> cParams
-            dView -> dParams
-            else -> null
-        } ?: return
+        val p = findSlotByView(view)?.params ?: return
         p.alpha = alpha
         try {
             windowManager.updateViewLayout(view!!, p)
@@ -422,12 +472,8 @@ class FloatingWindowManager(private val context: Context) {
     }
 
     fun detach(view: View?) {
-        when (view) {
-            aView -> detachA()
-            bView -> detachB()
-            cView -> detachC()
-            dView -> detachD()
-            else -> {}
-        }
+        if (view == null) return
+        val id = slots.entries.firstOrNull { it.value.view == view }?.key ?: return
+        detach(id)
     }
 }

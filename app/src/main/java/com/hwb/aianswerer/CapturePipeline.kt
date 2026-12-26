@@ -5,6 +5,7 @@ import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.api.vision.VisionFilterResult
 import com.hwb.aianswerer.api.vision.VisionProviderFactory
 import com.hwb.aianswerer.models.AIAnswer
+import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.utils.AppLog
 
 /**
@@ -63,6 +64,13 @@ class CapturePipeline(
 
     /** 专职去重 LLM — 合并多页识别文本，去除相邻页重叠与识别噪声，输出完整干净文本 */
     suspend fun dedupeText(rawText: String): Result<String> = openAiClient.dedupeText(rawText)
+
+    /** 悬浮窗内多轮追问 — 基于原题目与解答及历史追问上下文获取 AI 回复 */
+    suspend fun askFollowUp(
+        originalContext: String,
+        history: List<FollowUpTurn>,
+        followUpQuestion: String
+    ): Result<String> = openAiClient.askFollowUp(originalContext, history, followUpQuestion)
 
     /** 调用大模型获取答案 */
     suspend fun askLlm(

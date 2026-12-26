@@ -4,6 +4,20 @@ All notable changes to FloatyAnswer will be documented in this file.
 
 ## [Unreleased]
 
+## [1.8.2] - 2026-12-27
+
+### Added
+- **In-overlay multi-turn follow-up Q&A with dynamic keyboard focus**: added an inline "Follow up" composer and multi-turn conversation bubbles inside the answer detail card (Window D), backed by streaming SSE follow-up requests with `captureGeneration` staleness protection; dynamically toggles `FLAG_NOT_FOCUSABLE` via `FloatingWindowManager.setWindowFocusable` while editing and unconditionally restores non-focusable state on submit, blur, collapse, close, or service teardown
+- **Bottom drag-to-close hotzone (Window E)**: dragging the floating pill reveals a frosted light/dark glass bottom dismiss target (`FLAG_NOT_TOUCHABLE`) with smooth proximity scaling, exit hysteresis, forgiving bottom-edge drop detection, and haptic feedback; releasing inside stops the floating service while releasing outside snaps back within safe bounds
+
+### Architecture & Improvements
+- **Compose overlay bridge & inset-aware proportional bounds**: extracted `ComposeOverlayHost` (`LifecycleOwner`, `ViewModelStoreOwner`, `SavedStateRegistryOwner`) and `OverlayBoundsResolver` (API 30+ `maximumWindowMetrics` + `windowInsets` for cutouts/status/navigation bars with API 29 fallback, plus proportional position remapping across orientation and foldable transitions)
+- **Pluggable drag strategies & unified window slot manager**: introduced `OverlayDragStrategy` (`EdgeSnapDragStrategy`, `FreeDragStrategy`, `LockedDragStrategy`) and consolidated A/B/C/D/E overlay lifecycle state inside `FloatingWindowManager` using `EnumMap<WindowId, WindowSlot>` with full backward compatibility
+
+### Fixed & Quality
+- Replaced deprecated `defaultDisplay.getRealMetrics` and `getParcelableExtra` calls in `FloatingWindowService` and eliminated all 19 `AutoboxingStateValueProperty` Android Lint warnings (down to 41 warnings, 0 errors)
+- Replaced timing-sensitive fixed `delay` waits in `RecordingCoordinatorTest` with deterministic condition waits and added 42 unit tests covering overlay foundation, dismiss-zone geometry, and follow-up Q&A
+
 ## [1.8.1] - 2026-12-26
 
 ### Added

@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ui.theme.*
 import kotlinx.coroutines.coroutineScope
@@ -113,18 +114,25 @@ fun WindowAContent(
     onLongPress: () -> Unit,
     onMove: (Float, Float) -> Unit,
     onDragEnd: (Boolean) -> Unit,
-    onMeasuredSize: (Float, Float) -> Unit
+    onMeasuredSize: (Float, Float) -> Unit,
+    onDragStart: () -> Unit = {},
+    onDragCancel: () -> Unit = {}
 ) {
     val t = sandboxTheme()
     var dragging by remember { mutableStateOf(false) }
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragCancel by rememberUpdatedState(onDragCancel)
     val currentIsLeftSide by rememberUpdatedState(isLeftSide)
 
     // Drag gesture — coexists with PillButton's tap/long-press via Bouncy
     val dragMod = Modifier.pointerInput(Unit) {
         detectDragGestures(
-            onDragStart = { dragging = true },
+            onDragStart = {
+                dragging = true
+                currentOnDragStart()
+            },
             onDrag = { change, dragAmount ->
                 change.consume()
                 currentOnMove(dragAmount.x, dragAmount.y)
@@ -133,7 +141,10 @@ fun WindowAContent(
                 dragging = false
                 currentOnDragEnd(currentIsLeftSide)
             },
-            onDragCancel = { dragging = false }
+            onDragCancel = {
+                dragging = false
+                currentOnDragCancel()
+            }
         )
     }
 
@@ -323,7 +334,15 @@ fun WindowDContent(
     onMeasuredHeight: (Float) -> Unit,
     cardAlpha: Float = 1.0f,
     // 折叠功能：收起回到紧凑 C 窗
-    onCollapse: (() -> Unit)? = null
+    onCollapse: (() -> Unit)? = null,
+    // 悬浮窗内多轮追问状态与回调
+    followUpTurns: List<FollowUpTurn> = emptyList(),
+    isFollowUpLoading: Boolean = false,
+    followUpError: String? = null,
+    isFollowUpInputVisible: Boolean = false,
+    onToggleFollowUpInput: ((Boolean) -> Unit)? = null,
+    onFollowUpInputFocusChanged: ((Boolean) -> Unit)? = null,
+    onSubmitFollowUp: ((String) -> Unit)? = null
 ) {
     val t = sandboxTheme()
     val scrollState = rememberScrollState()
@@ -363,7 +382,14 @@ fun WindowDContent(
                     recordingAnswers.isNotEmpty() -> recordingCaptureCount
                     else -> paginatedAnswers.size
                 },
-                onCollapse = onCollapse
+                onCollapse = onCollapse,
+                followUpTurns = followUpTurns,
+                isFollowUpLoading = isFollowUpLoading,
+                followUpError = followUpError,
+                isFollowUpInputVisible = isFollowUpInputVisible,
+                onToggleFollowUpInput = onToggleFollowUpInput,
+                onFollowUpInputFocusChanged = onFollowUpInputFocusChanged,
+                onSubmitFollowUp = onSubmitFollowUp
             )
         }
     }

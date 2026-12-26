@@ -16,6 +16,7 @@ import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.ChatMessage
 import com.hwb.aianswerer.models.ChatRequest
 import com.hwb.aianswerer.models.ChatResponse
+import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.models.ResponseFormat
 import com.hwb.aianswerer.models.ToolCall
 import com.hwb.aianswerer.models.ToolCallFunction
@@ -724,6 +725,142 @@ class OpenAIClient {
             Result.failure(e)
         } finally {
             AppLog.leave("API", "dedupeText", _start)
+        }
+    }
+
+    /**
+     * 悬浮窗内多轮追问：基于原题目与解答及历史追问上下文，直接流式返回纯文本/Markdown 辅导回复（不使用 JSON 包装）。
+     */
+    suspend fun askFollowUp(
+        originalContext: String,
+        history: List<FollowUpTurn>,
+        followUpQuestion: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val _start = System.currentTimeMillis()
+        val trimmedQuestion = followUpQuestion.trim()
+        AppLog.enter("API", "askFollowUp history=${history.size} qLen=${trimmedQuestion.length}")
+        try {
+            if (trimmedQuestion.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("追问内容不能为空"))
+            }
+
+            val apiUrl = AppConfig.getApiUrl()
+            val apiKey = AppConfig.getApiKey()
+            val modelName = AppConfig.getModelName()
+
+            if (!AppConfig.isApiConfigValid() || apiUrl.isBlank() || apiKey.isBlank() || modelName.isBlank()) {
+                AppLog.e("API", "askFollowUp config invalid")
+                return@withContext Result.failure(
+                    Exception(MyApplication.getString(R.string.error_api_config_invalid))
+                )
+            }
+
+            val outputLang = try {
+                AppConfig.getOutputLanguage().replace(" (VLM)", "").trim()
+            } catch (_: Exception) {
+                ""
+            }
+            val systemPrompt = buildString {
+                append("你是一位耐心的解题辅导助手。请基于下方原题目与解答，清晰、简洁地回答用户的追问。")
+                append("直接输出纯文本或 Markdown 回复，不要使用 JSON 包裹。")
+                if (outputLang.isNotBlank() &&
+                    outputLang != "中文" &&
+                    outputLang != "自动识别" &&
+                    outputLang != AppConfig.LANGUAGE_SYSTEM
+                ) {
+                    append("\n请用${outputLang}回答。")
+                }
+            }
+
+            val messages = mutableListOf<ChatMessage>().apply {
+                add(ChatMessage(role = "system", content = systemPrompt))
+                add(ChatMessage(role = "user", content = "【原题目与解答】\n$originalContext"))
+                history.forEach { turn ->
+                    add(ChatMessage(role = "user", content = turn.question))
+                    add(ChatMessage(role = "assistant", content = turn.answer))
+                }
+                add(ChatMessage(role = "user", content = trimmedQuestion))
+            }
+
+            val activeProviderId = com.hwb.aianswerer.providers.ProviderConfigResolver.resolveApiProvider()?.id
+            val modelOverride = ProviderStorage.findModelConfig(modelName, activeProviderId)
+            val effectiveTemp = modelOverride?.temperature ?: try {
+                AppConfig.getLlmTemperature()
+            } catch (_: Exception) {
+                0.7
+            }
+            val effectiveMaxTokens = modelOverride?.maxTokens ?: 4096
+            val effectiveReasoning = when (val effort = modelOverride?.reasoningEffort?.trim()) {
+                null, "" -> try { AppConfig.getReasoningEffort() } catch (_: Exception) { null }
+                "off" -> null
+                else -> effort
+            }
+
+            val chatRequest = ChatRequest(
+                model = modelName,
+                messages = messages,
+                temperature = effectiveTemp,
+                maxTokens = effectiveMaxTokens,
+                responseFormat = null,
+                reasoningEffort = effectiveReasoning,
+                stream = true,
+                tools = null,
+                toolChoice = null
+            )
+
+            val requestJson = gson.toJson(chatRequest)
+                // 移除以 null 值序列化的字段，避免 API 误解（如 reasoning_effort:null 被当作启用推理）
+                .replace(Regex(""",\s*"[^"]+":\s*null"""), "")
+            val requestBody = requestJson
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            val request = Request.Builder()
+                .url(apiUrl)
+                .addHeader("Authorization", "Bearer $apiKey")
+                .addHeader("Content-Type", "application/json")
+                .post(requestBody)
+                .build()
+
+            val streamResult = withTimeout(WITH_TIMEOUT_MS) {
+                client.newCall(request).awaitStreamContent()
+            }
+
+            val cleaned = sanitizeToolCallText(streamResult.content).trim()
+            if (cleaned.isBlank()) {
+                AppLog.w("API", "askFollowUp returned blank content after sanitization")
+                return@withContext Result.failure(
+                    IOException(MyApplication.getString(R.string.error_api_empty_stream))
+                )
+            }
+
+            AppLog.leave("API", "askFollowUp", _start)
+            Result.success(cleaned)
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            AppLog.e("API", "askFollowUp timeout after ${WITH_TIMEOUT_MS}ms")
+            Result.failure(IOException(MyApplication.getString(R.string.error_llm_timeout)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            val msg = e.message ?: ""
+            AppLog.e("API", "askFollowUp IOException: $msg")
+            val userMsg = when {
+                msg.contains("stream returned empty content") ->
+                    MyApplication.getString(R.string.error_api_empty_stream)
+                msg.startsWith("HTTP") -> {
+                    val code = msg.removePrefix("HTTP ").split(" ").firstOrNull()?.toIntOrNull() ?: 0
+                    MyApplication.getString(R.string.error_api_http_status, code)
+                }
+                msg.contains("Unable to resolve host") || msg.contains("UnknownHost") ->
+                    MyApplication.getString(R.string.error_api_unknown_host)
+                msg.contains("timeout") || msg.contains("timed out") ->
+                    MyApplication.getString(R.string.error_api_timeout)
+                msg.contains("SSL") || msg.contains("certificate") ->
+                    MyApplication.getString(R.string.error_api_ssl)
+                else -> MyApplication.getString(R.string.error_llm_unknown, msg)
+            }
+            Result.failure(IOException(userMsg))
+        } catch (e: Exception) {
+            AppLog.e("API", "askFollowUp unexpected: ${e.message}", e)
+            Result.failure(Exception(MyApplication.getString(R.string.error_llm_unknown, e.message ?: "未知错误")))
         }
     }
 
