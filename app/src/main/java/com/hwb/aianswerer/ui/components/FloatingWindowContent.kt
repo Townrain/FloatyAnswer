@@ -17,8 +17,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -69,8 +67,15 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
-import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.pointerInput
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.input.pointer.pointerInteropFilter
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import com.hwb.aianswerer.overlay.PillGestureStateMachine
+import kotlinx.coroutines.Job
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -101,6 +106,7 @@ import kotlin.math.min
  * Drag gestures are handled internally and reported via [onMove]/[onDragEnd] so
  * the service can reposition the underlying WindowManager window.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun WindowAContent(
     buttonSize: Int,
@@ -116,61 +122,156 @@ fun WindowAContent(
     onDragEnd: (Boolean) -> Unit,
     onMeasuredSize: (Float, Float) -> Unit,
     onDragStart: () -> Unit = {},
-    onDragCancel: () -> Unit = {}
+    onDragCancel: () -> Unit = {},
+    longPressDurationMs: Long = AppConfig.getLongPressDuration().toLong()
 ) {
     val t = sandboxTheme()
+    val density = LocalDensity.current
+    val hostView = LocalView.current
+    val scope = rememberCoroutineScope()
+
     var dragging by remember { mutableStateOf(false) }
+    var isPressed by remember { mutableStateOf(false) }
+    val longPressProgressAnim = remember { Animatable(0f) }
+    var longPressJob by remember { mutableStateOf<Job?>(null) }
+
+    val currentOnCaptureClick by rememberUpdatedState(onCaptureClick)
+    val currentOnLongPress by rememberUpdatedState(onLongPress)
     val currentOnMove by rememberUpdatedState(onMove)
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnDragStart by rememberUpdatedState(onDragStart)
     val currentOnDragCancel by rememberUpdatedState(onDragCancel)
+    val currentOnMeasuredSize by rememberUpdatedState(onMeasuredSize)
     val currentIsLeftSide by rememberUpdatedState(isLeftSide)
+    val currentLongPressDurationMs by rememberUpdatedState(longPressDurationMs)
 
-    // Drag gesture — coexists with PillButton's tap/long-press via Bouncy
-    val dragMod = Modifier.pointerInput(Unit) {
-        detectDragGestures(
-            onDragStart = {
-                dragging = true
-                currentOnDragStart()
-            },
-            onDrag = { change, dragAmount ->
-                change.consume()
-                currentOnMove(dragAmount.x, dragAmount.y)
-            },
-            onDragEnd = {
-                dragging = false
-                currentOnDragEnd(currentIsLeftSide)
-            },
-            onDragCancel = {
-                dragging = false
-                currentOnDragCancel()
-            }
-        )
-    }
+    // 6dp screen-space drag slop: responsive drag start without conflicting with taps/long-presses
+    val dragSlopPx = with(density) { 6.dp.toPx() }
+    val gesture = remember(dragSlopPx) { PillGestureStateMachine(dragSlopPx = dragSlopPx) }
 
     val effectiveDragging = isDragging || dragging
 
-    Box(
-        Modifier
-            .wrapContentSize()
-            .onGloballyPositioned { coords ->
-                onMeasuredSize(coords.size.width.toFloat(), coords.size.height.toFloat())
+    // Flush-docked to the left/right screen edge while idle; centered while dragging
+    val targetHorizontalBias = when {
+        effectiveDragging -> 0f
+        isLeftSide -> -1f
+        else -> 1f
+    }
+    val horizontalBias by animateFloatAsState(
+        targetValue = targetHorizontalBias,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 900f),
+        label = "pillDockBias"
+    )
+
+    val touchMod = Modifier.pointerInteropFilter { event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                gesture.onDown(event.rawX, event.rawY)
+                isPressed = true
+                longPressJob?.cancel()
+                val durationMs = currentLongPressDurationMs.coerceAtLeast(150L)
+                val ringDelayMs = PillGestureStateMachine.computeLongPressRingDelayMs(durationMs)
+                val fillMs = (durationMs - ringDelayMs).toInt().coerceAtLeast(1)
+                longPressJob = scope.launch {
+                    longPressProgressAnim.snapTo(0f)
+                    delay(ringDelayMs)
+                    longPressProgressAnim.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(durationMillis = fillMs, easing = LinearEasing)
+                    )
+                    if (gesture.onLongPressTimeout() == PillGestureStateMachine.Action.LongPressed) {
+                        isPressed = false
+                        hostView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        currentOnLongPress()
+                        longPressProgressAnim.animateTo(0f, tween(FWAnim.progressDrainMs))
+                    }
+                }
+                true
             }
+            MotionEvent.ACTION_MOVE -> {
+                when (val action = gesture.onMove(event.rawX, event.rawY)) {
+                    is PillGestureStateMachine.Action.DragStarted -> {
+                        longPressJob?.cancel()
+                        longPressJob = null
+                        isPressed = false
+                        dragging = true
+                        scope.launch { longPressProgressAnim.snapTo(0f) }
+                        currentOnDragStart()
+                        currentOnMove(action.initialDeltaX, action.initialDeltaY)
+                    }
+                    is PillGestureStateMachine.Action.DragMoved -> {
+                        currentOnMove(action.deltaX, action.deltaY)
+                    }
+                    else -> Unit
+                }
+                true
+            }
+            MotionEvent.ACTION_UP -> {
+                longPressJob?.cancel()
+                longPressJob = null
+                isPressed = false
+                scope.launch { longPressProgressAnim.snapTo(0f) }
+                when (gesture.onUp()) {
+                    PillGestureStateMachine.Action.Clicked -> currentOnCaptureClick()
+                    PillGestureStateMachine.Action.DragEnded -> {
+                        dragging = false
+                        currentOnDragEnd(currentIsLeftSide)
+                    }
+                    PillGestureStateMachine.Action.ResetOnly -> {
+                        dragging = false
+                    }
+                    else -> Unit
+                }
+                true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                longPressJob?.cancel()
+                longPressJob = null
+                isPressed = false
+                scope.launch { longPressProgressAnim.snapTo(0f) }
+                val action = gesture.onCancel()
+                dragging = false
+                if (action == PillGestureStateMachine.Action.DragCancelled) {
+                    currentOnDragCancel()
+                }
+                true
+            }
+            else -> false
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(touchMod),
+        contentAlignment = BiasAlignment(horizontalBias, 0f)
     ) {
-        PillButton(
-            t = t,
-            status = floatingStatus,
-            expandQuickButtons = false, // Window B managed separately
-            isRecording = isRecording,
-            isImageCollecting = isImageCollecting,
-            buttonAlpha = buttonAlpha,
-            isLeftSide = isLeftSide,
-            isDragging = effectiveDragging,
-            dragMod = dragMod,
-            onCaptureClick = onCaptureClick,
-            onLongPress = onLongPress,
-            onQuickToggle = {} // Window B toggled by service
-        )
+        Box(
+            Modifier
+                .wrapContentSize()
+                .onGloballyPositioned { coords ->
+                    currentOnMeasuredSize(coords.size.width.toFloat(), coords.size.height.toFloat())
+                }
+        ) {
+            PillButton(
+                t = t,
+                status = floatingStatus,
+                expandQuickButtons = false, // Window B managed separately
+                isRecording = isRecording,
+                isImageCollecting = isImageCollecting,
+                buttonAlpha = buttonAlpha,
+                isLeftSide = isLeftSide,
+                isDragging = effectiveDragging,
+                dragMod = Modifier,
+                onCaptureClick = onCaptureClick,
+                onLongPress = onLongPress,
+                onQuickToggle = {}, // Window B toggled by service
+                longPressDurationMs = longPressDurationMs,
+                externalPressFeedback = true,
+                isPressed = isPressed,
+                longPressProgress = longPressProgressAnim.value
+            )
+        }
     }
 }
 
@@ -238,7 +339,9 @@ fun WindowCContent(
     isExpanded: Boolean,
     onToggleExpanded: (Boolean) -> Unit,
     // 折叠功能：收起态标题文本 = "答案:" + 第 1 题纯答案摘要（≤7 字符，超长省略号截断）
-    summaryText: String? = null
+    summaryText: String? = null,
+    cardWidthDp: Dp = FWDims.cardWidthDp,
+    maxHeightDp: Dp = FWDims.cardCompactMaxHeight
 ) {
     val t = sandboxTheme()
     val showCard = showAnswer || statusMessage != null
@@ -248,8 +351,8 @@ fun WindowCContent(
 
     Box(
         Modifier
-            .width(FWDims.cardWidthDp)
-            .heightIn(max = FWDims.cardCompactMaxHeight)
+            .width(cardWidthDp)
+            .heightIn(max = maxHeightDp)
             .verticalScroll(scrollState)
             .graphicsLayer { alpha = cardAlpha }
             .onGloballyPositioned { coords ->
@@ -342,7 +445,9 @@ fun WindowDContent(
     isFollowUpInputVisible: Boolean = false,
     onToggleFollowUpInput: ((Boolean) -> Unit)? = null,
     onFollowUpInputFocusChanged: ((Boolean) -> Unit)? = null,
-    onSubmitFollowUp: ((String) -> Unit)? = null
+    onSubmitFollowUp: ((String) -> Unit)? = null,
+    cardWidthDp: Dp = FWDims.cardWidthDp,
+    maxHeightDp: Dp = FWDims.cardMaxHeight
 ) {
     val t = sandboxTheme()
     val scrollState = rememberScrollState()
@@ -356,8 +461,8 @@ fun WindowDContent(
 
     Box(
         Modifier
-            .width(FWDims.cardWidthDp)
-            .heightIn(max = FWDims.cardMaxHeight)
+            .width(cardWidthDp)
+            .heightIn(max = maxHeightDp)
             .verticalScroll(scrollState)
             .graphicsLayer { alpha = cardAlpha }
             .onGloballyPositioned { coords ->

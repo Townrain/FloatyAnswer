@@ -114,12 +114,7 @@ internal fun QuickToggles(
                 this.transformOrigin = transformOrigin
                 translationX = slideOffset
             }
-            .padding(
-                start = if (isLeftSide) FWDims.quickPanelGap else 8.dp,
-                end = if (isLeftSide) 8.dp else FWDims.quickPanelGap,
-                top = 8.dp,
-                bottom = 8.dp
-            )
+            .padding(FWDims.quickPanelShadowPad)
     ) {
         Row(
             Modifier

@@ -35,7 +35,9 @@ import com.hwb.aianswerer.overlay.ComposeOverlayHost
 import com.hwb.aianswerer.overlay.EdgeSnapDragStrategy
 import com.hwb.aianswerer.overlay.OverlayBoundsResolver
 import com.hwb.aianswerer.overlay.OverlayDragStrategy
+import com.hwb.aianswerer.overlay.OverlayLayoutGeometry
 import com.hwb.aianswerer.overlay.SafeScreenBounds
+import com.hwb.aianswerer.overlay.VisualRect
 import com.hwb.aianswerer.ui.components.DismissZoneGeometry
 import com.hwb.aianswerer.ui.components.FloatingStatus
 import com.hwb.aianswerer.ui.components.FWDims
@@ -175,8 +177,19 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     /** Whether quick-toggle window (B) is currently shown. */
     private var isArcExpanded = false
 
-    /** Measured size of Window A content (width, height) in px. */
+    /** Whether the user is actively dragging Window A. */
+    private val isDraggingA = mutableStateOf(false)
+
+    /** Measured size of the visible pill inside Window A (width, height) in px. */
     private var measuredSizeA: Pair<Float, Float>? = null
+
+    /** Measured size of Window B content (width, height) in px. */
+    private var measuredSizeB: Pair<Float, Float>? = null
+
+    /** Dynamic width & non-overlapping vertical max height budgets for Window C / D in dp. */
+    private val windowCardWidthDp = mutableFloatStateOf(FWDims.cardWidthDp.value)
+    private val windowCMaxHeightDp = mutableFloatStateOf(FWDims.cardCompactMaxHeight.value)
+    private val windowDMaxHeightDp = mutableFloatStateOf(FWDims.cardMaxHeight.value)
 
     /** Measured height of Window C content in px. */
     private var measuredWindowCHeight: Float? = null
@@ -414,7 +427,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     isRecording = viewModel.isRecording.value,
                     isImageCollecting = viewModel.isImageCollecting.value,
                     isLeftSide = viewModel.floatOffsetX.floatValue < currentBounds().centerX,
-                    isDragging = false,
+                    isDragging = isDraggingA.value,
                     onCaptureClick = { captureHandler.handleCapture() },
                     onLongPress = {
                         AppLog.d("FWS", "onLongPress triggered, isArcExpanded=$isArcExpanded")
@@ -432,11 +445,29 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                             }
                         }
                     },
-                    onDragStart = { showDismissZone() },
+                    onDragStart = {
+                        isDraggingA.value = true
+                        showDismissZone()
+                    },
                     onMove = { deltaX, deltaY -> dragWindowBy(deltaX, deltaY) },
-                    onDragEnd = { _ -> handleDragEnd() },
-                    onDragCancel = { hideDismissZone() },
-                    onMeasuredSize = { w, h -> measuredSizeA = w to h }
+                    onDragEnd = { _ ->
+                        isDraggingA.value = false
+                        handleDragEnd()
+                    },
+                    onDragCancel = {
+                        isDraggingA.value = false
+                        hideDismissZone()
+                    },
+                    onMeasuredSize = { w, h ->
+                        val prev = measuredSizeA
+                        measuredSizeA = w to h
+                        if (prev == null || kotlin.math.abs(prev.first - w) > 1f || kotlin.math.abs(prev.second - h) > 1f) {
+                            syncB()
+                            syncC()
+                            positionWindowD()
+                        }
+                    },
+                    longPressDurationMs = settings.longPressDuration.value.toLong()
                 )
 
                 // Window C/D lifecycle observer — separate windows for status (C)
@@ -544,31 +575,26 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         val density = bounds.density
         val buttonSizePx = settings.floatButtonSizeDp.value * density
         val isStealth = settings.stealthMode.value
-        val isLeft = viewModel.floatOffsetX.floatValue < bounds.centerX
 
         val bComposeView = overlayHost.createComposeView(this, isStealth) {
             AIAnswererTheme {
+                val isLeftNow = viewModel.floatOffsetX.floatValue < currentBounds().centerX
                 WindowBContent(
                     t = sandboxTheme(),
                     actions = buildQuickActions(),
                     scale = 1f,
-                    isLeftSide = isLeft,
-                    transformOrigin = if (isLeft) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f),
+                    isLeftSide = isLeftNow,
+                    transformOrigin = if (isLeftNow) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f),
                     onMeasuredSize = { w, h ->
                         AppLog.d("FWS", "WindowB onMeasuredSize: $w x $h")
-                        if (w > 0 && h > 0) {
-                            val bParams = windowMgr.bParams ?: return@WindowBContent
-                            val latest = currentBounds()
-                            windowMgr.updateLayoutB(
-                                windowX = bParams.x,
-                                windowY = bParams.y,
-                                width = w.toInt(),
-                                height = h.toInt(),
-                                alpha = Constants.VISIBLE_ALPHA,
-                                screenW = latest.screenWidth.toFloat(),
-                                screenH = latest.screenHeight.toFloat()
-                            )
-                            syncB()
+                        if (w > 0f && h > 0f) {
+                            val prev = measuredSizeB
+                            measuredSizeB = w to h
+                            if (prev == null || kotlin.math.abs(prev.first - w) > 1f || kotlin.math.abs(prev.second - h) > 1f) {
+                                syncB()
+                                syncC()
+                                positionWindowD()
+                            }
                         }
                     }
                 )
@@ -593,14 +619,20 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             AppLog.e("FWS", "ensureWindowB: attachB failed, window not created"); return
         }
         windowBView = bComposeView
+        measuredSizeB = null
         syncB()
+        syncC()
+        positionWindowD()
     }
 
-    /** Detaches and disposes Window B. */
+    /** Detaches and disposes Window B and repositions C/D smoothly back to Window A. */
     private fun removeWindowB() {
         windowMgr.detachB()
         overlayHost.disposeView(windowBView)
         windowBView = null
+        measuredSizeB = null
+        syncC()
+        positionWindowD()
     }
 
     /** Builds the quick-toggle action list from current settings state. */
@@ -780,7 +812,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         },
                         fallbackAnswer = viewModel.answerText.value,
                         prefix = getString(R.string.float_answer_title) + ":"
-                    )
+                    ),
+                    cardWidthDp = windowCardWidthDp.floatValue.dp,
+                    maxHeightDp = windowCMaxHeightDp.floatValue.dp
                 )
             }
         }
@@ -871,7 +905,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         if (!visible) setWindowDFocusable(false)
                     },
                     onFollowUpInputFocusChanged = { focused -> setWindowDFocusable(focused) },
-                    onSubmitFollowUp = { question -> viewModel.submitFollowUp(question) }
+                    onSubmitFollowUp = { question -> viewModel.submitFollowUp(question) },
+                    cardWidthDp = windowCardWidthDp.floatValue.dp,
+                    maxHeightDp = windowDMaxHeightDp.floatValue.dp
                 )
             }
         }
@@ -1051,9 +1087,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     }
 
     /**
-     * Positions Window D directly below (or above) Window A.
-     * Used when answer is ready: Window C is hidden, D attaches to A.
-     * Falls back to a reasonable default if C was never measured.
+     * Positions Window D cleanly below (or above) the combined visual bounds of
+     * Window A and any open Window B, capping its vertical height budget so tall
+     * follow-up cards scroll internally instead of overlapping the top row.
      */
     private fun positionWindowD() {
         if (windowMgr.dView == null) return
@@ -1064,30 +1100,36 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         val density = bounds.density
         AppLog.d("FWS", "positionWindowD: aPos=${aParams.x},${aParams.y} aSize=${aParams.width}x${aParams.height}")
 
-        val dW = (FWDims.cardWidthDp.value * density).toInt()
-        val gapPx = ((FWDims.cardVisualGapDp - FWDims.pillEdgeMargin).value * density).toInt()
-        val spaceBelow = bounds.safeBottom - (aParams.y + aParams.height + gapPx)
-        val spaceAbove = aParams.y - gapPx - bounds.safeTop
-        val maxH = maxOf(spaceBelow, spaceAbove, 1)
-        val dH = (measuredWindowDHeight ?: (FWDims.cardMaxHeight.value * density).toFloat())
-            .toInt().coerceIn(1, maxH)
+        val pillVisual = currentPillVisualRect(aParams, bounds)
+        val quickVisual = currentQuickPanelVisualRect(bounds)
+        val cardLayout = OverlayLayoutGeometry.computeCardLayout(
+            pillVisual = pillVisual,
+            quickPanelVisual = quickVisual,
+            desiredCardWidthPx = OverlayLayoutGeometry.dpToPx(FWDims.cardWidthDp.value, density),
+            measuredCardHeightPx = measuredWindowDHeight?.toInt(),
+            maxCapHeightPx = OverlayLayoutGeometry.dpToPx(FWDims.cardMaxHeight.value, density),
+            horizontalMarginPx = OverlayLayoutGeometry.dpToPx(FWDims.cardHorizontalMarginDp.value, density),
+            verticalGapPx = OverlayLayoutGeometry.dpToPx(FWDims.cardVisualGapDp.value, density),
+            bounds = bounds
+        )
 
-        val dX = aParams.x + (aParams.width - dW) / 2
-        val dY = if (dH > 0 && spaceBelow >= dH) {
-            aParams.y + aParams.height + gapPx
-        } else {
-            (aParams.y - dH - gapPx).coerceAtLeast(bounds.safeTop)
-        }
+        windowCardWidthDp.floatValue = cardLayout.widthPx / density
+        windowDMaxHeightDp.floatValue = cardLayout.maxHeightPx / density
+
+        val dW = cardLayout.widthPx
+        val dH = (measuredWindowDHeight?.toInt() ?: cardLayout.maxHeightPx).coerceIn(1, cardLayout.maxHeightPx)
+        val dX = cardLayout.windowX
+        val dY = cardLayout.windowY
 
         if (pendingExpandAnim && measuredWindowDHeight != null) {
             pendingExpandAnim = false
             val startH = (measuredWindowCHeight ?: (FWDims.cardCompactInitHeight.value * density).toFloat())
                 .toInt().coerceIn(1, dH)
-            val keepTop = dY > aParams.y
+            val keepTop = cardLayout.placedBelow
             val anchorY = if (keepTop) dY else dY + dH
             windowMgr.updateLayoutD(
-                windowX = bounds.clampWindowX(dX, dW),
-                windowY = bounds.clampWindowY(if (keepTop) anchorY else anchorY - startH, startH),
+                windowX = dX,
+                windowY = if (keepTop) anchorY else (anchorY - startH).coerceAtLeast(bounds.safeTop),
                 width = dW,
                 height = startH,
                 alpha = 0f,
@@ -1114,14 +1156,70 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         }
 
         windowMgr.updateLayoutD(
-            windowX = bounds.clampWindowX(dX, dW),
-            windowY = bounds.clampWindowY(dY, dH),
+            windowX = dX,
+            windowY = dY,
             width = dW,
             height = WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
             screenW = screenW,
             screenH = screenH
         )
+    }
+
+    /** Computes the screen-space visual rect of the visible pill inside Window A. */
+    private fun currentPillVisualRect(
+        aParams: WindowManager.LayoutParams,
+        bounds: SafeScreenBounds
+    ): VisualRect {
+        val density = bounds.density
+        val defaultPillH = OverlayLayoutGeometry.dpToPx(settings.floatButtonSizeDp.value.toFloat(), density)
+        val defaultPillW = OverlayLayoutGeometry.dpToPx(settings.floatButtonSizeDp.value * 40f / 36f, density)
+        val pillW = measuredSizeA?.first?.toInt()?.takeIf { it > 0 } ?: defaultPillW
+        val pillH = measuredSizeA?.second?.toInt()?.takeIf { it > 0 } ?: defaultPillH
+        val isLeft = viewModel.floatOffsetX.floatValue < bounds.centerX
+        return OverlayLayoutGeometry.computePillVisualRect(
+            windowAX = aParams.x,
+            windowAY = aParams.y,
+            windowAWidth = aParams.width,
+            windowAHeight = aParams.height,
+            pillWidthPx = pillW,
+            pillHeightPx = pillH,
+            isLeftSide = isLeft,
+            isDragging = isDraggingA.value
+        )
+    }
+
+    /** Returns the visible screen-space rect of Window B's dark capsule when attached, else null. */
+    private fun currentQuickPanelVisualRect(bounds: SafeScreenBounds): VisualRect? {
+        if (windowMgr.bView == null) return null
+        val bParams = windowMgr.bParams ?: return null
+        val density = bounds.density
+        val shadowPadPx = OverlayLayoutGeometry.dpToPx(FWDims.quickPanelShadowPad.value, density)
+        val (estW, estH) = estimateWindowBSizePx(density)
+        val bW = measuredSizeB?.first?.toInt()?.takeIf { it > 0 }
+            ?: if (bParams.width > 0) bParams.width else estW
+        val bH = measuredSizeB?.second?.toInt()?.takeIf { it > 0 }
+            ?: if (bParams.height > 0) bParams.height else estH
+        return VisualRect(
+            left = bParams.x + shadowPadPx,
+            top = bParams.y + shadowPadPx,
+            right = bParams.x + bW - shadowPadPx,
+            bottom = bParams.y + bH - shadowPadPx
+        )
+    }
+
+    private fun estimateWindowBSizePx(density: Float): Pair<Int, Int> {
+        val shadowPad = FWDims.quickPanelShadowPad.value
+        val estW = OverlayLayoutGeometry.dpToPx(
+            FWDims.quickBtnSize.value * 5 + FWDims.quickBtnSpacing.value * 4 +
+                FWDims.quickPanelHPadding.value * 2 + shadowPad * 2,
+            density
+        )
+        val estH = OverlayLayoutGeometry.dpToPx(
+            FWDims.quickBtnSize.value + FWDims.quickPanelVPadding.value * 2 + shadowPad * 2,
+            density
+        )
+        return estW to estH
     }
 
     /** Whether there is card-worthy content to display. */
@@ -1183,7 +1281,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         positionWindowD()
     }
 
-    /** Positions Window B adjacent to Window A. */
+    /** Positions Window B snugly adjacent to the visible pill of Window A (no double gap). */
     private fun syncB() {
         val aParams = windowMgr.aParams ?: return
         if (windowMgr.bView == null) return
@@ -1192,34 +1290,37 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         val screenH = bounds.screenHeight.toFloat()
         val density = bounds.density
         val isLeft = viewModel.floatOffsetX.floatValue < bounds.centerX
-        val gapPx = (FWDims.quickPanelGap.value * density).toInt()
 
         val bP = windowMgr.bParams ?: return
-        val estW = ((FWDims.quickBtnSize.value * 5 + FWDims.quickBtnSpacing.value * 4 +
-            FWDims.quickPanelHPadding.value * 2 + FWDims.quickPanelGap.value + 8f) * density).toInt()
-        val estH = ((FWDims.quickBtnSize.value + FWDims.quickPanelVPadding.value * 2 + 16f) * density).toInt()
-        val effectiveW = if (bP.width > 0) bP.width else estW
-        val effectiveH = if (bP.height > 0) bP.height else estH
+        val (estW, estH) = estimateWindowBSizePx(density)
+        val measuredW = measuredSizeB?.first?.toInt()?.takeIf { it > 0 }
+        val measuredH = measuredSizeB?.second?.toInt()?.takeIf { it > 0 }
+        val effectiveW = measuredW ?: if (bP.width > 0) bP.width else estW
+        val effectiveH = measuredH ?: if (bP.height > 0) bP.height else estH
 
-        val bX = if (isLeft) {
-            aParams.x + aParams.width + gapPx
-        } else {
-            aParams.x - effectiveW - gapPx
-        }
-        val bY = aParams.y + (aParams.height - effectiveH) / 2
+        val pillVisual = currentPillVisualRect(aParams, bounds)
+        val bLayout = OverlayLayoutGeometry.computeWindowBLayout(
+            pillVisual = pillVisual,
+            windowBWidth = effectiveW,
+            windowBHeight = effectiveH,
+            shadowPadPx = OverlayLayoutGeometry.dpToPx(FWDims.quickPanelShadowPad.value, density),
+            visualGapPx = OverlayLayoutGeometry.dpToPx(FWDims.quickPanelGap.value, density),
+            isLeftSide = isLeft,
+            bounds = bounds
+        )
 
         windowMgr.updateLayoutB(
-            windowX = bounds.clampWindowX(bX, effectiveW),
-            windowY = bounds.clampWindowY(bY, effectiveH),
-            width = if (bP.width > 0) bP.width else WindowManager.LayoutParams.WRAP_CONTENT,
-            height = if (bP.height > 0) bP.height else WindowManager.LayoutParams.WRAP_CONTENT,
+            windowX = bLayout.windowX,
+            windowY = bLayout.windowY,
+            width = measuredW ?: WindowManager.LayoutParams.WRAP_CONTENT,
+            height = measuredH ?: WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
             screenW = screenW,
             screenH = screenH
         )
     }
 
-    /** Positions Window C below (or above) Window A, using inset-aware screen bounds. */
+    /** Positions Window C below (or above) Window A + optional Window B without overlap. */
     private fun syncC() {
         val aParams = windowMgr.aParams ?: return
         if (windowMgr.cView == null) return
@@ -1228,26 +1329,29 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         val screenH = bounds.screenHeight.toFloat()
         val density = bounds.density
 
-        val cW = (FWDims.cardWidthDp.value * density).toInt()
         val defaultH = (FWDims.cardCompactInitHeight.value * density).toInt()
         val cH = (measuredWindowCHeight ?: defaultH.toFloat()).toInt()
+        val pillVisual = currentPillVisualRect(aParams, bounds)
+        val quickVisual = currentQuickPanelVisualRect(bounds)
 
-        val gapPx = ((FWDims.cardVisualGapDp - FWDims.pillEdgeMargin).value * density).toInt()
-        val cX = aParams.x + (aParams.width - cW) / 2
+        val cardLayout = OverlayLayoutGeometry.computeCardLayout(
+            pillVisual = pillVisual,
+            quickPanelVisual = quickVisual,
+            desiredCardWidthPx = OverlayLayoutGeometry.dpToPx(FWDims.cardWidthDp.value, density),
+            measuredCardHeightPx = cH,
+            maxCapHeightPx = OverlayLayoutGeometry.dpToPx(FWDims.cardCompactMaxHeight.value, density),
+            horizontalMarginPx = OverlayLayoutGeometry.dpToPx(FWDims.cardHorizontalMarginDp.value, density),
+            verticalGapPx = OverlayLayoutGeometry.dpToPx(FWDims.cardVisualGapDp.value, density),
+            bounds = bounds
+        )
 
-        val spaceBelow = bounds.safeBottom - (aParams.y + aParams.height + gapPx)
-        val cY = if (cH > 0 && spaceBelow >= cH) {
-            aParams.y + aParams.height + gapPx
-        } else if (cH > 0) {
-            (aParams.y - cH - gapPx).coerceAtLeast(bounds.safeTop)
-        } else {
-            aParams.y + aParams.height + gapPx
-        }
+        windowCardWidthDp.floatValue = cardLayout.widthPx / density
+        windowCMaxHeightDp.floatValue = cardLayout.maxHeightPx / density
 
         windowMgr.updateLayoutC(
-            windowX = bounds.clampWindowX(cX, cW),
-            windowY = bounds.clampWindowY(cY, cH),
-            width = cW,
+            windowX = cardLayout.windowX,
+            windowY = cardLayout.windowY,
+            width = cardLayout.widthPx,
             height = WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
             screenW = screenW,
@@ -1377,7 +1481,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 screenH = bounds.screenHeight.toFloat()
             )
             val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastAnimSyncMs >= 50L) {
+            val isFinalFrame = kotlin.math.abs(currentX - targetX) < 0.5f
+            if (isFinalFrame || now - lastAnimSyncMs >= 50L) {
                 lastAnimSyncMs = now
                 syncB()
                 syncC()

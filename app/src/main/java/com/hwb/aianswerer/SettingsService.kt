@@ -35,6 +35,7 @@ class SettingsService {
         floatButtonAlpha.value = AppConfig.getFloatButtonAlpha()
         floatButtonSizeDp.value = AppConfig.getFloatButtonSize()
         floatCardAlpha.value = AppConfig.getFloatCardAlpha()
+        longPressDuration.value = AppConfig.getLongPressDuration()
         AppLog.d("SettingsService", "settings refreshed from app")
     }
 }

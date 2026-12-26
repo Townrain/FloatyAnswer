@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -102,6 +103,7 @@ internal fun Bouncy(
     val scope = rememberCoroutineScope()
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnLongPress by rememberUpdatedState(onLongPress)
+    val currentLongPressDurationMs by rememberUpdatedState(longPressDurationMs)
     // M15: 拖动时抑制按压反馈——拖动已开始时按下不缩放，避免"想拖先被按"的干扰
     val currentSuppressPress by rememberUpdatedState(suppressPress)
 
@@ -117,7 +119,7 @@ internal fun Bouncy(
                         }
                         val progressJob = scope.launch {
                             delay(150)
-                            progressAnim.animateTo(1f, tween((longPressDurationMs - 150).toInt().coerceAtLeast(1)))
+                            progressAnim.animateTo(1f, tween((currentLongPressDurationMs - 150).toInt().coerceAtLeast(1)))
                         }
                         val released = tryAwaitRelease()
                         progressJob.cancel()
@@ -251,13 +253,43 @@ internal fun PillButton(
     onCaptureClick: () -> Unit,
     onLongPress: () -> Unit,
     onQuickToggle: () -> Unit,
-    longPressDurationMs: Long = com.hwb.aianswerer.config.AppConfig.getLongPressDuration().toLong()
+    longPressDurationMs: Long = com.hwb.aianswerer.config.AppConfig.getLongPressDuration().toLong(),
+    externalPressFeedback: Boolean = false,
+    isPressed: Boolean = false,
+    longPressProgress: Float = 0f
 ) {
     val density = LocalDensity.current
     val visual = remember(status, isRecording, isImageCollecting, t) { pillVisual(status, isRecording, isImageCollecting, t) }
     val isBusy = status in listOf(FloatingStatus.Capturing, FloatingStatus.Recognizing, FloatingStatus.Searching, FloatingStatus.GettingAnswer)
 
     val shimmerBrush = if (isBusy) rememberShimmerBrush() else null
+
+    // Edge-docked silhouette: slightly tighter bezel-side corners when resting at the edge,
+    // smoothly morphing back to a full pill while dragging.
+    val edgeCornerRadius = 6.dp
+    val startCorner by animateDpAsState(
+        targetValue = if (!isDragging && isLeftSide) edgeCornerRadius else FWDims.pillCornerRadius,
+        animationSpec = tween(160),
+        label = "pillStartCorner"
+    )
+    val endCorner by animateDpAsState(
+        targetValue = if (!isDragging && !isLeftSide) edgeCornerRadius else FWDims.pillCornerRadius,
+        animationSpec = tween(160),
+        label = "pillEndCorner"
+    )
+    val activePillShape = RoundedCornerShape(
+        topStart = startCorner,
+        bottomStart = startCorner,
+        topEnd = endCorner,
+        bottomEnd = endCorner
+    )
+
+    // Press scale driven inside graphicsLayer so touch coordinates never shift under the finger
+    val externalPressScale by animateFloatAsState(
+        targetValue = if (externalPressFeedback && isPressed && !isDragging) 0.92f else 1f,
+        animationSpec = FWAnim.bouncyScaleSpring,
+        label = "pillPressScale"
+    )
 
     // Success bounce
     val successScaleAnim = remember { Animatable(1f) }
@@ -322,51 +354,13 @@ internal fun PillButton(
         }
     }
 
-    // 按沙箱 PillButton2 方式：用 Bouncy 包裹，dragMod 传给 Bouncy
-    Bouncy(
-        onClick = {
-            when (resolvePillClickAction(expandQuickButtons, isRecording)) {
-                PillClickAction.CaptureOnly -> onCaptureClick()
-                PillClickAction.QuickToggleOnly -> onQuickToggle()
-                PillClickAction.QuickToggleAndCapture -> {
-                    onQuickToggle()
-                    onCaptureClick()
-                }
-            }
-        },
-        onLongPress = onLongPress,
-        longPressDurationMs = longPressDurationMs,
-        // M15: 拖动中抑制按压反馈
-        suppressPress = isDragging,
-        modifier = dragMod,
-        progressContent = { progress ->
-            if (progress > 0f) {
-                Box(Modifier.matchParentSize().drawBehind {
-                    val stroke = FWDims.progressStroke.toPx()
-                    val pad = stroke / 2 + FWDims.progressInset.toPx()
-                    val arcSize = Size(
-                        size.width - stroke - 2 * FWDims.progressInset.toPx(),
-                        size.height - stroke - 2 * FWDims.progressInset.toPx()
-                    )
-                    drawArc(
-                        brush = Brush.sweepGradient(listOf(t.w, t.pe, t.w)),
-                        startAngle = -90f,
-                        sweepAngle = 360f * progress,
-                        useCenter = false,
-                        topLeft = Offset(pad, pad),
-                        size = arcSize,
-                        style = Stroke(stroke, cap = StrokeCap.Round)
-                    )
-                })
-            }
-        }
-    ) {
-
-    // 单一动画状态推导: success弹跳 × 拖拽反馈 × 录制脉冲
     val buttonScale by remember {
-        derivedStateOf { computeButtonScale(successScale, dragScale, recordingPulse.value) }
+        derivedStateOf {
+            computeButtonScale(successScale, dragScale, recordingPulse.value) * externalPressScale
+        }
     }
 
+    val pillBody: @Composable BoxScope.() -> Unit = {
         Row(
             Modifier
                 .widthIn(max = with(density) { 120.dp })
@@ -374,9 +368,13 @@ internal fun PillButton(
                     alpha = buttonAlpha
                     scaleX = buttonScale
                     scaleY = buttonScale
-                    transformOrigin = if (isLeftSide) TransformOrigin(0f, 0.5f) else TransformOrigin(1f, 0.5f)
+                    transformOrigin = when {
+                        isDragging -> TransformOrigin.Center
+                        isLeftSide -> TransformOrigin(0f, 0.5f)
+                        else -> TransformOrigin(1f, 0.5f)
+                    }
                 }
-                .shadow(dragShadow.dp, pillShape, spotColor = t.p.copy(alpha = if (isDragging) 0.35f else 0.15f))
+                .shadow(dragShadow.dp, activePillShape, spotColor = t.p.copy(alpha = if (isDragging) 0.35f else 0.15f))
                 .then(
                     if (successGlow.value > 0f) Modifier.drawBehind {
                         val glowRadius = size.maxDimension * 0.6f
@@ -387,7 +385,7 @@ internal fun PillButton(
                         )
                     } else Modifier
                 )
-                .clip(pillShape)
+                .clip(activePillShape)
                 .background(visual.gradient)
                 .then(if (shimmerBrush != null) Modifier.background(shimmerBrush) else Modifier)
                 .border(
@@ -395,7 +393,7 @@ internal fun PillButton(
                     if (isRecording) RecordingRed.copy(alpha = recordingBorderAlpha.value)
                     else if (glowColor != Color.Transparent) glowColor
                     else visual.border,
-                    pillShape
+                    activePillShape
                 )
                 .padding(horizontal = FWDims.pillHPadding, vertical = FWDims.pillVPadding),
             verticalAlignment = Alignment.CenterVertically
@@ -406,6 +404,55 @@ internal fun PillButton(
                 modifier = Modifier.size(FWDims.pillIconSize)
             )
         }
+    }
+
+    val progressRing: @Composable BoxScope.(Float) -> Unit = { progress ->
+        if (progress > 0f) {
+            Box(Modifier.matchParentSize().drawBehind {
+                val stroke = FWDims.progressStroke.toPx()
+                val pad = stroke / 2 + FWDims.progressInset.toPx()
+                val arcSize = Size(
+                    size.width - stroke - 2 * FWDims.progressInset.toPx(),
+                    size.height - stroke - 2 * FWDims.progressInset.toPx()
+                )
+                drawArc(
+                    brush = Brush.sweepGradient(listOf(t.w, t.pe, t.w)),
+                    startAngle = -90f,
+                    sweepAngle = 360f * progress,
+                    useCenter = false,
+                    topLeft = Offset(pad, pad),
+                    size = arcSize,
+                    style = Stroke(stroke, cap = StrokeCap.Round)
+                )
+            })
+        }
+    }
+
+    if (externalPressFeedback) {
+        Box(dragMod.wrapContentSize()) {
+            pillBody()
+            progressRing(longPressProgress)
+        }
+    } else {
+        // 保留 Bouncy 路径供非 WindowA 场景复用
+        Bouncy(
+            onClick = {
+                when (resolvePillClickAction(expandQuickButtons, isRecording)) {
+                    PillClickAction.CaptureOnly -> onCaptureClick()
+                    PillClickAction.QuickToggleOnly -> onQuickToggle()
+                    PillClickAction.QuickToggleAndCapture -> {
+                        onQuickToggle()
+                        onCaptureClick()
+                    }
+                }
+            },
+            onLongPress = onLongPress,
+            longPressDurationMs = longPressDurationMs,
+            suppressPress = isDragging,
+            modifier = dragMod,
+            progressContent = progressRing,
+            content = pillBody
+        )
     }
 }
 

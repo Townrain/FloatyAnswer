@@ -47,12 +47,14 @@ internal object FWDims {
     val pillVPadding get() = (com.hwb.aianswerer.config.AppConfig.getFloatButtonSize() * 8 / 36).dp
     val pillEdgeMargin = 8.dp
     /**
-     * 答案卡片与可见按钮之间的视觉缝隙（dp）。0 = 完全贴合。
-     * 按钮在窗口 A 内垂直居中，窗口 A 上下各含 pillEdgeMargin 透明边距；
-     * 窗口间定位 gap 需反向补偿该边距（gapPx = cardVisualGapDp - pillEdgeMargin），
-     * 卡片才能紧贴可见按钮边缘。
+     * 答案/状态卡片与顶部悬浮栏（Window A 及展开时的 Window B）之间的视觉间距（dp）。
+     * 由 OverlayLayoutGeometry 基于可见视觉边界直接计算，不再使用负偏移补偿。
      */
-    val cardVisualGapDp = 0.dp
+    val cardVisualGapDp = 8.dp
+    /** 快捷栏外层阴影安全边距（dp），供 QuickToggles 与 OverlayLayoutGeometry 共同引用 */
+    val quickPanelShadowPad = 8.dp
+    /** 卡片左右最小屏幕留白（dp） */
+    val cardHorizontalMarginDp = 8.dp
 
     val cardWidthRatio = 0.88f
     val cardWidthDp = 360.dp  // 三窗口下 Window C 固定宽度
