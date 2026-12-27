@@ -83,6 +83,79 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
 ./gradlew assembleRelease
 ```
 
+## Architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.svg" />
+  <img alt="FloatyAnswer Architecture" src="docs/architecture-light.svg" width="100%" />
+</picture>
+
+<details>
+<summary>Interactive Mermaid diagram &amp; source file index</summary>
+
+```mermaid
+flowchart TB
+    subgraph L1["UI & Overlay Layer (overlay/ · ui/)"]
+        direction LR
+        FW["5-Window Overlay (A/B/C/D/E)<br/>FloatingWindowService · Manager · ViewModel<br/>ComposeOverlayHost · PillGestureStateMachine"]
+        UI["Main & Helper Activities<br/>MainActivity · SettingsActivity · ImageCropActivity"]
+    end
+
+    subgraph L2["Capture & Pipeline Layer (capture/ · Pipeline)"]
+        direction LR
+        SHIZUKU["Shizuku & Dual Capture Backends<br/>ScreenCaptureBackend · ShizukuCaptureUserService<br/>SharedMemory · UiAutomation · Advisor"]
+        CAP["Pipeline & Multi-Question Coordinators<br/>CaptureHandler · CapturePipeline<br/>RecordingCoordinator · ImageCollector"]
+        FETCH["Parallel Answer Dispatcher<br/>AnswerFetcher (1-50 concurrency)"]
+    end
+
+    subgraph L3["AI & Tools Layer (api/)"]
+        direction LR
+        VLM["OCR & Vision (VLM)<br/>ML Kit · OpenAIVisionProvider · askVlmDirect"]
+        LLM["OpenAI-Compatible Client<br/>OpenAIClient (SSE · Follow-up · 5-level JSON fallback)"]
+        SEARCH["Web Search Tool Executor<br/>WebSearchToolExecutor (10 engines / ExaMCP)"]
+    end
+
+    subgraph L4["Config & Foundation Layer (config/ · providers/)"]
+        direction LR
+        CFG["Config Facade & Encrypted Storage<br/>AppConfig (6 subfiles · MMKV + EncryptedSP)"]
+        PROV["Provider Catalog & Routing<br/>ProviderStorage · Resolver (72+ providers · overrides)"]
+        HUB["Prompts & Theme Engine<br/>Constants (Prompt v2) · ThemeManager"]
+    end
+
+    FW --> SHIZUKU & CAP
+    UI --> CAP & CFG
+    SHIZUKU --> CAP
+    CAP --> VLM & FETCH
+    FETCH --> LLM
+    VLM --> LLM
+    LLM <-->|"tools ≤2 rounds"| SEARCH
+    VLM & SEARCH --> CFG
+    LLM --> PROV & HUB
+
+    click FW href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/FloatingWindowService.kt" _blank
+    click UI href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/MainActivity.kt" _blank
+    click SHIZUKU href "https://github.com/Townrain/FloatyAnswer/tree/main/app/src/main/java/com/hwb/aianswerer/capture" _blank
+    click CAP href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/CapturePipeline.kt" _blank
+    click FETCH href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/AnswerFetcher.kt" _blank
+    click VLM href "https://github.com/Townrain/FloatyAnswer/tree/main/app/src/main/java/com/hwb/aianswerer/api/vision" _blank
+    click LLM href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/api/OpenAIClient.kt" _blank
+    click SEARCH href "https://github.com/Townrain/FloatyAnswer/tree/main/app/src/main/java/com/hwb/aianswerer/api/search" _blank
+    click CFG href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/config/AppConfig.kt" _blank
+    click PROV href "https://github.com/Townrain/FloatyAnswer/tree/main/app/src/main/java/com/hwb/aianswerer/providers" _blank
+    click HUB href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/Constants.kt" _blank
+```
+
+| Layer | Core Modules | Source Paths |
+| :--- | :--- | :--- |
+| **UI & Overlay** | 5-Window Overlay (A–E) | [`FloatingWindowService.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowService.kt) · [`FloatingWindowManager.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowManager.kt) · [`FloatingWindowViewModel.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowViewModel.kt) · [`overlay/`](app/src/main/java/com/hwb/aianswerer/overlay) · [`ui/components/FloatingAnswerCard.kt`](app/src/main/java/com/hwb/aianswerer/ui/components/FloatingAnswerCard.kt) |
+| **UI & Overlay** | Main & Crop Activities | [`MainActivity.kt`](app/src/main/java/com/hwb/aianswerer/MainActivity.kt) · [`BaseActivity.kt`](app/src/main/java/com/hwb/aianswerer/BaseActivity.kt) · [`SettingsActivity.kt`](app/src/main/java/com/hwb/aianswerer/SettingsActivity.kt) · [`ImageCropActivity.kt`](app/src/main/java/com/hwb/aianswerer/ImageCropActivity.kt) |
+| **Capture & Pipeline** | Shizuku, Pipeline & Concurrency | [`capture/`](app/src/main/java/com/hwb/aianswerer/capture) · [`IShizukuCaptureService.aidl`](app/src/main/aidl/com/hwb/aianswerer/capture/shizuku/IShizukuCaptureService.aidl) · [`CaptureHandler.kt`](app/src/main/java/com/hwb/aianswerer/CaptureHandler.kt) · [`CapturePipeline.kt`](app/src/main/java/com/hwb/aianswerer/CapturePipeline.kt) · [`RecordingCoordinator.kt`](app/src/main/java/com/hwb/aianswerer/RecordingCoordinator.kt) · [`ImageCollector.kt`](app/src/main/java/com/hwb/aianswerer/ImageCollector.kt) · [`AnswerFetcher.kt`](app/src/main/java/com/hwb/aianswerer/AnswerFetcher.kt) |
+| **AI & Tools** | LLM, Direct VLM & Search | [`api/OpenAIClient.kt`](app/src/main/java/com/hwb/aianswerer/api/OpenAIClient.kt) · [`api/vision/`](app/src/main/java/com/hwb/aianswerer/api/vision) · [`api/search/`](app/src/main/java/com/hwb/aianswerer/api/search) · [`models/`](app/src/main/java/com/hwb/aianswerer/models) |
+| **Config & Foundation** | Config, Providers, Prompts & Themes | [`config/AppConfig.kt`](app/src/main/java/com/hwb/aianswerer/config/AppConfig.kt) · [`providers/`](app/src/main/java/com/hwb/aianswerer/providers) · [`Constants.kt`](app/src/main/java/com/hwb/aianswerer/Constants.kt) · [`ui/theme/`](app/src/main/java/com/hwb/aianswerer/ui/theme) · [`utils/`](app/src/main/java/com/hwb/aianswerer/utils) |
+
+</details>
+
 ## Links & License
 
 - Changelog: [CHANGELOG.md](CHANGELOG.md) · [变更日志.md](变更日志.md)

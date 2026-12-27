@@ -85,20 +85,78 @@ FloatyAnswer 是一个本地可控的 Android 悬浮窗答题与复习工具（A
 ./gradlew assembleRelease
 ```
 
-## 目录概览
+## 架构设计
 
-```text
-app/src/main/
-├── aidl/.../capture/shizuku/     # IShizukuCaptureService.aidl
-└── java/com/hwb/aianswerer/
-    ├── capture/                  # ScreenCaptureBackend 抽象与 Shizuku UserService / 读屏决策引擎
-    ├── overlay/                  # ComposeOverlayHost、安全区计算、拖拽策略、手势状态机、AntiScreenshotHelper
-    ├── api/                      # OpenAI 兼容客户端、VLM 视觉适配、10 家联网搜索与工具调用
-    ├── providers/                # 72+ 厂商目录存储、云端同步与配置解析
-    ├── config/                   # MMKV 与加密凭据配置门面
-    ├── ui/                       # Compose 页面、悬浮窗五窗组件与多主题系统
-    └── ...                       # FloatingWindowService、CaptureHandler、RecordingCoordinator、ImageCollector 等
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.svg" />
+  <img alt="FloatyAnswer Architecture" src="docs/architecture-light.svg" width="100%" />
+</picture>
+
+<details>
+<summary>查看可点击源码架构图与模块文件索引</summary>
+
+```mermaid
+flowchart TB
+    subgraph L1["交互与悬浮层 (overlay/ · ui/)"]
+        direction LR
+        FW["A/B/C/D/E 五独立悬浮窗<br/>FloatingWindowService · Manager · ViewModel<br/>ComposeOverlayHost · PillGestureStateMachine"]
+        UI["主界面与裁剪辅助页<br/>MainActivity · SettingsActivity · ImageCropActivity"]
+    end
+
+    subgraph L2["采集与调度层 (capture/ · Pipeline)"]
+        direction LR
+        SHIZUKU["Shizuku 与双轨采集后端<br/>ScreenCaptureBackend · ShizukuCaptureUserService<br/>SharedMemory · UiAutomation · Advisor"]
+        CAP["管线编排与多题协调<br/>CaptureHandler · CapturePipeline<br/>RecordingCoordinator · ImageCollector"]
+        FETCH["并行答题调度器<br/>AnswerFetcher (1-50并发)"]
+    end
+
+    subgraph L3["AI 与工具层 (api/)"]
+        direction LR
+        VLM["OCR 与视觉模型 (VLM)<br/>ML Kit · OpenAIVisionProvider · askVlmDirect"]
+        LLM["OpenAI 兼容推理客户端<br/>OpenAIClient (SSE · 追问 · 5级JSON容错)"]
+        SEARCH["联网搜索工具执行器<br/>WebSearchToolExecutor (10家 / ExaMCP)"]
+    end
+
+    subgraph L4["配置与底座层 (config/ · providers/)"]
+        direction LR
+        CFG["配置门面与加密存储<br/>AppConfig (6子文件 · MMKV + EncryptedSP)"]
+        PROV["厂商目录与路由解析<br/>ProviderStorage · Resolver (72+厂商 · 单模型覆写)"]
+        HUB["提示词中枢与主题引擎<br/>Constants (Prompt v2) · ThemeManager"]
+    end
+
+    FW --> SHIZUKU & CAP
+    UI --> CAP & CFG
+    SHIZUKU --> CAP
+    CAP --> VLM & FETCH
+    FETCH --> LLM
+    VLM --> LLM
+    LLM <-->|"tools ≤2轮"| SEARCH
+    VLM & SEARCH --> CFG
+    LLM --> PROV & HUB
+
+    click FW href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/FloatingWindowService.kt" _blank
+    click UI href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/MainActivity.kt" _blank
+    click SHIZUKU href "https://github.com/Townrain/FloatyAnswer/tree/main/app/src/main/java/com/hwb/aianswerer/capture" _blank
+    click CAP href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/CapturePipeline.kt" _blank
+    click FETCH href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/AnswerFetcher.kt" _blank
+    click VLM href "https://github.com/Townrain/FloatyAnswer/tree/main/app/src/main/java/com/hwb/aianswerer/api/vision" _blank
+    click LLM href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/api/OpenAIClient.kt" _blank
+    click SEARCH href "https://github.com/Townrain/FloatyAnswer/tree/main/app/src/main/java/com/hwb/aianswerer/api/search" _blank
+    click CFG href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/config/AppConfig.kt" _blank
+    click PROV href "https://github.com/Townrain/FloatyAnswer/tree/main/app/src/main/java/com/hwb/aianswerer/providers" _blank
+    click HUB href "https://github.com/Townrain/FloatyAnswer/blob/main/app/src/main/java/com/hwb/aianswerer/Constants.kt" _blank
 ```
+
+| 架构层 | 核心模块 | 关联源码文件 |
+| :--- | :--- | :--- |
+| **交互与悬浮层** | A/B/C/D/E 五独立悬浮窗 | [`FloatingWindowService.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowService.kt) · [`FloatingWindowManager.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowManager.kt) · [`FloatingWindowViewModel.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowViewModel.kt) · [`overlay/`](app/src/main/java/com/hwb/aianswerer/overlay) · [`ui/components/FloatingAnswerCard.kt`](app/src/main/java/com/hwb/aianswerer/ui/components/FloatingAnswerCard.kt) |
+| **交互与悬浮层** | 主界面与裁剪辅助页 | [`MainActivity.kt`](app/src/main/java/com/hwb/aianswerer/MainActivity.kt) · [`BaseActivity.kt`](app/src/main/java/com/hwb/aianswerer/BaseActivity.kt) · [`SettingsActivity.kt`](app/src/main/java/com/hwb/aianswerer/SettingsActivity.kt) · [`ImageCropActivity.kt`](app/src/main/java/com/hwb/aianswerer/ImageCropActivity.kt) |
+| **采集与调度层** | Shizuku 后端、管线与并发 | [`capture/`](app/src/main/java/com/hwb/aianswerer/capture) · [`IShizukuCaptureService.aidl`](app/src/main/aidl/com/hwb/aianswerer/capture/shizuku/IShizukuCaptureService.aidl) · [`CaptureHandler.kt`](app/src/main/java/com/hwb/aianswerer/CaptureHandler.kt) · [`CapturePipeline.kt`](app/src/main/java/com/hwb/aianswerer/CapturePipeline.kt) · [`RecordingCoordinator.kt`](app/src/main/java/com/hwb/aianswerer/RecordingCoordinator.kt) · [`ImageCollector.kt`](app/src/main/java/com/hwb/aianswerer/ImageCollector.kt) · [`AnswerFetcher.kt`](app/src/main/java/com/hwb/aianswerer/AnswerFetcher.kt) |
+| **AI 与工具层** | 推理、VLM 直答与联网搜索 | [`api/OpenAIClient.kt`](app/src/main/java/com/hwb/aianswerer/api/OpenAIClient.kt) · [`api/vision/`](app/src/main/java/com/hwb/aianswerer/api/vision) · [`api/search/`](app/src/main/java/com/hwb/aianswerer/api/search) · [`models/`](app/src/main/java/com/hwb/aianswerer/models) |
+| **配置与底座层** | 配置、厂商、提示词与主题 | [`config/AppConfig.kt`](app/src/main/java/com/hwb/aianswerer/config/AppConfig.kt) · [`providers/`](app/src/main/java/com/hwb/aianswerer/providers) · [`Constants.kt`](app/src/main/java/com/hwb/aianswerer/Constants.kt) · [`ui/theme/`](app/src/main/java/com/hwb/aianswerer/ui/theme) · [`utils/`](app/src/main/java/com/hwb/aianswerer/utils) |
+
+</details>
 
 ## 更多文档与协议
 
