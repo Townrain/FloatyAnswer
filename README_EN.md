@@ -25,22 +25,34 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
 
 ## Key Capabilities
 
-- **Two Run Modes (Default / Shizuku)**
-  - **Default Mode**: standard Screenshot Mode (OCR / VLM) or Accessibility Screen Reading—works out of the box with normal permissions.
-  - **Shizuku Mode**: no repeated MediaProjection dialogs, no status-bar casting icon, and no system Accessibility switch required. Each tap first reads visible text through a short-lived `UiAutomation` session; if reading fails, yields no question, or detects content diagrams/formulas, it automatically falls back to a silent `SharedMemory` screenshot routed to **VLM** (when enabled) or **local OCR** (when off).
-- **Single-Pass Same-Model Direct VLM**: when your vision and language selections point to the same model (e.g. `deepseek-flash`, `gpt-4o`), screenshots are solved in a single multimodal round-trip (preserving web search tool calling and visual details).
-- **Five-Window Overlay & In-Card Follow-Up**:
-  - Separate A (pill), B (quick toggles), C (compact status/summary), D (detail & follow-up card), and E (bottom drag-to-dismiss hotzone) windows;
-  - Inline multi-turn follow-up Q&A inside Window D with dynamic keyboard focus (focus is acquired only while typing and immediately released afterward);
-  - Optional "Auto-expand answer card" toggle to keep results quietly collapsed in Window C;
-  - Inset-aware safe bounds and proportional position restore across rotation and foldables.
-- **Android 12+ Screenshot Exclusion**: when stealth mode is on, Android 12+ applies `SurfaceControl.Transaction.setSkipScreenshot` to overlay windows so they disappear from system screenshots/recordings without `FLAG_SECURE` black boxes (Android 10–11 keeps the existing fallback).
-- **Batch Recording & Multi-Image Collection**:
-  - **Record Mode**: capture multiple questions in sequence and solve concurrently (up to 50 parallel workers) with paginated results;
-  - **Multi-Image Mode**: collect multi-page passages, deduplicate overlapping text, and answer in one call.
-- **LLM Tool-Calling Web Search**: 10 built-in search providers (Tavily, Bocha, Zhipu, ExaMCP, etc.) invoked autonomously by function-calling models.
-- **72+ Model Providers & Per-Model Overrides**: bundled cloud-syncable `provider_data.json` catalog, multiple custom OpenAI-compatible providers, and per-model overrides for wire Model ID, alias, context/output limits, modalities, tools, reasoning effort, and temperature.
-- **Themes & Languages**: 8 built-in themes + custom JSON theme import, Chinese/English UI, and 11 AI output languages.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/features-dark.svg" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/features-light.svg" />
+  <img alt="FloatyAnswer Features Overview" src="docs/features-light.svg" width="100%" />
+</picture>
+
+<details>
+<summary>Capture modes &amp; 5-window overlay gesture guide</summary>
+
+### Capture Modes
+
+| Mode | How It Works | Best For |
+| :--- | :--- | :--- |
+| **Screenshot Mode** (default) | Tap the pill to capture with full-screen, per-question, or fixed single-region crop; supports single-pass same-model direct VLM | General practice &amp; image/formula questions |
+| **Record Mode** | Capture multiple pages in sequence with automatic deduplication and 1–50 concurrent workers solving in the background | Multi-question sets &amp; continuous drills |
+| **Multi-Image Mode** | Capture consecutive pages of one long question, merge &amp; deduplicate context, and submit once | Long reading passages &amp; multi-page problems |
+| **Screen Read / Shizuku Mode** | Accessibility text reading, or Shizuku (no repeated capture dialogs): short-lived `UiAutomation` read first (respecting fixed-crop bounds), with silent `SharedMemory` screenshot fallback to VLM / OCR when needed | Fast text-first capture without casting prompts |
+
+### 5-Window Overlay Gestures
+
+| Gesture | Behavior |
+| :--- | :--- |
+| **Tap pill (Window A)** | Capture and solve (or append one page in Record / Multi-Image mode) |
+| **Long-press pill (0.3s–3s)** | Toggle quick panel (Window B) for VLM, Web Search, Reasoning, Multi-Image, Record; Shizuku mode also adds **Direct** (skip screen read) |
+| **Drag pill** | Move freely with edge snap; drop onto the bottom dismiss hotzone (Window E) to stop |
+| **Tap answer card (Window C / D)** | Collapsed (Window C) shows compact summary (optional quiet mode &amp; auto-copy in Settings); expanded (Window D) shows full analysis with inline multi-turn follow-up |
+
+</details>
 
 ## Quick Start
 
@@ -49,16 +61,6 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
    - Stay on **Default Mode** for standard use;
    - Or, if [Shizuku](https://shizuku.rikka.app/) is active on your device, switch to **Shizuku Mode**, grant permission, and choose **Fallback VLM** or **Fallback OCR**.
 3. **Start**: tap **Start Answer Mode**, grant overlay permission (plus screen-capture consent in Default Screenshot Mode), switch to your question page, and tap the pill.
-
-## Gestures & Quick Panel
-
-| Gesture | Behavior |
-|---|---|
-| Tap pill | Capture and solve (or add one frame in Record / Multi-Image mode) |
-| Long-press pill | Toggle quick panel (hold duration configurable: 300ms–3000ms) |
-| Drag pill | Move freely and snap to edge; drop onto the bottom dismiss zone to stop |
-| Quick panel | VLM, Web Search, Reasoning, Multi-Image, Record; Shizuku mode adds **Direct** (skip screen reading for canvas/inline-formula pages) |
-| Crop modes | Full screen / Per-question crop / Fixed single crop (in Shizuku mode, fixed single crop also filters screen-read node bounds) |
 
 ## Practical Boundaries
 

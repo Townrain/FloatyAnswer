@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 612" width="1160" height="612">
+  <defs>
+    <marker id="f-arr-m-light" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 2 1.5 L 7.5 5 L 2 8.5" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="f-arr-a-light" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 2 1.5 L 7.5 5 L 2 8.5" fill="none" stroke="#0969da" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans CJK SC', 'PingFang SC', sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, 'Noto Sans Mono CJK SC', monospace; }
+    .hdr-title { font-size: 13.5px; font-weight: 600; fill: #1f2328; }
+    .hdr-meta { font-size: 11.5px; font-weight: 400; fill: #656d76; }
+    .gutter-name { font-size: 13px; font-weight: 600; fill: #1f2328; }
+    .gutter-sub { font-size: 11px; font-weight: 400; fill: #656d76; }
+    .c-title { font-size: 13.5px; font-weight: 600; fill: #1f2328; }
+    .c-desc { font-size: 11.5px; font-weight: 400; fill: #59636e; }
+
+    @keyframes featFlow {
+      to { stroke-dashoffset: -20; }
+    }
+    .flow-acc {
+      fill: none;
+      stroke: #0969da;
+      stroke-width: 1.5;
+      stroke-dasharray: 4 6;
+      animation: featFlow 1.4s linear infinite;
+    }
+    .flow-muted {
+      fill: none;
+      stroke: #8c959f;
+      stroke-width: 1.25;
+    }
+  </style>
+
+  <!-- GitHub Primer Box Container (matches architecture-*.svg) -->
+  <rect x="0.5" y="0.5" width="1159" height="611" rx="8" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <!-- Box Header -->
+  <path d="M 1 8.5 Q 1 1 8.5 1 L 1151.5 1 Q 1159 1 1159 8.5 L 1159 44 L 1 44 Z" fill="#f6f8fa"/>
+  <line x1="1" y1="44" x2="1159" y2="44" stroke="#d0d7de" stroke-width="1"/>
+
+  <circle cx="24" cy="22.5" r="4" fill="#0969da"/>
+  <text x="36" y="27" class="sans hdr-title">FloatyAnswer 功能一览</text>
+  <text x="1136" y="27" text-anchor="end" class="sans hdr-meta">悬浮抓题 · OCR / VLM 识别 · 联网推理与追问 · 本地隐私控制</text>
+
+  <!-- Subtle Horizontal Row Dividers -->
+  <line x1="20" y1="176" x2="1140" y2="176" stroke="#d8dee4" stroke-width="1" stroke-dasharray="3 4"/>
+  <line x1="20" y1="316" x2="1140" y2="316" stroke="#d8dee4" stroke-width="1" stroke-dasharray="3 4"/>
+  <line x1="20" y1="456" x2="1140" y2="456" stroke="#d8dee4" stroke-width="1" stroke-dasharray="3 4"/>
+
+  <!-- ================= ROW 1: 抓题采集 ================= -->
+  <text x="24" y="96" class="sans gutter-name">抓题采集</text>
+  <text x="24" y="116" class="sans gutter-sub">不切出当前应用</text>
+  <text x="24" y="132" class="sans gutter-sub">四种采集方式</text>
+
+  <rect x="148" y="64" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="164" y="90" class="sans c-title">截屏与五窗口悬浮</text>
+  <text x="164" y="112" class="sans c-desc">轻触抓题 · 长按快捷面板 · 拖到底部关闭</text>
+  <text x="164" y="132" class="sans c-desc">全屏 / 逐题 / 单次裁剪 · 隐身与防截屏</text>
+
+  <rect x="484" y="64" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="500" y="90" class="sans c-title">录制模式 · 边拍边算</text>
+  <text x="500" y="112" class="sans c-desc">连续翻页抓题，后台同步并行作答并去重</text>
+  <text x="500" y="132" class="sans c-desc">用翻页拍摄时间顶替等待，拍完即看结果</text>
+
+  <rect x="820" y="64" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="836" y="90" class="sans c-title">多图长题 &amp; Shizuku 采集</text>
+  <text x="836" y="112" class="sans c-desc">多图模式：跨多页的一道长题合并提交</text>
+  <text x="836" y="132" class="sans c-desc">Shizuku：静默截屏与读屏，异常自动回退</text>
+
+  <!-- Connectors Row 1 -> Row 2 -->
+  <line class="flow-muted" x1="306" y1="152" x2="306" y2="198" marker-end="url(#f-arr-m-light)"/>
+  <line class="flow-acc" x1="642" y1="152" x2="642" y2="198" marker-end="url(#f-arr-a-light)"/>
+  <line class="flow-muted" x1="978" y1="152" x2="978" y2="198" marker-end="url(#f-arr-m-light)"/>
+
+  <!-- ================= ROW 2: 题目识别 ================= -->
+  <text x="24" y="236" class="sans gutter-name">题目识别</text>
+  <text x="24" y="256" class="sans gutter-sub">本地与视觉互补</text>
+  <text x="24" y="272" class="sans gutter-sub">超时自动兜底</text>
+
+  <rect x="148" y="204" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="164" y="230" class="sans c-title">本地离线 OCR</text>
+  <text x="164" y="252" class="sans c-desc">内置中 / 英 / 法 / 德 / 西 / 葡离线识别</text>
+  <text x="164" y="272" class="sans c-desc">本地直接识别文字，响应快且无额外费用</text>
+
+  <rect x="484" y="204" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="500" y="230" class="sans c-title">同模型 VLM 单次直答</text>
+  <text x="500" y="252" class="sans c-desc">图表、公式或噪点页直接一步看图出答案</text>
+  <text x="500" y="272" class="sans c-desc">支持日 / 韩 / 俄 / 阿语与纯图题，免二次中转</text>
+
+  <rect x="820" y="204" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="836" y="230" class="sans c-title">超时自动降级</text>
+  <text x="836" y="252" class="sans c-desc">视觉模型 120 秒超时自动回退本地 OCR</text>
+  <text x="836" y="272" class="sans c-desc">弱网或接口波动时不卡死、不静默丢题</text>
+
+  <!-- Connectors Row 2 -> Row 3 -->
+  <line class="flow-muted" x1="306" y1="292" x2="306" y2="338" marker-end="url(#f-arr-m-light)"/>
+  <line class="flow-acc" x1="642" y1="292" x2="642" y2="338" marker-end="url(#f-arr-a-light)"/>
+  <line class="flow-muted" x1="978" y1="292" x2="978" y2="338" marker-end="url(#f-arr-m-light)"/>
+
+  <!-- ================= ROW 3: AI 答题 ================= -->
+  <text x="24" y="376" class="sans gutter-name">AI 答题</text>
+  <text x="24" y="396" class="sans gutter-sub">推理与联网搜索</text>
+  <text x="24" y="412" class="sans gutter-sub">追问与自动复制</text>
+
+  <rect x="148" y="344" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="164" y="370" class="sans c-title">自主联网搜索</text>
+  <text x="164" y="392" class="sans c-desc">模型按需发起搜索（最多 2 轮），查新题时政</text>
+  <text x="164" y="412" class="sans c-desc">内置 10 家引擎（Tavily / 博查 / 智谱 / ExaMCP）</text>
+
+  <!-- Single Focal Card -->
+  <rect x="484" y="344" width="316" height="88" rx="6" fill="#f0f7ff" stroke="#0969da" stroke-width="1.5"/>
+  <text x="500" y="370" class="sans c-title">深度思考 · 并发 · 卡内追问</text>
+  <text x="500" y="392" class="sans c-desc">支持推理思考模型 · 多题 1–50 路并发保序</text>
+  <text x="500" y="412" class="sans c-desc">展开详情卡可直接继续追问，无需重新截屏</text>
+
+  <rect x="820" y="344" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="836" y="370" class="sans c-title">折叠摘要与自动复制</text>
+  <text x="836" y="392" class="sans c-desc">覆盖单选 / 多选 / 不定项 / 填空 / 简答</text>
+  <text x="836" y="412" class="sans c-desc">收起态仅显精简答案，支持按需自动复制</text>
+
+  <!-- Connectors Row 3 -> Row 4 -->
+  <line class="flow-muted" x1="306" y1="432" x2="306" y2="478" marker-end="url(#f-arr-m-light)"/>
+  <line class="flow-muted" x1="642" y1="432" x2="642" y2="478" marker-end="url(#f-arr-m-light)"/>
+  <line class="flow-muted" x1="978" y1="432" x2="978" y2="478" marker-end="url(#f-arr-m-light)"/>
+
+  <!-- ================= ROW 4: 定制与隐私 ================= -->
+  <text x="24" y="516" class="sans gutter-name">定制与隐私</text>
+  <text x="24" y="536" class="sans gutter-sub">模型与外观配置</text>
+  <text x="24" y="552" class="sans gutter-sub">全本地存储</text>
+
+  <rect x="148" y="484" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="164" y="510" class="sans c-title">72+ 厂商与单模型覆写</text>
+  <text x="164" y="532" class="sans c-desc">兼容 OpenAI 接口，支持单模型独立参数覆写</text>
+  <text x="164" y="552" class="sans c-desc">内置连通性测试与真并发压测工具</text>
+
+  <rect x="484" y="484" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="500" y="510" class="sans c-title">多语言与 8 套主题</text>
+  <text x="500" y="532" class="sans c-desc">中 / 英界面与 11 种 AI 输出语种完全解耦</text>
+  <text x="500" y="552" class="sans c-desc">含 Claude Warm 等 8 套主题，支持 JSON 导入</text>
+
+  <rect x="820" y="484" width="316" height="88" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="836" y="510" class="sans c-title">全本地隐私控制</text>
+  <text x="836" y="532" class="sans c-desc">API Key 加密保存在本地，无账号无云端上传</text>
+  <text x="836" y="552" class="sans c-desc">随时中断请求，识别内容仅发往自配接口</text>
+</svg>
