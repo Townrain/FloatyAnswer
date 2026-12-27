@@ -93,10 +93,14 @@ internal fun AppTabsHost(
             if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
                 null
             } else {
-                val barBottom = constraints.maxHeight - with(density) {
-                    (TabBarHeight + TabBarBottomGap + navBottom).roundToPx()
-                }
-                val barTop = barBottom - with(density) { TabBarHeight.roundToPx() }
+                // The bar sits above the navigation bar, with TabBarBottomGap between the
+                // bar's bottom edge and the navigation-bar inset. barBottom is that bottom edge
+                // (not the bar top), so captureBounds covers the whole bar plus the margin.
+                val barHeightPx = with(density) { TabBarHeight.roundToPx() }
+                val barGapPx = with(density) { TabBarBottomGap.roundToPx() }
+                val navBottomPx = with(density) { navBottom.roundToPx() }
+                val barBottom = constraints.maxHeight - navBottomPx - barGapPx
+                val barTop = barBottom - barHeightPx
                 val margin = with(density) { BackdropCaptureMargin.roundToPx() }
                 val top = (barTop - margin).coerceAtLeast(0)
                 val bottom = (barBottom + margin).coerceAtMost(constraints.maxHeight)

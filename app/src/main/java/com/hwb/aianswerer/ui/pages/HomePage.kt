@@ -50,7 +50,7 @@ fun HomePage(t: Th, onStartClick: () -> Unit, isAnswerModeActive: Boolean = fals
     )
 
     val scrollState = rememberScrollState()
-    val topBarState = rememberCollapsingTopBarState(estimatedLargeTitleHeight = 68.dp)
+    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 68.dp)
     val topBackdrop = LocalTopBarBackdrop.current
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 4.dp

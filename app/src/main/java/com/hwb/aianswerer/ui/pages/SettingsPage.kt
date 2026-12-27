@@ -113,7 +113,7 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
         start = Offset(0f, 0f), end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
     )
     val scrollState = rememberScrollState()
-    val topBarState = rememberCollapsingTopBarState(estimatedLargeTitleHeight = 50.dp)
+    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 50.dp)
     val topBackdrop = LocalTopBarBackdrop.current
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 4.dp
@@ -354,7 +354,7 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
         )
         toastMsg?.let { msg ->
             LaunchedEffect(msg) { kotlinx.coroutines.delay(2000); toastMsg = null }
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) {
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp + bottomInset)) {
                 Box(Modifier.clip(RoundedCornerShape(20.dp)).background(t.p.copy(alpha = 0.92f))
                     .padding(horizontal = 24.dp, vertical = 12.dp)) {
                     Text(msg, style = DW.LabelMedium.copy(color = Color.White))

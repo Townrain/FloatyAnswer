@@ -69,7 +69,7 @@ fun ModelsHubPage(
         end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
     )
     val scrollState = rememberScrollState()
-    val topBarState = rememberCollapsingTopBarState(estimatedLargeTitleHeight = 66.dp)
+    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 66.dp)
     val topBackdrop = LocalTopBarBackdrop.current
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 12.dp

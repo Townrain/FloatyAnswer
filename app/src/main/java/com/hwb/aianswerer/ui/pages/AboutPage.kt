@@ -58,7 +58,7 @@ fun AboutPage(t: Th, bottomInset: Dp = 0.dp) {
     )
 
     val scrollState = rememberScrollState()
-    val topBarState = rememberCollapsingTopBarState(estimatedLargeTitleHeight = 46.dp)
+    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 46.dp)
     val topBackdrop = LocalTopBarBackdrop.current
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 16.dp

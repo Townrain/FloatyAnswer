@@ -8,6 +8,7 @@ import androidx.compose.animation.core.DecayAnimationSpec
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
@@ -63,6 +65,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.progressiveBlur
 import com.kyant.backdrop.isRenderEffectSupported
 import com.kyant.backdrop.isRuntimeShaderSupported
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -137,6 +140,18 @@ internal class CollapsingTopBarState(
         }
     }
 
+    /**
+     * Programmatic scrolls (ScrollState.animateScrollTo/scrollTo) and accessibility scroll
+     * actions bypass Modifier.nestedScroll, so they do not update [heightOffset]. In the
+     * collapse-before-scroll model a non-zero scroll offset means the large title must be fully
+     * collapsed; keep the bar in sync whenever the page content actually moves.
+     */
+    fun syncWithScrollPosition(scrollValue: Int) {
+        if (scrollValue > 0) {
+            heightOffset = heightOffsetLimit
+        }
+    }
+
     val nestedScrollConnection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: NestedScrollSource): androidx.compose.ui.geometry.Offset {
             // Scrolling up collapses the bar before the list starts moving.
@@ -180,6 +195,7 @@ internal class CollapsingTopBarState(
 
 @Composable
 internal fun rememberCollapsingTopBarState(
+    scrollState: ScrollState,
     estimatedLargeTitleHeight: Dp = 48.dp
 ): CollapsingTopBarState {
     val density = LocalDensity.current
@@ -217,6 +233,10 @@ internal fun rememberCollapsingTopBarState(
         )
     }
     SideEffect { state.updateInsets(topInsetPx, collapsedPx, fallbackPx) }
+    LaunchedEffect(state, scrollState) {
+        snapshotFlow { scrollState.value }
+            .collect { scrollValue -> state.syncWithScrollPosition(scrollValue) }
+    }
     return state
 }
 
