@@ -457,13 +457,14 @@ class FloatingWindowManager(
         fromAlpha: Float? = null,
         toAlpha: Float? = null,
         durationMs: Long = 160L,
+        nowMs: () -> Long = { System.currentTimeMillis() },
         onDone: () -> Unit = {}
     ): Job {
         val job = scope.launch {
-            val start = System.currentTimeMillis()
+            val start = nowMs()
             try {
                 while (isActive) {
-                    val elapsed = System.currentTimeMillis() - start
+                    val elapsed = nowMs() - start
                     val fraction = (elapsed.toFloat() / durationMs).coerceIn(0f, 1f)
                     // 轻微弹性：back ease-out overshoot 约 3%（用户反馈过强的 10% 已调低），
                     // 避免窗口冲过头造成“抖出”观感

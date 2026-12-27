@@ -652,7 +652,7 @@ class FloatingWindowManagerTest {
         val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(scheduler))
         var done = false
 
-        val job = wm.animateWindowHeight(scope, null, 100, 200, keepTop = true, anchorY = 50) { done = true }
+        val job = wm.animateWindowHeight(scope, null, 100, 200, keepTop = true, anchorY = 50, nowMs = { scheduler.currentTime }) { done = true }
         scheduler.advanceUntilIdle()
         job.join()
 
@@ -671,9 +671,11 @@ class FloatingWindowManagerTest {
         val captured = slot<WindowManager.LayoutParams>()
         every { mockWm.updateViewLayout(any(), capture(captured)) } answers { heights.add(captured.captured.height) }
 
-        // 动画用 System.currentTimeMillis() 计时，需真实时间流逝（advanceUntilIdle）才能走完全部帧；
-        // back ease-out (s=0.5): 大行程 1000→2000 下 overshoot 约 8px，可观测
-        val job = wm.animateWindowHeight(scope, view, 1000, 2000, keepTop = true, anchorY = 50, durationMs = 200)
+        // 注入虚拟时钟，advanceUntilIdle 可确定性走完全部帧；back ease-out (s=0.5) 在 1000→2000 下可观测 overshoot
+        val job = wm.animateWindowHeight(
+            scope, view, 1000, 2000, keepTop = true, anchorY = 50, durationMs = 200,
+            nowMs = { scheduler.currentTime }
+        )
         scheduler.advanceUntilIdle()
         job.join()
         assertTrue("height should overshoot above target mid-animation", heights.any { it > 2000 })
@@ -692,7 +694,7 @@ class FloatingWindowManagerTest {
         val captured = slot<WindowManager.LayoutParams>()
         every { mockWm.updateViewLayout(any(), capture(captured)) } answers { ys.add(captured.captured.y) }
 
-        val job = wm.animateWindowHeight(scope, view, 300, 100, keepTop = true, anchorY = 500, durationMs = 1000)
+        val job = wm.animateWindowHeight(scope, view, 300, 100, keepTop = true, anchorY = 500, durationMs = 1000, nowMs = { scheduler.currentTime })
         scheduler.advanceUntilIdle()
         job.join()
 
@@ -714,7 +716,7 @@ class FloatingWindowManagerTest {
         }
 
         // keepTop=false: y = anchorY - h，底部 y+h 恒等于 anchorY
-        val job = wm.animateWindowHeight(scope, view, 300, 100, keepTop = false, anchorY = 600, durationMs = 1000)
+        val job = wm.animateWindowHeight(scope, view, 300, 100, keepTop = false, anchorY = 600, durationMs = 1000, nowMs = { scheduler.currentTime })
         scheduler.advanceUntilIdle()
         job.join()
 
@@ -735,7 +737,7 @@ class FloatingWindowManagerTest {
 
         val job = wm.animateWindowHeight(
             scope, view, 100, 50, keepTop = true, anchorY = 10,
-            fromAlpha = 1f, toAlpha = 0f, durationMs = 1000
+            fromAlpha = 1f, toAlpha = 0f, durationMs = 1000, nowMs = { scheduler.currentTime }
         )
         scheduler.advanceUntilIdle()
         job.join()
@@ -752,7 +754,7 @@ class FloatingWindowManagerTest {
         var done = false
 
         // 长动画：中途取消，验证 onDone 仍被调用（调用方依赖它完成窗口增删收尾）
-        val job = wm.animateWindowHeight(scope, null, 100, 200, keepTop = true, anchorY = 0, durationMs = 100_000) {
+        val job = wm.animateWindowHeight(scope, null, 100, 200, keepTop = true, anchorY = 0, durationMs = 100_000, nowMs = { scheduler.currentTime }) {
             done = true
         }
         scheduler.advanceTimeBy(100)
@@ -775,7 +777,7 @@ class FloatingWindowManagerTest {
         every { mockWm.updateViewLayout(any(), capture(captured)) } answers { heights.add(captured.captured.height) }
 
         // 收缩到 0：overshoot 若把高度推过 0，也必须被 coerceAtLeast(0) 截断
-        val job = wm.animateWindowHeight(scope, view, 100, 0, keepTop = true, anchorY = 0, durationMs = 1000)
+        val job = wm.animateWindowHeight(scope, view, 100, 0, keepTop = true, anchorY = 0, durationMs = 1000, nowMs = { scheduler.currentTime })
         scheduler.advanceUntilIdle()
         job.join()
 
