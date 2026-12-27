@@ -20,6 +20,7 @@ import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -292,5 +293,70 @@ class AutoCopyBehaviorTest {
         callbackSlot.captured(AnswerResult.Success(listOf(choice("B. 任天堂"))))
 
         assertTrue(copiedTexts.isEmpty())
+    }
+
+    @Test
+    fun `隐藏题目和选项后普通追问仍使用完整原始上下文`() {
+        val ans = AIAnswer("1+1=?", "选择题", "B. 2", listOf("A. 1", "B. 2"))
+        viewModel.captureCallbacks.onDirectAnswersReady(listOf(ans), null)
+
+        val context = viewModel.buildFollowUpContext()
+        assertTrue("追问上下文应保留原题干: $context", context.contains("1+1=?"))
+        assertTrue("追问上下文应保留选项: $context", context.contains("A. 1"))
+        assertTrue("追问上下文应保留答案: $context", context.contains("B. 2"))
+        val shown = viewModel.paginatedAnswers.value.first().second
+        assertFalse("界面仍应隐藏题目: $shown", shown.contains("1+1=?"))
+        assertFalse("界面仍应隐藏选项: $shown", shown.contains("A. 1"))
+    }
+
+    @Test
+    fun `隐藏题目和选项后多图追问仍使用完整原始上下文`() {
+        val ans = AIAnswer("2+2=?", "选择题", "B. 4", listOf("A. 3", "B. 4"))
+        viewModel.isImageResultActive.value = true
+        viewModel.imageCallbacks.onResult(listOf(ans))
+
+        val context = viewModel.buildFollowUpContext()
+        assertTrue("多图追问上下文应保留原题干: $context", context.contains("2+2=?"))
+        assertTrue("多图追问上下文应保留选项: $context", context.contains("A. 3"))
+        val shown = viewModel.paginatedAnswers.value.first().second
+        assertFalse(shown.contains("2+2=?"))
+        assertFalse(shown.contains("A. 3"))
+    }
+
+    @Test
+    fun `旧追问回复在新多图结果到达后不得写入新会话`() {
+        val fetcher = mockk<AnswerFetcher>()
+        viewModel.answerFetcher = fetcher
+        val callbackSlot = slot<(FollowUpResult) -> Unit>()
+        every { fetcher.fetchFollowUp(any(), any(), any(), capture(callbackSlot)) } just runs
+        viewModel.paginatedAnswers.value = listOf(1 to "旧题目")
+        viewModel.submitFollowUp("旧题目的追问")
+        assertTrue(viewModel.isFollowUpLoading.value)
+
+        viewModel.isImageResultActive.value = true
+        viewModel.imageCallbacks.onResult(listOf(choice("B. 新多图题")))
+        assertFalse("新多图结果应复位旧追问 loading", viewModel.isFollowUpLoading.value)
+
+        callbackSlot.captured(FollowUpResult.Success("旧题目的迟到回复"))
+        assertTrue("迟到旧回复不得写入新多图会话", viewModel.followUpTurns.value.isEmpty())
+        assertFalse(viewModel.isFollowUpLoading.value)
+        assertNull(viewModel.followUpError.value)
+    }
+
+    @Test
+    fun `录制中间题失败时暂停自动复制并提示缺失题号`() {
+        viewModel.startRecording(mockRecorder)
+        every { mockCtx.getString(R.string.recording_all_done, 3) } returns "全部完成"
+        viewModel.recordingCallbacks.onResultsAvailable(
+            answers = listOf(1 to "第1题展示", 3 to "第3题展示"),
+            copyTexts = listOf(1 to "A", 3 to "C"),
+            total = 3, skipped = 0, failed = 1, isFinal = true
+        )
+
+        assertTrue("失败缺口存在时不得覆盖剪贴板", copiedTexts.isEmpty())
+        val message = viewModel.statusMessage.value.orEmpty()
+        assertTrue("应明确提示缺失题号: $message", message.contains("缺失第 2 题"))
+        assertTrue("应说明已暂停自动复制: $message", message.contains("已暂停自动复制"))
+        assertFalse(message.contains("答案已复制"))
     }
 }

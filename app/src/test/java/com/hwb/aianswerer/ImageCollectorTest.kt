@@ -10,6 +10,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.slot
 import io.mockk.unmockkAll
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -296,6 +297,59 @@ class ImageCollectorTest {
         val idx1 = combined.indexOf("第一页内容")
         val idx2 = combined.indexOf("第二页内容")
         assertTrue("第一页应排在第二页前，combined=$combined", idx1 in 0 until idx2)
+    }
+
+    @Test
+    fun `reserved page tickets keep click order when text finishes before earlier screenshot`() {
+        // P2-13: 第 1 页截图慢、第 2 页读屏先完成，仍须按点击顺序合并。
+        collector.start()
+        val firstTicket = collector.reservePage()
+        val secondTicket = collector.reservePage()
+        assertTrue(firstTicket != 0L && secondTicket != 0L)
+        val bmp1 = bitmap()
+        coEvery { pipeline.recognizeToText(bmp1) } coAnswers {
+            delay(50)
+            Result.success("第一页内容")
+        }
+        collector.processBitmap(bmp1, firstTicket)
+        collector.processText("第二页内容", secondTicket)
+        collector.stop()
+        awaitProcessingDone()
+
+        val dedupeSlot = slot<String>()
+        coVerify { pipeline.dedupeText(capture(dedupeSlot)) }
+        val combined = dedupeSlot.captured
+        val idx1 = combined.indexOf("第一页内容")
+        val idx2 = combined.indexOf("第二页内容")
+        assertTrue("点击顺序第 1 页应排在第 2 页前，combined=$combined", idx1 in 0 until idx2)
+    }
+
+    @Test
+    fun `stale page ticket from previous session is dropped without consuming new page`() {
+        collector.start()
+        val oldTicket = collector.reservePage()
+        collector.stop()
+        awaitProcessingDone()
+        collector.start()
+        val newTicket = collector.reservePage()
+        val oldBitmap = bitmap()
+        every { oldBitmap.isRecycled } returns false
+
+        collector.processText("旧会话页面", oldTicket)
+        collector.processBitmap(oldBitmap, oldTicket)
+        collector.processText("新会话页面", newTicket)
+
+        assertEquals(1, collector.getCollectedCount())
+        verify { oldBitmap.recycle() }
+        coEvery { pipeline.dedupeText(any()) } returns Result.success("干净文本")
+        coEvery { pipeline.askLlm(any(), any(), any(), any()) } returns Result.success(listOf(answer()))
+        collector.stop()
+        awaitProcessingDone()
+        val dedupeSlot = slot<String>()
+        coVerify { pipeline.dedupeText(capture(dedupeSlot)) }
+        val combined = dedupeSlot.captured
+        assertTrue(combined.contains("新会话页面"))
+        assertFalse("旧会话内容不得混入新会话: $combined", combined.contains("旧会话页面"))
     }
 
     @Test

@@ -35,7 +35,7 @@
 
   <circle cx="24" cy="22.5" r="4" fill="#8c959f"/>
   <text x="36" y="27" class="sans hdr-title">FloatyAnswer Architecture</text>
-  <text x="1136" y="27" text-anchor="end" class="mono hdr-meta">v1.8.3 · com.hwb.aianswerer · Kotlin 2.0 · Compose · Shizuku · OkHttp 4.12 · MMKV</text>
+  <text x="1136" y="27" text-anchor="end" class="mono hdr-meta">v1.8.4 · com.hwb.aianswerer · Kotlin 2.1 · Compose · Shizuku · OkHttp 4.12 · MMKV</text>
 
   <!-- Subtle Horizontal Layer Dividers -->
   <line x1="20" y1="190" x2="1140" y2="190" stroke="#d8dee4" stroke-width="1" stroke-dasharray="3 4"/>
@@ -55,7 +55,7 @@
 
   <rect x="728" y="64" width="408" height="102" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="744" y="88" class="sans c-title">主界面与裁剪辅助页</text>
-  <text x="744" y="108" class="mono c-code">MainActivity · BaseActivity · SettingsActivity</text>
+  <text x="744" y="108" class="mono c-code">MainActivity · BaseActivity · SettingsPage</text>
   <text x="744" y="129" class="sans c-desc">权限引导 · 模型与 Key 双重校验 · 主题与语言设置</text>
   <text x="744" y="149" class="mono c-code">ImageCropActivity (四角拖拽裁剪) · ui/components/</text>
 
@@ -139,7 +139,7 @@
   <rect x="488" y="516" width="320" height="94" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="504" y="540" class="sans c-title">厂商目录与路由解析</text>
   <text x="504" y="560" class="mono c-code">ProviderStorage · Sync · ConfigResolver</text>
-  <text x="504" y="580" class="sans c-desc">72+ 厂商目录 · 单模型参数覆写</text>
+  <text x="504" y="580" class="sans c-desc">69 厂商目录 · 1,430 模型 · 单模型参数覆写</text>
   <text x="504" y="598" class="sans c-desc">/v1~/v4 版本感知 URL · 真并发压测</text>
 
   <rect x="828" y="516" width="308" height="94" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>

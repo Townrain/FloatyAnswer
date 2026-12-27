@@ -11,18 +11,43 @@ private val CHOICE_PREFIX = Regex(
     """^\s*(?:(?:(?:参考|标准|正确|最佳|最终|本题)?答案\s*(?:应该是|应该为|应当是|应当为|应为|应是|应该|应当|是|为|应)?\s*[：:]?\s*(?:选择题|选择|选项|选)?\s*[：:]?)|(?:(?:正确)?\s*(?:应该|应当|应|本题|故|所以|因此)?\s*(?:选择题|选择|选项|选)\s*(?:应该是|应该为|应当是|应当为|应为|应是|应该|应当|是|为|应)?\s*[：:]?))\s*"""
 )
 private val ENGLISH_AND = Regex("""\s+(?:and|AND)\s+""")
-private val LOWERCASE_OPTION_MARKER = Regex("""(?<![A-Za-z])([a-z])(?=\s*[.．。\)）])""")
-private val UPPERCASE_OPTION_LIST = Regex(
-    """^([A-Z](?:\s*(?:[,，、/;；:：&+\-]|和|与|及|以及)?\s*[A-Z])*)(?![A-Za-z])"""
+
+/**
+ * 选项字母只认 A-H：可避免把 DNA 里的 N 等无关字母算进来。
+ * 如果题库以后支持更多选项，只需调整这里的分支范围。
+ */
+private const val OPTION_LETTERS = "A-Ha-h"
+private val LETTER_IN_LIST = Regex("""[A-Ha-h]""")
+
+/** 纯选项列表："AC" / "A、C" / "A, C" / "A C" / "A和C" */
+private val PURE_COMPACT_OPTION_LIST = Regex("""^[$OPTION_LETTERS]{1,8}\s*[。.!！]*$""")
+private val PURE_SEPARATED_OPTION_LIST = Regex(
+    """^[$OPTION_LETTERS](?:\s*(?:以及|[,，、/;；:：&+\-|]|和|与|及)\s*[$OPTION_LETTERS]|\s+[$OPTION_LETTERS])+\s*[。.!！]*$"""
 )
-private val UPPERCASE_OPTION_LIST_WITH_TEXT = Regex(
-    """^([A-Z])(?![A-Za-z])(?:\s*[.、．。:：)）]\s*[^A-Za-z]*?(?<![（(])([A-Z])(?![A-Za-z])(?!\s+[a-z]))+"""
+
+/** 带括号的选项标记："(A) Apple (C) Cherry" / "（A）甲 （C）丙" */
+private val PARENTHESIZED_OPTION_MARKER = Regex(
+    """[(（]\s*([$OPTION_LETTERS])\s*[)）]"""
 )
-private val LOWERCASE_OPTION_LIST = Regex(
-    """[a-z](?:\s*(?:[,，、/;；:：&+\-]|和|与|及|以及|\s)\s*[A-Za-z])*(?:\s*(?:项|均正确|均对|两项|三项|四项|都正确))?\s*[。.!！]?"""
+
+/**
+ * 带正文的选项标记：只接受「边界（行首或分隔符后）+ 单个选项字母 + 选项标点」。
+ * 例如 "B. 维生素C" 里的 C 前面是汉字，"B. A型血" 里的 A 后面是汉字，
+ * "B、DNA" 里的 D 后面不是选项标点，因此都不会被误认。
+ * 负向前瞻排除 A.M. / U.S.A. 这类缩写中间的单字母加点。
+ */
+private val OPTION_MARKER = Regex(
+    """(?:^|[\s;；,，、|/\n])([$OPTION_LETTERS])(?=(?:[.．](?![A-Za-z]\.))|[、)）:：。])"""
 )
-private val SHORT_LOWERCASE_OPTION_LIST = Regex("""[a-z]{1,4}""")
-private val NON_LETTER = Regex("""[^A-Za-z]""")
+
+/** 无标点但开头明确是选项字母，例如 "B 维生素C" / "B（A选项错误）"。 */
+private val LEADING_OPTION = Regex("""^([$OPTION_LETTERS])(?![A-Za-z])""")
+
+/** 选项列表后的正确性说明，"A、C均正确" / "A and C are correct" 不应丢掉后续字母。 */
+private val ANSWER_QUALIFIER_SUFFIX = Regex(
+    """(?:[，,；;]?\s*(?:\s*(?:are|is)\s+(?:both\s+|all\s+)?(?:the\s+)?(?:correct|right)(?:\s+(?:answers?|choices?))?|(?:两项|三项|四项|两个|三个|四个|项)?(?:均|都|全部)?(?:正确选项|正确|选对|对)|两项|三项|四项|两个|三个|四个|项|[（(]\s*(?:均|都|全部)?(?:正确选项|正确|选对|对)\s*[）)]))[。.!！]*\s*$""",
+    RegexOption.IGNORE_CASE
+)
 
 fun AIAnswer.toPureCopyAnswer(): String {
     val raw = answer.orEmpty().trim()
@@ -39,30 +64,54 @@ private fun extractChoiceLetters(text: String): String? {
     var candidate = stripChoicePrefix(text).ifEmpty { text }
     // 英文连接词不是选项字母：先归一为分隔符，避免 "A and C" 被当成 AANDC。
     candidate = ENGLISH_AND.replace(candidate, "、")
-    // 小写选项标记（如 "b. 任天堂"、"a. 甲 c. 丙"）先提升为大写，再复用同一套解析。
-    candidate = LOWERCASE_OPTION_MARKER.replace(candidate) { it.groupValues[1].uppercase() }
+    candidate = stripTrailingQualifier(candidate)
 
-    val first = candidate.firstOrNull() ?: return null
-    if (first in 'A'..'Z') {
-        val compact = UPPERCASE_OPTION_LIST.find(candidate)?.groupValues?.get(1)
-            ?.replace(NON_LETTER, "")
-        val withText = UPPERCASE_OPTION_LIST_WITH_TEXT.find(candidate)?.value
-            ?.replace(NON_LETTER, "")
-        return listOfNotNull(compact, withText).maxByOrNull { it.length }?.uppercase()?.ifEmpty { null }
+    // 1. 纯选项列表：如 "AC"、"A、C"、"A, C"、"A C"。
+    //    分隔符之间必须是单个字母，所以 "B、DNA"、"B、BAD" 不会进入这里。
+    if (PURE_COMPACT_OPTION_LIST.matches(candidate)) {
+        return uniqueOptionLetters(candidate.uppercase())
+    }
+    if (PURE_SEPARATED_OPTION_LIST.matches(candidate)) {
+        return uniqueOptionLetters(candidate)
     }
 
-    if (first in 'a'..'z') {
-        val normalized = when {
-            SHORT_LOWERCASE_OPTION_LIST.matches(candidate) -> candidate
-            LOWERCASE_OPTION_LIST.matches(candidate) -> candidate
-            else -> return null
-        }.uppercase()
-        return UPPERCASE_OPTION_LIST.find(normalized)?.groupValues?.get(1)
-            ?.replace(NON_LETTER, "")
-            ?.uppercase()
-            ?.ifEmpty { null }
+    // 2. 带正文或带括号的选项标记：优先按结构提取，而不是扫描整串大写字母。
+    extractOptionMarkers(candidate)?.let { return it }
+
+    // 3. 兜底："B 维生素C"、"B（A选项错误）" 这类开头明确是选项字母的答案。
+    return LEADING_OPTION.find(candidate)?.groupValues?.get(1)?.uppercase()
+}
+
+private fun stripTrailingQualifier(text: String): String {
+    val stripped = ANSWER_QUALIFIER_SUFFIX.replace(text, "").trim()
+    return stripped.ifEmpty { text }
+}
+
+private fun uniqueOptionLetters(text: String): String =
+    LETTER_IN_LIST.findAll(text)
+        .map { it.value.uppercase() }
+        .distinct()
+        .joinToString("")
+
+private fun extractOptionMarkers(text: String): String? {
+    val markers = mutableListOf<Pair<Int, String>>()
+    val parenthesized = PARENTHESIZED_OPTION_MARKER.findAll(text).toList()
+    val parenthesizedStartsList = parenthesized.firstOrNull()?.range?.first == 0
+    parenthesized.forEach { match ->
+        val start = match.range.first
+        val precededByBoundary = start == 0 || text.getOrNull(start - 1)?.let { it in " \t\n;；,，、|/" } == true
+        if (parenthesizedStartsList || precededByBoundary) {
+            markers += start to match.groupValues[1].uppercase()
+        }
     }
-    return null
+    OPTION_MARKER.findAll(text).forEach { match ->
+        markers += match.range.first to match.groupValues[1].uppercase()
+    }
+    if (markers.isEmpty()) return null
+    return markers.sortedBy { it.first }
+        .map { it.second }
+        .distinct()
+        .joinToString("")
 }
 
 /** 允许 "答案：" / "正确答案选" / "选择" / "故选：" 等前缀叠加（如 "答案：正确选项B"）。 */

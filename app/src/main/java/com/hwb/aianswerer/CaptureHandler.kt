@@ -6,7 +6,9 @@ import android.graphics.Bitmap
 import com.hwb.aianswerer.api.vision.VisionFilterResult
 import com.hwb.aianswerer.capture.ScreenCaptureBackend
 import com.hwb.aianswerer.capture.ScreenCropPixels
+import com.hwb.aianswerer.capture.ScreenReadStatus
 import com.hwb.aianswerer.capture.ShizukuScreenReader
+import com.hwb.aianswerer.capture.ShizukuScreenReadResult
 import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
 import com.hwb.aianswerer.capture.shizuku.ShizukuScreenReadAdvisor
 import com.hwb.aianswerer.config.AppConfig
@@ -93,15 +95,19 @@ interface CaptureHandlerCallbacks {
     fun isImageCollecting(): Boolean
     /**
      * Called to pass recognized screen text to the image collector (multi-image mode, accessibility path).
-     * 序号由 ImageCollector 进站时同步生成。
+     * [pageTicket] 在点击采集时预占，保证读屏/截图完成顺序不同也不会打乱页面顺序；
+     * 旧会话的 ticket 会被 ImageCollector 丢弃。
      */
-    fun onImageText(text: String)
+    fun onImageText(text: String, pageTicket: Long = 0L)
+
+    /** Reserve page order/session at click time. Returns 0 if no reservation is available. */
+    fun beginImageCapture(): Long = 0L
 
     /**
      * Called to pass a screenshot bitmap to the image collector (multi-image mode).
-     * 与录制模式 onRecordingBitmap 对称；序号由 ImageCollector 进站时同步生成。
+     * 与录制模式 onRecordingBitmap 对称；[pageTicket] 见 [onImageText]。
      */
-    fun onImageBitmap(bitmap: Bitmap)
+    fun onImageBitmap(bitmap: Bitmap, pageTicket: Long = 0L)
 
     /** Current image-collection collected count (for status message). */
     fun getImageCollectCount(): Int
@@ -278,6 +284,8 @@ class CaptureHandler(
         // 识别与序号全部交给 ImageCollector 内部处理（进站同步生成序号）
         if (callbacks.isImageCollecting()) {
             AppLog.enter("CaptureHandler", "handleCapture imageMode #$captureCounter")
+            // P2-13: 点击时固定会话与页序，后续读屏/截图无论谁先完成都按点击顺序合并。
+            val pageTicket = callbacks.beginImageCapture()
 
             callbacks.setCaptureInProgress(true)
             callbacks.setShowAnswer(false)
@@ -293,7 +301,7 @@ class CaptureHandler(
                 val isShizukuMode = AppConfig.isShizukuModeEnabled()
                 val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !callbacks.isVisionEnabled()
                 if (isShizukuMode) {
-                    handleShizukuImageCollectCapture()
+                    handleShizukuImageCollectCapture(pageTicket)
                     callbacks.setStatus(FloatingStatus.Idle)
                     delay(50)
                     return@launch
@@ -309,7 +317,7 @@ class CaptureHandler(
                     if (!callbacks.isImageCollecting()) return@launch
                     callbacks.setHasContent(true)
                     callbacks.updateWindowHeight()
-                    callbacks.onImageText(screenText)
+                    callbacks.onImageText(screenText, pageTicket)
                     callbacks.setStatus(FloatingStatus.Idle)
                     return@launch
                 }
@@ -352,7 +360,7 @@ class CaptureHandler(
                             callbacks.setHasContent(true)
                             callbacks.updateWindowHeight()
                             callbacks.showToast("视觉模型截图失败，已使用屏幕文字")
-                            callbacks.onImageText(screenText)
+                            callbacks.onImageText(screenText, pageTicket)
                         } else {
                             callbacks.showError("截图失败")
                             return@launch
@@ -367,7 +375,7 @@ class CaptureHandler(
                         callbacks.updateWindowHeight()
                         callbacks.setStatus(FloatingStatus.Recognizing)
                         callbacks.setStatusMessage("识别中…")
-                        dispatchCropForImageCollecting(bitmap)
+                        dispatchCropForImageCollecting(bitmap, pageTicket)
                     }
                 } finally {
                     callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
@@ -617,7 +625,8 @@ class CaptureHandler(
             ) ?: com.hwb.aianswerer.capture.ShizukuScreenReadResult(
                 status = com.hwb.aianswerer.capture.ScreenReadStatus.UNAVAILABLE
             )
-            fallbackScreenText = readResult.text.trim().takeIf { it.isNotEmpty() }
+            // P1-2: 只有来源、范围、题干检查都通过的文本才允许在受保护页面截屏失败时兜底。
+            fallbackScreenText = safeProtectedFallbackText(readResult)
             ShizukuScreenReadAdvisor.decideAfterRead(
                 readResult = readResult,
                 looksLikeQuestion = { pipeline.looksLikeQuestion(it) },
@@ -642,7 +651,7 @@ class CaptureHandler(
                     captureWithBackend(backend, wasStealth)
                 } catch (e: ShizukuCaptureBackend.ProtectedScreenException) {
                     val savedText = fallbackScreenText
-                    if (!savedText.isNullOrBlank() && savedText.length >= 8) {
+                    if (!savedText.isNullOrBlank()) {
                         callbacks.showToast("受保护界面无法截屏，已改用读屏文本作答")
                         callbacks.setHasContent(true)
                         callbacks.updateWindowHeight()
@@ -662,6 +671,20 @@ class CaptureHandler(
                 dispatchCropThenRecognize(bitmap, forceUseVlm = decision.useVlm)
             }
         }
+    }
+
+    /**
+     * 受保护页面无法截屏时可用于兜底的读屏文本。
+     * 非题目、缺字/公式乱码、空文本、裁剪边界不完整的文本一律拒绝，避免把页面原文发给模型。
+     */
+    private fun safeProtectedFallbackText(result: ShizukuScreenReadResult): String? {
+        if (result.status != ScreenReadStatus.OK) return null
+        if (result.textSelectionIncomplete) return null
+        val text = result.text.trim()
+        if (text.isEmpty()) return null
+        if (ShizukuScreenReadAdvisor.hasFormulaOrGarbledMarkers(text)) return null
+        if (!pipeline.looksLikeQuestion(text)) return null
+        return text
     }
 
     private suspend fun handleShizukuRecordingCapture() {
@@ -727,7 +750,7 @@ class CaptureHandler(
         dispatchCropForRecording(bitmap)
     }
 
-    private suspend fun handleShizukuImageCollectCapture() {
+    private suspend fun handleShizukuImageCollectCapture(pageTicket: Long) {
         val backend = shizukuCaptureBackend
         if (backend == null || !backend.isReady) {
             callbacks.setCaptureInProgress(false)
@@ -760,7 +783,7 @@ class CaptureHandler(
                 if (!callbacks.isImageCollecting()) return
                 callbacks.setHasContent(true)
                 callbacks.updateWindowHeight()
-                callbacks.onImageText(decision.text)
+                callbacks.onImageText(decision.text, pageTicket)
                 return
             }
         }
@@ -787,7 +810,7 @@ class CaptureHandler(
         callbacks.updateWindowHeight()
         callbacks.setStatus(FloatingStatus.Recognizing)
         callbacks.setStatusMessage("识别中…")
-        dispatchCropForImageCollecting(bitmap)
+        dispatchCropForImageCollecting(bitmap, pageTicket)
     }
 
     // ── Crop dispatch ─────────────────────────────────────────────────
@@ -797,23 +820,18 @@ class CaptureHandler(
         try {
             when (callbacks.getCropMode()) {
                 AppConfig.CROP_MODE_FULL -> processBitmap(bitmap, forceUseVlm)
-                AppConfig.CROP_MODE_EACH -> {
-                    callbacks.getSavedCropRectEach()?.let { rect ->
-                        val cropped = try {
-                            ImageCropUtil.cropBitmap(bitmap, rect)
-                        } catch (e: Exception) { bitmap.recycle(); throw e }
-                        try { processBitmap(cropped, forceUseVlm) }
-                        finally { if (!cropped.isRecycled) cropped.recycle() }
-                    } ?: launchCropActivity(bitmap, null)
-                }
+                // 逐题裁剪必须每次重新框选，不能复用首次选区。
+                AppConfig.CROP_MODE_EACH -> launchCropActivity(bitmap, null)
                 AppConfig.CROP_MODE_ONCE -> {
-                    callbacks.getSavedCropRect()?.let { rect ->
-                        val cropped = try {
-                            ImageCropUtil.cropBitmap(bitmap, rect)
-                        } catch (e: Exception) { bitmap.recycle(); throw e }
+                    val rect = validSavedCrop(callbacks.getSavedCropRect(), bitmap)
+                    if (rect != null) {
+                        val cropped = cropSafely(bitmap, rect) ?: return
                         try { processBitmap(cropped, forceUseVlm) }
                         finally { if (!cropped.isRecycled) cropped.recycle() }
-                    } ?: launchCropActivity(bitmap, null)
+                    } else {
+                        if (callbacks.getSavedCropRect() != null) callbacks.setSavedCropRect(null)
+                        launchCropActivity(bitmap, null)
+                    }
                 }
                 else -> {
                     AppLog.d("CaptureHandler", "unknown cropMode, fallback to full")
@@ -829,48 +847,60 @@ class CaptureHandler(
     private fun dispatchCropForRecording(bitmap: Bitmap) {
         when (callbacks.getCropMode()) {
             AppConfig.CROP_MODE_FULL -> callbacks.onRecordingBitmap(bitmap)
-            AppConfig.CROP_MODE_EACH -> {
-                callbacks.getSavedCropRectEach()?.let { rect ->
-                    val cropped = try { ImageCropUtil.cropBitmap(bitmap, rect) }
-                    catch (e: Exception) { bitmap.recycle(); throw e }
-                    bitmap.recycle()
-                    callbacks.onRecordingBitmap(cropped)
-                } ?: launchCropActivity(bitmap, null)
-            }
+            AppConfig.CROP_MODE_EACH -> launchCropActivity(bitmap, null)
             AppConfig.CROP_MODE_ONCE -> {
-                callbacks.getSavedCropRect()?.let { rect ->
-                    val cropped = try { ImageCropUtil.cropBitmap(bitmap, rect) }
-                    catch (e: Exception) { bitmap.recycle(); throw e }
+                val rect = validSavedCrop(callbacks.getSavedCropRect(), bitmap)
+                if (rect != null) {
+                    val cropped = cropSafely(bitmap, rect)
+                    if (cropped == null) {
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                        return
+                    }
                     bitmap.recycle()
                     callbacks.onRecordingBitmap(cropped)
-                } ?: launchCropActivity(bitmap, null)
+                } else {
+                    if (callbacks.getSavedCropRect() != null) callbacks.setSavedCropRect(null)
+                    launchCropActivity(bitmap, null)
+                }
             }
             else -> callbacks.onRecordingBitmap(bitmap)
         }
     }
 
     /** Dispatch cropped or full bitmap to image collector for multi-image mode（与录制同构）. */
-    private fun dispatchCropForImageCollecting(bitmap: Bitmap) {
+    private fun dispatchCropForImageCollecting(bitmap: Bitmap, pageTicket: Long = 0L) {
         when (callbacks.getCropMode()) {
-            AppConfig.CROP_MODE_FULL -> callbacks.onImageBitmap(bitmap)
-            AppConfig.CROP_MODE_EACH -> {
-                callbacks.getSavedCropRectEach()?.let { rect ->
-                    val cropped = try { ImageCropUtil.cropBitmap(bitmap, rect) }
-                    catch (e: Exception) { bitmap.recycle(); throw e }
-                    bitmap.recycle()
-                    callbacks.onImageBitmap(cropped)
-                } ?: launchCropActivity(bitmap, null)
-            }
+            AppConfig.CROP_MODE_FULL -> callbacks.onImageBitmap(bitmap, pageTicket)
+            AppConfig.CROP_MODE_EACH -> launchCropActivity(bitmap, null, pageTicket)
             AppConfig.CROP_MODE_ONCE -> {
-                callbacks.getSavedCropRect()?.let { rect ->
-                    val cropped = try { ImageCropUtil.cropBitmap(bitmap, rect) }
-                    catch (e: Exception) { bitmap.recycle(); throw e }
+                val rect = validSavedCrop(callbacks.getSavedCropRect(), bitmap)
+                if (rect != null) {
+                    val cropped = cropSafely(bitmap, rect)
+                    if (cropped == null) {
+                        if (!bitmap.isRecycled) bitmap.recycle()
+                        return
+                    }
                     bitmap.recycle()
-                    callbacks.onImageBitmap(cropped)
-                } ?: launchCropActivity(bitmap, null)
+                    callbacks.onImageBitmap(cropped, pageTicket)
+                } else {
+                    if (callbacks.getSavedCropRect() != null) callbacks.setSavedCropRect(null)
+                    launchCropActivity(bitmap, null, pageTicket)
+                }
             }
-            else -> callbacks.onImageBitmap(bitmap)
+            else -> callbacks.onImageBitmap(bitmap, pageTicket)
         }
+    }
+
+    private fun validSavedCrop(rect: CropRect?, bitmap: Bitmap): CropRect? =
+        rect?.takeIf { it.isValid(bitmap.width, bitmap.height) }
+
+    private fun cropSafely(bitmap: Bitmap, rect: CropRect): Bitmap? = try {
+        ImageCropUtil.cropBitmap(bitmap, rect)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        callbacks.showError("裁剪失败: ${e.message ?: ""}")
+        null
     }
 
     // ── Cropped-image handling (from BroadcastReceiver) ───────────────
@@ -900,7 +930,7 @@ class CaptureHandler(
 
     // ── Crop activity ─────────────────────────────────────────────────
 
-    private fun launchCropActivity(bitmap: Bitmap, previousCropRect: CropRect?) {
+    private fun launchCropActivity(bitmap: Bitmap, previousCropRect: CropRect?, pageTicket: Long = 0L) {
         try {
             val imagePath = ImageCropUtil.saveBitmapToTempFile(bitmap, context.cacheDir)
             bitmap.recycle()
@@ -912,6 +942,9 @@ class CaptureHandler(
                     putExtra(ImageCropActivity.EXTRA_PREVIOUS_BOTTOM_RIGHT_X, it.bottomRight.x)
                     putExtra(ImageCropActivity.EXTRA_PREVIOUS_BOTTOM_RIGHT_Y, it.bottomRight.y)
                 }
+                if (pageTicket != 0L) {
+                    putExtra(FloatingWindowService.EXTRA_PAGE_TICKET, pageTicket)
+                }
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             callbacks.setHasContent(false)
@@ -920,6 +953,7 @@ class CaptureHandler(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (!bitmap.isRecycled) bitmap.recycle()
             callbacks.showError("启动裁剪失败: ${e.message ?: ""}")
         }
     }

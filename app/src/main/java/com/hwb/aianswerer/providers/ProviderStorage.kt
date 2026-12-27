@@ -323,11 +323,17 @@ object ProviderStorage {
     /**
      * 获取合并后的厂商列表（单一目录数据 + 用户配置）
      * 如果没有目录数据，返回空列表。
+     *
+     * 已从目录移除但旧用户仍保留配置的 legacy 厂商（如 MiMo Token Plan 三个地区入口）
+     * 在这里按 [ProviderCatalogPolicy] 的 legacy 元数据补回，保证：
+     * - 已配置用户的路由仍能解析 legacy 原 host + key；
+     * - 未配置的 legacy 厂商继续隐藏；
+     * - 自定义 Host 优先于 legacy 默认 Host，key/enabled/selectedModels/modelConfigs 原样保留。
      */
     fun getMergedProviders(): List<LocalProviderConfig> {
         val data = getProviderData() ?: return emptyList()
         val allUserConfigs = loadAllUserConfigs()
-        return data.providers.map { entry ->
+        val catalogProviders = data.providers.map { entry ->
             val userConfig = allUserConfigs[entry.id] ?: UserProviderConfig()
             val apiKey = getUserApiKey(entry.id)
             LocalProviderConfig(
@@ -346,6 +352,35 @@ object ProviderStorage {
                 modelConfigs = userConfig.modelConfigs
             )
         }
+        val legacyProviders = ProviderCatalogPolicy.LEGACY_PROVIDER_IDS.mapNotNull { legacyId ->
+            val legacy = ProviderCatalogPolicy.legacyProvider(legacyId) ?: return@mapNotNull null
+            val userConfig = allUserConfigs[legacyId] ?: UserProviderConfig()
+            val apiKey = getUserApiKey(legacyId)
+            val configured = ProviderCatalogPolicy.isLegacyProviderConfigured(
+                providerId = legacyId,
+                enabled = userConfig.enabled,
+                hasApiKey = apiKey.isNotBlank(),
+                customApiHost = userConfig.customApiHost,
+                selectedModels = userConfig.selectedModels
+            )
+            if (!configured) return@mapNotNull null
+            LocalProviderConfig(
+                id = legacy.id,
+                name = legacy.name,
+                type = legacy.type,
+                apiHost = userConfig.customApiHost?.takeIf { it.isNotBlank() } ?: legacy.apiHost,
+                anthropicApiHost = userConfig.customAnthropicApiHost ?: legacy.anthropicApiHost,
+                models = legacy.models,
+                websites = legacy.websites,
+                apiKey = apiKey,
+                enabled = userConfig.enabled,
+                isSystem = true,
+                dataVersion = data.version,
+                selectedModels = userConfig.selectedModels,
+                modelConfigs = userConfig.modelConfigs
+            )
+        }
+        return catalogProviders + legacyProviders
     }
 
     /**
@@ -357,6 +392,7 @@ object ProviderStorage {
 
     /**
      * 从用户配置中读取已启用的厂商（合并单一目录元数据 + 用户自定义厂商信息）
+     * 目录中已移除的 legacy 厂商用 [ProviderCatalogPolicy] 的 legacy 元数据兜底名称/Host/模型。
      */
     fun getEnabledProvidersFromUserConfigs(): List<LocalProviderConfig> {
         val allConfigs = loadAllUserConfigs()
@@ -364,7 +400,7 @@ object ProviderStorage {
         return allConfigs.mapNotNull { (id, config) ->
             if (!config.enabled) return@mapNotNull null
             val apiKey = getUserApiKey(id)
-            val catalog = catalogById[id]
+            val catalog = catalogById[id] ?: ProviderCatalogPolicy.legacyProvider(id)
             val mergedName = config.customDisplayName?.takeIf { it.isNotBlank() }
                 ?: catalog?.name
                 ?: if (id == "custom") DEFAULT_CUSTOM_PROVIDER_NAME else id

@@ -75,6 +75,12 @@ class CaptureHandlerTest {
 
     private fun handler() = CaptureHandler(scm, pipeline, recorder, scope, cb, context)
 
+    private fun cropRect(left: Float, top: Float, right: Float, bottom: Float): CropRect =
+        CropRect(
+            PointF().apply { x = left; y = top },
+            PointF().apply { x = right; y = bottom }
+        )
+
     // ─────────────────────────────────────────────────────────────────
     // handleCapture() — normal mode
     // ─────────────────────────────────────────────────────────────────
@@ -168,16 +174,37 @@ class CaptureHandlerTest {
     }
 
     @Test
-    fun `handleCapture normal mode EACH crop dispatches cropped bitmap`() = runBlocking {
+    fun `handleCapture normal mode EACH crop always launches fresh crop activity`() = runBlocking {
         coEvery { scm.captureScreen() } returns bitmap
         coEvery { pipeline.recognizeOcr(any()) } returns Result.success("题目")
         every { pipeline.looksLikeQuestion(any()) } returns true
         every { cb.getCropMode() } returns AppConfig.CROP_MODE_EACH
-        val cropRect = CropRect(PointF(0f, 0f), PointF(100f, 100f))
+        val cropRect = cropRect(0f, 0f, 100f, 100f)
         every { cb.getSavedCropRectEach() } returns cropRect
+        every { bitmap.isRecycled } returns false
+        every { ImageCropUtil.saveBitmapToTempFile(bitmap, any()) } returns "/tmp/crop.jpg"
+
+        handler().handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { ImageCropUtil.cropBitmap(any(), any()) }
+        verify { ImageCropUtil.saveBitmapToTempFile(bitmap, any()) }
+        verify { context.startActivity(any()) }
+    }
+
+    @Test
+    fun `handleCapture normal mode ONCE crop dispatches cropped bitmap`() = runBlocking {
+        coEvery { scm.captureScreen() } returns bitmap
+        coEvery { pipeline.recognizeOcr(any()) } returns Result.success("题目")
+        every { pipeline.looksLikeQuestion(any()) } returns true
+        every { cb.getCropMode() } returns AppConfig.CROP_MODE_ONCE
+        val cropRect = cropRect(10f, 10f, 200f, 200f)
+        every { cb.getSavedCropRect() } returns cropRect
 
         val croppedBitmap = mockk<Bitmap>(relaxed = true)
         every { ImageCropUtil.cropBitmap(any(), any()) } returns croppedBitmap
+        every { bitmap.width } returns 1080
+        every { bitmap.height } returns 2400
         every { bitmap.isRecycled } returns false
         every { croppedBitmap.isRecycled } returns false
 
@@ -189,24 +216,45 @@ class CaptureHandlerTest {
     }
 
     @Test
-    fun `handleCapture normal mode ONCE crop dispatches cropped bitmap`() = runBlocking {
+    fun `handleCapture ONCE stale crop after rotation re-selects instead of crashing`() = runBlocking {
         coEvery { scm.captureScreen() } returns bitmap
-        coEvery { pipeline.recognizeOcr(any()) } returns Result.success("题目")
         every { pipeline.looksLikeQuestion(any()) } returns true
         every { cb.getCropMode() } returns AppConfig.CROP_MODE_ONCE
-        val cropRect = CropRect(PointF(10f, 10f), PointF(200f, 200f))
-        every { cb.getSavedCropRect() } returns cropRect
-
-        val croppedBitmap = mockk<Bitmap>(relaxed = true)
-        every { ImageCropUtil.cropBitmap(any(), any()) } returns croppedBitmap
+        // 竖屏 y=1400–2000 的旧选区，横屏 bitmap 高度只有 1080
+        val staleRect = cropRect(0f, 1400f, 900f, 2000f)
+        every { cb.getSavedCropRect() } returns staleRect
+        every { bitmap.width } returns 2400
+        every { bitmap.height } returns 1080
         every { bitmap.isRecycled } returns false
-        every { croppedBitmap.isRecycled } returns false
+        every { ImageCropUtil.saveBitmapToTempFile(any(), any()) } returns "/tmp/crop.jpg"
 
         handler().handleCapture()
         testScheduler.advanceUntilIdle()
 
-        coVerify { pipeline.recognizeOcr(croppedBitmap) }
-        verify { ImageCropUtil.cropBitmap(bitmap, cropRect) }
+        verify { cb.setSavedCropRect(null) }
+        verify(exactly = 0) { ImageCropUtil.cropBitmap(any(), any()) }
+        verify { ImageCropUtil.saveBitmapToTempFile(bitmap, any()) }
+    }
+
+    @Test
+    fun `recording ONCE stale crop is cleared and does not crash or dispatch`() = runBlocking {
+        every { cb.isRecording() } returns true
+        coEvery { scm.captureScreen() } returns bitmap
+        every { cb.getCropMode() } returns AppConfig.CROP_MODE_ONCE
+        every { cb.getSavedCropRect() } returns cropRect(0f, 1400f, 900f, 2000f)
+        every { bitmap.width } returns 2400
+        every { bitmap.height } returns 1080
+        every { bitmap.isRecycled } returns false
+        every { ImageCropUtil.saveBitmapToTempFile(any(), any()) } returns "/tmp/crop.jpg"
+        every { cb.getFloatButtonSizeDp() } returns 40
+        every { cb.getDensity() } returns 2f
+
+        handler().handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        verify { cb.setSavedCropRect(null) }
+        verify(exactly = 0) { cb.onRecordingBitmap(any()) }
+        verify(exactly = 0) { ImageCropUtil.cropBitmap(any(), any()) }
     }
 
     // ─────────────────────────────────────────────────────────────────

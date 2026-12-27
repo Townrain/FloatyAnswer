@@ -56,7 +56,7 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
 
 ## Quick Start
 
-1. **Configure a provider**: open **Settings → Model Providers**, enable a provider (e.g. DeepSeek or Custom OpenAI-compatible), enter your API key, add model(s), and save. Pick your language model (and optional VLM model) on the home screen.
+1. **Configure a provider**: open **Models → Model Providers**, enable a provider (e.g. DeepSeek or Custom OpenAI-compatible), enter your API key, add model(s), and save. Pick your language model (and optional VLM model) on the home screen.
 2. **Pick a run mode**:
    - Stay on **Default Mode** for standard use;
    - Or, if [Shizuku](https://shizuku.rikka.app/) is active on your device, switch to **Shizuku Mode**, grant permission, and choose **Fallback VLM** or **Fallback OCR**.
@@ -64,14 +64,14 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
 
 ## Practical Boundaries
 
-- **Shizuku Mode**: wireless-debugging Shizuku stops after a phone reboot and needs to be started again in the Shizuku app. Shizuku runs as shell (`uid 2000`) and **cannot bypass `FLAG_SECURE`** on protected screens (if screenshot capture returns black/empty while screen reading already extracted text, FloatyAnswer falls back to that text).
+- **Shizuku Mode**: wireless-debugging Shizuku stops after a phone reboot and needs to be started again in the Shizuku app. Shizuku runs as shell (`uid 2000`) and **cannot bypass `FLAG_SECURE`** on protected screens (when screenshot capture returns black/empty, FloatyAnswer only falls back to screen-read text that passed the question and crop-scope checks; non-question or incomplete text is never sent to the model).
 - **Overlay hiding (`setSkipScreenshot`)**: this relies on an Android 12+ hidden API and is strictly best-effort. It has been verified on an Android 16 emulator and a HyperOS (Android 15) device, but behavior can vary across custom ROMs, and it does not override `setHideOverlayWindows(true)` (such as Android's Settings app).
 - **Local OCR languages**: only ML Kit Chinese/Latin recognition is bundled; enable VLM for Russian, Arabic, complex CJK, or formula-heavy pages.
 - **Privacy & Disclaimer**: recognized text and (when VLM is enabled) screenshots are sent directly to your configured AI/search endpoints. Intended for study, self-testing, and research only—follow your local exam rules and laws.
 
 ## Tech Stack & Local Build
 
-- Kotlin 2.0.21 · Jetpack Compose + Material3 · Gradle 8.9 · AGP 8.7.3 (`minSdk 29` / `targetSdk 35`)
+- Kotlin 2.1.20 · Jetpack Compose + Material3 · Gradle 8.9 · AGP 8.7.3 (`minSdk 29` / `targetSdk 35`)
 - OkHttp 4.12 · Gson · MMKV + EncryptedSharedPreferences · ML Kit Chinese OCR · Shizuku SDK 13.1.5 · HiddenApiBypass 4.3
 
 ```bash
@@ -101,7 +101,7 @@ flowchart TB
     subgraph L1["UI & Overlay Layer (overlay/ · ui/)"]
         direction LR
         FW["5-Window Overlay (A/B/C/D/E)<br/>FloatingWindowService · Manager · ViewModel<br/>ComposeOverlayHost · PillGestureStateMachine"]
-        UI["Main & Helper Activities<br/>MainActivity · SettingsActivity · ImageCropActivity"]
+        UI["Main & Helper Activities<br/>MainActivity · SettingsPage · ImageCropActivity"]
     end
 
     subgraph L2["Capture & Pipeline Layer (capture/ · Pipeline)"]
@@ -121,7 +121,7 @@ flowchart TB
     subgraph L4["Config & Foundation Layer (config/ · providers/)"]
         direction LR
         CFG["Config Facade & Encrypted Storage<br/>AppConfig (6 subfiles · MMKV + EncryptedSP)"]
-        PROV["Provider Catalog & Routing<br/>ProviderStorage · Resolver (72+ providers · overrides)"]
+        PROV["Provider Catalog & Routing<br/>ProviderStorage · Resolver (69 providers · 1,430 models · overrides)"]
         HUB["Prompts & Theme Engine<br/>Constants (Prompt v2) · ThemeManager"]
     end
 
@@ -151,7 +151,7 @@ flowchart TB
 | Layer | Core Modules | Source Paths |
 | :--- | :--- | :--- |
 | **UI & Overlay** | 5-Window Overlay (A–E) | [`FloatingWindowService.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowService.kt) · [`FloatingWindowManager.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowManager.kt) · [`FloatingWindowViewModel.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowViewModel.kt) · [`overlay/`](app/src/main/java/com/hwb/aianswerer/overlay) · [`ui/components/FloatingAnswerCard.kt`](app/src/main/java/com/hwb/aianswerer/ui/components/FloatingAnswerCard.kt) |
-| **UI & Overlay** | Main & Crop Activities | [`MainActivity.kt`](app/src/main/java/com/hwb/aianswerer/MainActivity.kt) · [`BaseActivity.kt`](app/src/main/java/com/hwb/aianswerer/BaseActivity.kt) · [`SettingsActivity.kt`](app/src/main/java/com/hwb/aianswerer/SettingsActivity.kt) · [`ImageCropActivity.kt`](app/src/main/java/com/hwb/aianswerer/ImageCropActivity.kt) |
+| **UI & Overlay** | Main & Crop Activities | [`MainActivity.kt`](app/src/main/java/com/hwb/aianswerer/MainActivity.kt) · [`BaseActivity.kt`](app/src/main/java/com/hwb/aianswerer/BaseActivity.kt) · [`SettingsPage.kt`](app/src/main/java/com/hwb/aianswerer/ui/pages/SettingsPage.kt) · [`ImageCropActivity.kt`](app/src/main/java/com/hwb/aianswerer/ImageCropActivity.kt) |
 | **Capture & Pipeline** | Shizuku, Pipeline & Concurrency | [`capture/`](app/src/main/java/com/hwb/aianswerer/capture) · [`IShizukuCaptureService.aidl`](app/src/main/aidl/com/hwb/aianswerer/capture/shizuku/IShizukuCaptureService.aidl) · [`CaptureHandler.kt`](app/src/main/java/com/hwb/aianswerer/CaptureHandler.kt) · [`CapturePipeline.kt`](app/src/main/java/com/hwb/aianswerer/CapturePipeline.kt) · [`RecordingCoordinator.kt`](app/src/main/java/com/hwb/aianswerer/RecordingCoordinator.kt) · [`ImageCollector.kt`](app/src/main/java/com/hwb/aianswerer/ImageCollector.kt) · [`AnswerFetcher.kt`](app/src/main/java/com/hwb/aianswerer/AnswerFetcher.kt) |
 | **AI & Tools** | LLM, Direct VLM & Search | [`api/OpenAIClient.kt`](app/src/main/java/com/hwb/aianswerer/api/OpenAIClient.kt) · [`api/vision/`](app/src/main/java/com/hwb/aianswerer/api/vision) · [`api/search/`](app/src/main/java/com/hwb/aianswerer/api/search) · [`models/`](app/src/main/java/com/hwb/aianswerer/models) |
 | **Config & Foundation** | Config, Providers, Prompts & Themes | [`config/AppConfig.kt`](app/src/main/java/com/hwb/aianswerer/config/AppConfig.kt) · [`providers/`](app/src/main/java/com/hwb/aianswerer/providers) · [`Constants.kt`](app/src/main/java/com/hwb/aianswerer/Constants.kt) · [`ui/theme/`](app/src/main/java/com/hwb/aianswerer/ui/theme) · [`utils/`](app/src/main/java/com/hwb/aianswerer/utils) |

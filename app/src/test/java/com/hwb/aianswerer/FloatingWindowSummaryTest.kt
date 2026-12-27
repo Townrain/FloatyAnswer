@@ -109,4 +109,21 @@ class FloatingWindowSummaryTest {
         )
         assertEquals("答案:ABCD...", r)
     }
+
+    // ── 摘要卡复制真实文本 ──
+
+    @Test
+    fun `collapsed copy text strips question prefixes and keeps order`() {
+        val text = buildCollapsedCopyText(
+            listOf(2 to "第 2 题：C", 1 to "第 1 题：B"),
+            "回退全文"
+        )
+        assertEquals("B\nC", text)
+    }
+
+    @Test
+    fun `collapsed copy text falls back to full answer`() {
+        assertEquals("完整答案", buildCollapsedCopyText(emptyList(), " 完整答案 "))
+        assertEquals("", buildCollapsedCopyText(listOf(1 to "   "), null))
+    }
 }

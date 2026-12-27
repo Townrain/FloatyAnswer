@@ -42,6 +42,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.hwb.aianswerer.FloatingWindowService
 import com.hwb.aianswerer.ScreenReaderService
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
@@ -92,12 +93,33 @@ internal fun CaptureModeCard(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f)) {
                     SelectChip("默认模式", selected = !shizukuMode.value, t) {
+                        if (shizukuMode.value && !isPreview && FloatingWindowService.isRunning &&
+                            !FloatingWindowService.isScreenCaptureAuthorized &&
+                            (captureMode.value == "截图模式" || AppConfig.isVisionEnabled())
+                        ) {
+                            Toast.makeText(
+                                context,
+                                "当前会话未授权录屏，请先停止答题模式再切换",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@SelectChip
+                        }
                         shizukuMode.value = false
                         AppConfig.saveShizukuMode(false)
                     }
                 }
                 Box(Modifier.weight(1f)) {
                     SelectChip("Shizuku 模式", selected = shizukuMode.value, t) {
+                        if (!isPreview && FloatingWindowService.isRunning &&
+                            ShizukuManager.getStatus(context) != ShizukuStatus.READY
+                        ) {
+                            Toast.makeText(
+                                context,
+                                "请先完成 Shizuku 授权，或停止答题模式后重新进入",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@SelectChip
+                        }
                         shizukuMode.value = true
                         AppConfig.saveShizukuMode(true)
                         ShizukuManager.refreshStatus(context)
@@ -121,6 +143,17 @@ internal fun CaptureModeCard(
                         key(mode) {
                             Box(Modifier.weight(1f)) {
                                 SelectChip(mode, selected = captureMode.value == mode, t) {
+                                    if (mode == "截图模式" && !isPreview &&
+                                        FloatingWindowService.isRunning &&
+                                        !FloatingWindowService.isScreenCaptureAuthorized
+                                    ) {
+                                        Toast.makeText(
+                                            context,
+                                            "当前会话未授权录屏，请先停止答题模式再切换",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        return@SelectChip
+                                    }
                                     captureMode.value = mode
                                     AppConfig.saveCaptureMode(
                                         if (mode == "屏幕读取") AppConfig.CAPTURE_MODE_ACCESSIBILITY
@@ -228,8 +261,8 @@ internal fun CaptureModeCard(
                 }
                 Spacer(Modifier.height(8.dp))
                 val pipelineHint = when {
-                    vlmFallbackEnabled && !vlmConfigured ->
-                        "尚未配置 VLM 模型/密钥，触发降级时将自动回退到本地 OCR"
+                    !vlmConfigured ->
+                        "尚未配置可用的视觉模型，触发降级时将自动回退到本地 OCR"
                     vlmFallbackEnabled ->
                         "优先 Shizuku 读屏（零截屏最快），失败或检测到题图自动静默截屏转 VLM"
                     else ->
@@ -237,7 +270,7 @@ internal fun CaptureModeCard(
                 }
                 Text(
                     pipelineHint,
-                    style = DW.BodySmall.copy(color = if (vlmFallbackEnabled && !vlmConfigured) t.err else t.osv)
+                    style = DW.BodySmall.copy(color = if (!vlmConfigured) t.err else t.osv)
                 )
             }
         }

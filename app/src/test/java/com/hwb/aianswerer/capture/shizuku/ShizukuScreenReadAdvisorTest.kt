@@ -178,4 +178,78 @@ class ShizukuScreenReadAdvisorTest {
         assertFalse(fallback.useVlm)
         assertEquals(ShizukuScreenReadAdvisor.FallbackReason.NOT_A_QUESTION, fallback.reason)
     }
+
+    @Test
+    fun `decideAfterRead falls back with CROP_TEXT_INCOMPLETE when crop text is incomplete and VLM enabled`() {
+        val result = ShizukuScreenReadResult(
+            status = ScreenReadStatus.OK,
+            text = "这是一道裁剪区内完整题目？A. 1 B. 2",
+            hasContentImage = false,
+            textSelectionIncomplete = true
+        )
+        val decision = ShizukuScreenReadAdvisor.decideAfterRead(
+            readResult = result,
+            looksLikeQuestion = alwaysQuestion,
+            vlmEnabled = true,
+            vlmConfigured = true,
+            outputLanguage = "中文"
+        )
+        val fallback = decision as ShizukuScreenReadAdvisor.Decision.FallbackToScreenshot
+        assertTrue(fallback.useVlm)
+        assertEquals(ShizukuScreenReadAdvisor.FallbackReason.CROP_TEXT_INCOMPLETE, fallback.reason)
+        assertEquals("裁剪文本不完整 → VLM", fallback.channelLabel)
+        assertNull(fallback.warningMessage)
+    }
+
+    @Test
+    fun `decideAfterRead CROP_TEXT_INCOMPLETE uses OCR when VLM not effectively configured`() {
+        val result = ShizukuScreenReadResult(
+            status = ScreenReadStatus.OK,
+            text = "裁剪区内文本但可能有跨框节点",
+            hasContentImage = true,
+            imageReason = "content_image(300x200)",
+            textSelectionIncomplete = true
+        )
+        val decision = ShizukuScreenReadAdvisor.decideAfterRead(
+            readResult = result,
+            looksLikeQuestion = alwaysQuestion,
+            vlmEnabled = true,
+            vlmConfigured = false,
+            outputLanguage = "中文"
+        )
+        val fallback = decision as ShizukuScreenReadAdvisor.Decision.FallbackToScreenshot
+        assertFalse(fallback.useVlm)
+        assertEquals(ShizukuScreenReadAdvisor.FallbackReason.CROP_TEXT_INCOMPLETE, fallback.reason)
+        assertEquals("裁剪文本不完整 → OCR", fallback.channelLabel)
+        assertTrue(fallback.warningMessage?.contains("未配置视觉模型") == true)
+    }
+
+    @Test
+    fun `decideAfterRead keeps unavailable and empty reasons ahead of CROP_TEXT_INCOMPLETE`() {
+        val unavailable = ShizukuScreenReadAdvisor.decideAfterRead(
+            readResult = ShizukuScreenReadResult(
+                status = ScreenReadStatus.UNAVAILABLE,
+                text = "ignored",
+                textSelectionIncomplete = true
+            ),
+            looksLikeQuestion = alwaysQuestion,
+            vlmEnabled = true,
+            vlmConfigured = true,
+            outputLanguage = "中文"
+        ) as ShizukuScreenReadAdvisor.Decision.FallbackToScreenshot
+        assertEquals(ShizukuScreenReadAdvisor.FallbackReason.READ_UNAVAILABLE, unavailable.reason)
+
+        val empty = ShizukuScreenReadAdvisor.decideAfterRead(
+            readResult = ShizukuScreenReadResult(
+                status = ScreenReadStatus.EMPTY,
+                text = "",
+                textSelectionIncomplete = true
+            ),
+            looksLikeQuestion = alwaysQuestion,
+            vlmEnabled = true,
+            vlmConfigured = true,
+            outputLanguage = "中文"
+        ) as ShizukuScreenReadAdvisor.Decision.FallbackToScreenshot
+        assertEquals(ShizukuScreenReadAdvisor.FallbackReason.EMPTY_TEXT, empty.reason)
+    }
 }

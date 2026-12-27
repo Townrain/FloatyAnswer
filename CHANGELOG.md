@@ -2,15 +2,29 @@
 
 All notable changes to FloatyAnswer will be documented in this file.
 
-## [Unreleased]
+## [1.8.4] - 2026-12-28
+
+### Fixed
+- **Capture data boundaries (P1)**: Shizuku fixed-crop reading now only uses text nodes fully inside the crop and flags crossing/unknown-bounds nodes for screenshot fallback; protected-screen fallback only reuses screen text that passed source, completeness and question checks; vision requests now require an explicitly saved vision model with image capability, an enabled owning provider and key (or a complete legacy standalone URL/key), so a text-only setup never uploads screenshots; rotation/fold changes invalidate old crop coordinates and validate against the actual bitmap, fixing recording and multi-image crop crashes
+- **Shizuku reliability**: permission callbacks are cleaned up and delivered at most once on request failure, binder death or replacement; synchronous screen-read binder calls run on a bounded single-thread executor, the 4s timeout returns immediately and invalidates the binding, and the service fails fast when busy instead of queueing blocked calls
+- **Auto-copy**: rewrote choice-answer extraction around pure option lists, option markers/parentheses and a leading-letter fallback—fixing `B. 维生素C`, `B. A型血`, `B、DNA`, `A. Apple C. Cherry` and similar cases; when any recording question fails, auto-copy is paused with an explicit missing-question hint so later answers cannot shift onto the wrong question when pasted line by line
+- **Follow-up and multi-image sessions**: follow-up Q&A uses an independent session generation so late replies cannot leak into a new question or multi-image session; follow-up context is preserved independently of question/option display toggles; multi-image captures reserve session and page order at click time so mixed screen-read/screenshot paths stay ordered and isolated
+- **Settings and provider migration**: settings changes refresh the running overlay with a debounce and also refresh when leaving the Settings tab; legacy MiMo Token Plan regional entries keep their names, original hosts and models, remain visible/editable/disableable for configured users under Model Providers, and never migrate keys to the `mimo` domain
+- **Capture authorization**: switching to screenshot mode or enabling VLM while the running session lacks MediaProjection is blocked with clear guidance to stop and re-enter; Shizuku mode checks its own readiness
+- **UI details**: the collapsed answer card's copy button now writes to the clipboard for real; per-question crop always re-selects; long-press detection uses an independent timer and no longer depends on the system animator scale
+- **Docs**: synchronized Chinese/English READMEs and light/dark architecture and feature diagrams (Models → Model Providers, Kotlin 2.1.20, 69 providers / 1,430 models, `SettingsPage`)
+
+### Changed
+- **Bottom navigation**: Settings, Models and About moved into a floating glass tab bar; the home title is now FloatyAnswer with unified collapsing top bars (PR #10)
+- Auto-copy now copies pure answers: choice questions copy only option letters (`B. 任天堂` → `B`), fill-in/essay answers are copied as-is; multi-question results are joined one pure answer per line without question-number prefixes; multi-image copies a single pure answer; recording copies once after all questions finish (partial results no longer overwrite the clipboard); follow-up answers and manual copy buttons are unchanged
+- Auto-copy failures no longer report "copied": clipboard writes return success/failure, the status falls back to "answer ready" with a warning log (recording keeps its completion summary and appends "answer ready" on failure), and `ClipboardUtil` returns `false` when no clipboard manager is available
 
 ### Removed
 - Removed the non-functional "Auto-submit" setting and its `auto_submit` config key (recognised text was always submitted automatically)
 - Removed the legacy internal answer-injection broadcasts (`ACTION_SHOW_ANSWER` / `ACTION_REQUEST_ANSWER` and their extras); the service receiver now only handles crop results and settings refresh
 
-### Changed
-- Auto-copy now copies pure answers: choice questions copy only option letters (`B. 任天堂` → `B`), fill-in/essay answers are copied as-is; multi-question results are joined one pure answer per line without question-number prefixes; multi-image copies a single pure answer; recording copies once after all questions finish (partial results no longer overwrite the clipboard); follow-up answers and manual copy buttons are unchanged
-- Auto-copy failures no longer report "copied": clipboard writes return success/failure, the status falls back to "answer ready" with a warning log (recording keeps its completion summary and appends "answer ready" on failure), and `ClipboardUtil` returns `false` when no clipboard manager is available
+### Quality
+- Full unit suite: 1,094 tests (996 passed, 98 skipped, 0 failures); Android Lint: 0 errors, 26 warnings
 
 ## [1.8.3] - 2026-12-27
 

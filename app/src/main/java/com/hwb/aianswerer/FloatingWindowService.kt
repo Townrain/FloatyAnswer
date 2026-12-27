@@ -100,6 +100,14 @@ fun buildCollapsedAnswerSummary(
     return "$prefix$body"
 }
 
+/** C 窗摘要卡复制按钮使用的真实文本：优先使用答案列表，回退到完整答案文本。 */
+fun buildCollapsedCopyText(copyTexts: List<Pair<Int, String>>, fallbackAnswer: String?): String {
+    val lines = copyTexts.sortedBy { it.first }
+        .map { it.second.replaceFirst(COPY_TEXT_PREFIX, "") }
+        .filter { it.isNotBlank() }
+    return if (lines.isNotEmpty()) lines.joinToString("\n") else fallbackAnswer?.trim().orEmpty()
+}
+
 /**
  * Floating window service — the runtime core of answer mode.
  *
@@ -129,9 +137,15 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         var isRunning = false
             private set
 
+        /** 当前运行中的 Service 是否持有可用的 MediaProjection 授权（供主页/快捷面板做能力校验）。 */
+        @Volatile
+        var isScreenCaptureAuthorized = false
+            private set
+
         const val ACTION_CROP_RESULT = "com.hwb.aianswerer.ACTION_CROP_RESULT"
         const val ACTION_STOP = "com.hwb.aianswerer.ACTION_STOP"
         const val EXTRA_IMAGE_PATH = "image_path"
+        const val EXTRA_PAGE_TICKET = "page_ticket"
     }
 
     // ── Infrastructure ──────────────────────────────────────────────────
@@ -234,6 +248,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     val tlY = intent.getFloatExtra(ImageCropActivity.EXTRA_TOP_LEFT_Y, 0f)
                     val brX = intent.getFloatExtra(ImageCropActivity.EXTRA_BOTTOM_RIGHT_X, 0f)
                     val brY = intent.getFloatExtra(ImageCropActivity.EXTRA_BOTTOM_RIGHT_Y, 0f)
+                    val pageTicket = intent.getLongExtra(EXTRA_PAGE_TICKET, 0L)
 
                     if (imagePath != null) {
                         if (!com.hwb.aianswerer.utils.ImageCropUtil.isValidTempCropPath(imagePath, cacheDir)) {
@@ -251,7 +266,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         if (viewModel.isRecording.value) {
                             recorder.handleCroppedImage(imagePath, cropRect)
                         } else if (viewModel.isImageCollecting.value) {
-                            imageCollector.handleCroppedImage(imagePath, cropRect)
+                            imageCollector.handleCroppedImage(imagePath, cropRect, pageTicket)
                         } else {
                             captureHandler.handleCroppedImage(imagePath, cropRect)
                         }
@@ -280,6 +295,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     override fun onCreate() {
         super.onCreate()
         isRunning = true
+        isScreenCaptureAuthorized = false
         overlayHost.onCreate()
 
         screenCaptureManager = ScreenCaptureManager(this)
@@ -310,6 +326,13 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             override fun onRecordingBitmap(bitmap: Bitmap) { recorder.processBitmap(bitmap) }
             override fun onImageText(text: String) { imageCollector.processText(text) }
             override fun onImageBitmap(bitmap: Bitmap) { imageCollector.processBitmap(bitmap) }
+            override fun beginImageCapture(): Long = imageCollector.reservePage()
+            override fun onImageTextWithTicket(text: String, pageTicket: Long) {
+                imageCollector.processText(text, pageTicket)
+            }
+            override fun onImageBitmapWithTicket(bitmap: Bitmap, pageTicket: Long) {
+                imageCollector.processBitmap(bitmap, pageTicket)
+            }
         })
 
         recorder = RecordingCoordinator(pipeline, serviceScope, viewModel.recordingCallbacks)
@@ -386,6 +409,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     } else {
                         AppLog.d("FWS", "onStartCommand: MediaProjection already ready, skip re-init")
                     }
+                    isScreenCaptureAuthorized = screenCaptureManager?.isReady == true
                 }
             }
             if (it.hasExtra("cropMode")) {
@@ -649,6 +673,27 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 label = vlmLabel,
                 enabled = settings.visionEnabled.value,
                 onClick = {
+                    val enabling = !settings.visionEnabled.value
+                    if (enabling) {
+                        if (!AppConfig.isVisionConfigValid()) {
+                            Toast.makeText(
+                                this@FloatingWindowService,
+                                "请先在主页 VLM 模型中选择可用的视觉模型",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@QuickAction
+                        }
+                        val shizukuReady = AppConfig.isShizukuModeEnabled() &&
+                            shizukuCaptureBackend?.isReady == true
+                        if (!shizukuReady && screenCaptureManager?.isReady != true) {
+                            Toast.makeText(
+                                this@FloatingWindowService,
+                                "当前会话未授权录屏，请返回主页重新进入答题模式",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@QuickAction
+                        }
+                    }
                     settings.visionEnabled.value = !settings.visionEnabled.value
                     AppConfig.saveVisionEnabled(settings.visionEnabled.value)
                     val msg = if (settings.shizukuMode.value) {
@@ -712,6 +757,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                             viewModel.stopRecording(recorder)
                         }
                         imageCollector.start()
+                        viewModel.resetFollowUpState() // 新多图会话：使旧题追问的迟到回复失效
                         viewModel.isImageCollecting.value = true
                         viewModel.imageCollectCount.value = 0
                         viewModel.imageCaptureCount.value = 0
@@ -839,6 +885,17 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         fallbackAnswer = viewModel.answerText.value,
                         prefix = getString(R.string.float_answer_title) + ":"
                     ),
+                    onCopyAnswer = {
+                        val text = buildCollapsedCopyText(
+                            copyTexts = viewModel.paginatedCopyTexts.value.ifEmpty {
+                                viewModel.recordingCopyTexts.value
+                            },
+                            fallbackAnswer = viewModel.answerText.value
+                        )
+                        if (text.isNotBlank()) {
+                            ClipboardUtil.copyToClipboard(this@FloatingWindowService, text)
+                        }
+                    },
                     cardWidthDp = windowCardWidthDp.floatValue.dp,
                     maxHeightDp = windowCMaxHeightDp.floatValue.dp
                 )
@@ -1566,6 +1623,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private fun closeStatus() {
         viewModel.currentFetchJob?.cancel()
         viewModel.currentFetchJob = null
+        viewModel.resetFollowUpState()
         val recordingActive = viewModel.isRecording.value || viewModel.isProcessingRecording.value
         // 防呆：录制进行中或结果处理中，不取消录制任务也不清空已收集答案，
         // 避免误触关闭导致全部答案丢失；录制中删窗 → 结束录制时照常显示
@@ -1609,6 +1667,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     override fun onDestroy() {
         destroyed = true
         isRunning = false
+        isScreenCaptureAuthorized = false
         // M2: 清理链整体包裹——任何一步异常都不允许中断后续清理
         try {
             dismissHideJob?.cancel()
@@ -1690,6 +1749,13 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         viewModel.floatOffsetX.floatValue = newOffsetX
         viewModel.floatOffsetY.floatValue = newOffsetY
         lastScreenBounds = newBounds
+
+        // P1-4：屏幕尺寸/安全区变化后旧裁剪坐标全部失效，下一次采集必须重新框选。
+        if (viewModel.savedCropRect != null || viewModel.savedCropRectEach != null) {
+            viewModel.savedCropRect = null
+            viewModel.savedCropRectEach = null
+            AppLog.d("FWS", "cleared stale crop rects after configuration change")
+        }
 
         AppLog.d(
             "FWS",

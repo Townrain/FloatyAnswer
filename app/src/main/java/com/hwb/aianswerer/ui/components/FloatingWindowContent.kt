@@ -175,11 +175,16 @@ fun WindowAContent(
                 val fillMs = (durationMs - ringDelayMs).toInt().coerceAtLeast(1)
                 longPressJob = scope.launch {
                     longPressProgressAnim.snapTo(0f)
-                    delay(ringDelayMs)
-                    longPressProgressAnim.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(durationMillis = fillMs, easing = LinearEasing)
-                    )
+                    // 视觉进度环单独做动画；长按判定用独立计时器，避免系统关闭动画后提前触发。
+                    val fillJob = launch {
+                        delay(ringDelayMs)
+                        longPressProgressAnim.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(durationMillis = fillMs, easing = LinearEasing)
+                        )
+                    }
+                    delay(durationMs)
+                    fillJob.cancel()
                     if (gesture.onLongPressTimeout() == PillGestureStateMachine.Action.LongPressed) {
                         isPressed = false
                         hostView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -341,6 +346,8 @@ fun WindowCContent(
     onToggleExpanded: (Boolean) -> Unit,
     // 折叠功能：收起态标题文本 = "答案:" + 第 1 题纯答案摘要（≤7 字符，超长省略号截断）
     summaryText: String? = null,
+    /** C 窗摘要卡的真实复制回调；为 null 时隐藏复制按钮，避免空回调假装复制成功。 */
+    onCopyAnswer: (() -> Unit)? = null,
     cardWidthDp: Dp = FWDims.cardWidthDp,
     maxHeightDp: Dp = FWDims.cardCompactMaxHeight
 ) {
@@ -385,7 +392,8 @@ fun WindowCContent(
                         hasAnswer = true,
                         statusMessage = null,
                         status = floatingStatus,
-                        onCopy = {},
+                        onCopy = onCopyAnswer ?: {},
+                        showCopyBtn = onCopyAnswer != null,
                         onCloseAnswer = onCloseAnswer,
                         onCloseStatus = onCloseStatus,
                         // 折叠功能：C 窗显示展开按钮（→ D 窗完整答案）

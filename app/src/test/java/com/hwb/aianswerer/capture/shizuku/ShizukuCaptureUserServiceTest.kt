@@ -91,6 +91,88 @@ class ShizukuCaptureUserServiceTest {
         assertTrue(parsed.hasContentImage)
         assertEquals("web_image(200x100)", parsed.imageReason)
         assertEquals(42, parsed.nodeCount)
+        assertFalse(parsed.textSelectionIncomplete)
+    }
+
+    @Test
+    fun `parseScreenReadJson reads textSelectionIncomplete flag`() {
+        val json = """{"status":"ok","text":"partial","hasContentImage":false,"imageReason":"","nodeCount":7,"error":"","textSelectionIncomplete":true}"""
+        val parsed = ShizukuCaptureBackend.parseScreenReadJson(json)
+        assertEquals(ScreenReadStatus.OK, parsed.status)
+        assertEquals("partial", parsed.text)
+        assertTrue(parsed.textSelectionIncomplete)
+    }
+
+    @Test
+    fun `isTextBoundsWithinCrop accepts fully contained text node`() {
+        assertTrue(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 20, top = 30, right = 180, bottom = 90,
+                cropLeft = 10, cropTop = 10, cropRight = 200, cropBottom = 300
+            )
+        )
+        // 边界恰好贴合也应视为完全在裁剪区内
+        assertTrue(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 10, top = 10, right = 200, bottom = 300,
+                cropLeft = 10, cropTop = 10, cropRight = 200, cropBottom = 300
+            )
+        )
+    }
+
+    @Test
+    fun `isTextBoundsWithinCrop rejects text node crossing crop boundary`() {
+        // 左右越界
+        assertFalse(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 5, top = 30, right = 180, bottom = 90,
+                cropLeft = 10, cropTop = 10, cropRight = 200, cropBottom = 300
+            )
+        )
+        // 上下越界
+        assertFalse(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 20, top = 30, right = 180, bottom = 320,
+                cropLeft = 10, cropTop = 10, cropRight = 200, cropBottom = 300
+            )
+        )
+        // 完全在裁剪区外
+        assertFalse(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 250, top = 30, right = 300, bottom = 90,
+                cropLeft = 10, cropTop = 10, cropRight = 200, cropBottom = 300
+            )
+        )
+    }
+
+    @Test
+    fun `isTextBoundsWithinCrop rejects invalid bounds`() {
+        // 宽为 0 / 高为 0 / 反向 bounds 均无效
+        assertFalse(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 20, top = 30, right = 20, bottom = 90,
+                cropLeft = 10, cropTop = 10, cropRight = 200, cropBottom = 300
+            )
+        )
+        assertFalse(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 20, top = 30, right = 180, bottom = 30,
+                cropLeft = 10, cropTop = 10, cropRight = 200, cropBottom = 300
+            )
+        )
+        assertFalse(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 180, top = 90, right = 20, bottom = 30,
+                cropLeft = 10, cropTop = 10, cropRight = 200, cropBottom = 300
+            )
+        )
+        // 裁剪区无效（空/反向）也拒绝
+        assertFalse(
+            ShizukuCaptureUserService.isTextBoundsWithinCrop(
+                left = 20, top = 30, right = 180, bottom = 90,
+                cropLeft = 200, cropTop = 10, cropRight = 10, cropBottom = 300
+            )
+        )
     }
 
     @Test

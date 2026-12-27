@@ -84,6 +84,48 @@ class AnswerCopyFormatterTest {
     }
 
     @Test
+    fun `选项正文中的大写字母不应被误认作其他选项`() {
+        // 报告复现用例：独立大写字母出现在选项正文里，不能靠全局扫描字母提取。
+        assertEquals("B", answer("B. 维生素C").toPureCopyAnswer())
+        assertEquals("B", answer("B. A型血").toPureCopyAnswer())
+        assertEquals("B", answer("B、DNA").toPureCopyAnswer())
+        assertEquals("B", answer("B、BAD").toPureCopyAnswer())
+        assertEquals("B", answer("B、CAB").toPureCopyAnswer())
+        assertEquals("AC", answer("A. Apple C. Cherry").toPureCopyAnswer())
+        assertEquals("AC", answer("A. 甲 C. 丙").toPureCopyAnswer())
+        assertEquals("AC", answer("A、C").toPureCopyAnswer())
+    }
+
+    @Test
+    fun `括号选项标记与英文缩写不应干扰提取`() {
+        assertEquals("AC", answer("(A) Apple (C) Cherry").toPureCopyAnswer())
+        assertEquals("AC", answer("（A）甲 （C）丙").toPureCopyAnswer())
+        assertEquals("AC", answer("（A）甲（C）丙").toPureCopyAnswer())
+        assertEquals("AC", answer("(A)Apple(C)Cherry").toPureCopyAnswer())
+        assertEquals("AC", answer("A) 甲 C) 丙").toPureCopyAnswer())
+        assertEquals("B", answer("B. U.S.A.").toPureCopyAnswer())
+        assertEquals("B", answer("B. A.M.").toPureCopyAnswer())
+    }
+
+    @Test
+    fun `选项列表的尾标点与正确性说明不应吞掉选项`() {
+        assertEquals("AC", answer("A C.").toPureCopyAnswer())
+        assertEquals("AC", answer("A, C。").toPureCopyAnswer())
+        assertEquals("AC", answer("AC.").toPureCopyAnswer())
+        assertEquals("AC", answer("A、C两项均正确").toPureCopyAnswer())
+        assertEquals("AC", answer("A、C两项都对").toPureCopyAnswer())
+        assertEquals("AC", answer("A、C两个都正确").toPureCopyAnswer())
+        assertEquals("AC", answer("A、C（正确）").toPureCopyAnswer())
+        assertEquals("AC", answer("A、C，均正确").toPureCopyAnswer())
+        assertEquals("AC", answer("A and C are the correct answers").toPureCopyAnswer())
+        assertEquals("AC", answer("A and C are both correct").toPureCopyAnswer())
+        assertEquals("B", answer("B、U.S.A.").toPureCopyAnswer())
+        assertEquals("B", answer("B、A.M.").toPureCopyAnswer())
+        // 选项字母只收敛到 A-H；I 开头不再按选项提取，保持原样。
+        assertEquals("I. 选项", answer("I. 选项").toPureCopyAnswer())
+    }
+
+    @Test
     fun `填空题和问答题原样输出`() {
         assertEquals("叶绿体；光；二氧化碳", answer("叶绿体；光；二氧化碳", "填空题").toPureCopyAnswer())
         assertEquals("  叶绿体  ".trim(), answer("  叶绿体  ", "填空题").toPureCopyAnswer())

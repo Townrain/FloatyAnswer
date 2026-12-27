@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.ui.pages
 
+import android.content.Intent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -37,6 +38,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.zIndex
 import com.hwb.aianswerer.MyApplication
+import com.hwb.aianswerer.Constants
+import com.hwb.aianswerer.FloatingWindowService
 import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.api.vision.OpenAIVisionConfig
 import com.hwb.aianswerer.api.vision.OpenAIVisionProvider
@@ -52,6 +55,7 @@ import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
 import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -83,6 +87,7 @@ private sealed class ConnTest {
 fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomInset: Dp = 0.dp) {
     // Compose Preview 没有 Application.onCreate（MMKV 未初始化），预览时用内置默认值。
     val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
     var autoCopy by remember { mutableStateOf(if (isPreview) false else AppConfig.getAutoCopy()) }
     var stealthMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isStealthModeEnabled()) }
     var autoExpandAnswer by remember { mutableStateOf(if (isPreview) true else AppConfig.isAutoExpandAnswerEnabled()) }
@@ -107,6 +112,20 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
     var customSystemPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomSystemPrompt()) }
     var customVLMPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomVLMPrompt()) }
     val darkMode = if (isPreview) 1 else ThemeState.darkMode
+
+    // P2-5: 设置页现在与悬浮服务同处一个 Activity；写入 AppConfig 后无需切换标签/重启，
+    // 防抖 120ms 后主动通知运行中的悬浮窗重读设置（连续拖动滑块只触发最后一次）。
+    LaunchedEffect(
+        autoCopy, stealthMode, autoExpandAnswer, parallelMode, maxConcurrency, debugLog,
+        showQuestion, showOptions, floatButtonSize, floatButtonAlpha, floatCardAlpha,
+        floatIconScale, longPressDuration, customSystemPrompt, customVLMPrompt
+    ) {
+        if (isPreview || !FloatingWindowService.isRunning) return@LaunchedEffect
+        delay(120)
+        context.sendBroadcast(
+            Intent(Constants.ACTION_REFRESH_SETTINGS).setPackage(context.packageName)
+        )
+    }
 
     val bgGradient = Brush.linearGradient(
         listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),

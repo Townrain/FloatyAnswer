@@ -22,6 +22,8 @@ object ShizukuScreenReadAdvisor {
         READ_UNAVAILABLE,
         /** 读屏返回空文本 */
         EMPTY_TEXT,
+        /** 单次固定裁剪区内有文本节点部分越界或 bounds 无效，提取文本可能残缺 */
+        CROP_TEXT_INCOMPLETE,
         /** 在主体区域检测到题目图片/公式图/画布 */
         IMAGE_DETECTED,
         /** 文本中出现疑似公式乱码或图片占位符 */
@@ -113,6 +115,17 @@ object ShizukuScreenReadAdvisor {
                 useVlm = effectiveVlm,
                 reason = FallbackReason.EMPTY_TEXT,
                 channelLabel = "无文本内容 → $targetTag",
+                warningMessage = warning
+            )
+        }
+
+        // 固定裁剪下有文本节点越界/边界无效：文本可能缺行缺字，不能直接提交 LLM。
+        // 必须在状态与空文本检查之后判断，保证不可用/空结果仍归入更明确的降级原因。
+        if (readResult.textSelectionIncomplete) {
+            return Decision.FallbackToScreenshot(
+                useVlm = effectiveVlm,
+                reason = FallbackReason.CROP_TEXT_INCOMPLETE,
+                channelLabel = "裁剪文本不完整 → $targetTag",
                 warningMessage = warning
             )
         }

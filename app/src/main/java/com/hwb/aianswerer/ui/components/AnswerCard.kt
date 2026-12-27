@@ -76,6 +76,7 @@ internal fun Card(
     onCloseStatus: () -> Unit,
     showExpandBtn: Boolean = false,
     onExpand: () -> Unit = {},
+    showCopyBtn: Boolean = true,
     // 收起态（C 窗）答案摘要的最大高度，超出可滚动；null 表示不限制（D 窗/单卡）
     bodyMaxHeight: androidx.compose.ui.unit.Dp? = null,
     // 标题文本覆盖：默认"答案"；收起态传"答案:摘要"单行提示
@@ -131,7 +132,7 @@ internal fun Card(
                         }
                         Spacer(Modifier.width(4.dp))
                     }
-                    if (hasAnswer) CopyBtn(t, onCopy)
+                    if (hasAnswer && showCopyBtn) CopyBtn(t, onCopy)
                     CloseBtn(t, if (hasAnswer) onCloseAnswer else onCloseStatus, isBusy = isBusy)
                 }
             }

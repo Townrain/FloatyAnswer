@@ -49,6 +49,9 @@ class FloatingWindowViewModel : ViewModel() {
         fun onRecordingBitmap(bitmap: Bitmap)
         fun onImageText(text: String)
         fun onImageBitmap(bitmap: Bitmap)
+        fun beginImageCapture(): Long = 0L
+        fun onImageTextWithTicket(text: String, pageTicket: Long) = onImageText(text)
+        fun onImageBitmapWithTicket(bitmap: Bitmap, pageTicket: Long) = onImageBitmap(bitmap)
     }
 
     private var ctx: ServiceContext? = null
@@ -59,6 +62,7 @@ class FloatingWindowViewModel : ViewModel() {
     // 每次发起新捕获/新录制时递增；旧异步结果回调时校验代次，不匹配则丢弃
     @Volatile private var captureGeneration = 0
     @Volatile private var recordingGeneration = 0
+    @Volatile private var followUpGeneration = 0
 
     private fun nextGeneration(): Int = ++captureGeneration
     private fun isCurrentGeneration(gen: Int): Boolean = gen == captureGeneration
@@ -122,15 +126,20 @@ class FloatingWindowViewModel : ViewModel() {
     var isFollowUpLoading = mutableStateOf(false)
     var followUpError = mutableStateOf<String?>(null)
     var isFollowUpInputVisible = mutableStateOf(false)
+    /** 独立于答案卡显示开关的原始追问上下文；仅 normal/image 结果写入，recording 回退到 recordingAnswers。 */
+    private var followUpOriginalContext: String? = null
 
     fun resetFollowUpState() {
+        followUpGeneration++
         followUpTurns.value = emptyList()
         isFollowUpLoading.value = false
         followUpError.value = null
         isFollowUpInputVisible.value = false
+        followUpOriginalContext = null
     }
 
     internal fun buildFollowUpContext(): String {
+        followUpOriginalContext?.takeIf { it.isNotBlank() }?.let { return it }
         val entries = when {
             paginatedAnswers.value.isNotEmpty() -> paginatedAnswers.value
             recordingAnswers.value.isNotEmpty() -> recordingAnswers.value
@@ -143,19 +152,37 @@ class FloatingWindowViewModel : ViewModel() {
         }
     }
 
+    /** 由原始 AIAnswer 构造追问上下文；始终包含题目/选项/答案，不受卡片显示开关影响。 */
+    private fun buildFollowUpContextFromAnswers(answers: List<AIAnswer>): String? {
+        if (answers.isEmpty()) return null
+        val entries = answers.mapIndexed { index, answer ->
+            (index + 1) to answer.formatAnswerWithConfig(showQuestion = true, showOptions = true)
+        }
+        val context = if (entries.size == 1) {
+            entries.first().second
+        } else {
+            entries.joinToString("\n\n") { (idx, text) -> "第 $idx 题：\n$text" }
+        }
+        return context.takeIf { it.isNotBlank() }
+    }
+
     fun submitFollowUp(question: String, contextOverride: String? = null) {
         val trimmed = question.trim()
         if (trimmed.isBlank() || isFollowUpLoading.value) return
         val fetcher = answerFetcher ?: return
         val gen = captureGeneration
+        val followUpGen = followUpGeneration
         val context = contextOverride?.takeIf { it.isNotBlank() } ?: buildFollowUpContext()
         val historySnapshot = followUpTurns.value.toList()
         isFollowUpLoading.value = true
         followUpError.value = null
         fetcher.fetchFollowUp(context, historySnapshot, trimmed) { result ->
             vmScope.launch {
-                if (!isCurrentGeneration(gen)) {
-                    AppLog.d("VM", "drop stale follow-up result (gen=$gen, current=$captureGeneration)")
+                if (!isCurrentGeneration(gen) || followUpGen != followUpGeneration) {
+                    AppLog.d(
+                        "VM",
+                        "drop stale follow-up result (gen=$gen/$followUpGen, current=$captureGeneration/$followUpGeneration)"
+                    )
                     return@launch
                 }
                 isFollowUpLoading.value = false
@@ -200,6 +227,7 @@ class FloatingWindowViewModel : ViewModel() {
                 AppLog.d("VM", "drop image result: no active image result window"); return
             }
             resetFollowUpState()
+            followUpOriginalContext = buildFollowUpContextFromAnswers(answers)
             val autoCopy = AppConfig.getAutoCopy()
             // Reuse the existing answer display pipeline
             // NOTE: paginatedAnswers MUST be set BEFORE showAnswer, otherwise
@@ -311,8 +339,13 @@ class FloatingWindowViewModel : ViewModel() {
             }
         }
         override fun onRecordingBitmap(bitmap: Bitmap) { ctx?.onRecordingBitmap(bitmap) }
-        override fun onImageText(text: String) { ctx?.onImageText(text) }
-        override fun onImageBitmap(bitmap: Bitmap) { ctx?.onImageBitmap(bitmap) }
+        override fun beginImageCapture(): Long = ctx?.beginImageCapture() ?: 0L
+        override fun onImageText(text: String, pageTicket: Long) {
+            ctx?.onImageTextWithTicket(text, pageTicket)
+        }
+        override fun onImageBitmap(bitmap: Bitmap, pageTicket: Long) {
+            ctx?.onImageBitmapWithTicket(bitmap, pageTicket)
+        }
         override fun incRecordingCaptureCount(): Int {
             recordingCaptureCount.value++
             return recordingCaptureCount.value
@@ -365,6 +398,7 @@ class FloatingWindowViewModel : ViewModel() {
         val showQuestion = AppConfig.getShowAnswerCardQuestion()
         val showOptions = AppConfig.getShowAnswerCardOptions()
         resetFollowUpState()
+        followUpOriginalContext = buildFollowUpContextFromAnswers(aiAnswers)
         // P0-5: 普通答题开始展示 → 关闭多图结果窗口，旧多图结果到达时被 onResult 守卫丢弃
         isImageResultActive.value = false
         paginatedAnswers.value = aiAnswers.mapIndexed { index, answer ->
@@ -476,23 +510,44 @@ class FloatingWindowViewModel : ViewModel() {
                 if (failed > 0) append("，${failed} 题获取失败")
             }
             // 仅最终结果自动复制：partial 通知只展示，不覆盖剪贴板。
+            // P2-14: failed>0 时成功列表缺少题号位置，继续复制会把后续答案前移；暂停并明确提示。
             // 复制失败时在完成摘要后追加“答案已生成”，不谎报“答案已复制”，同时保留完成统计。
             val autoCopy = AppConfig.getAutoCopy()
+            val autoCopyPlan = if (autoCopy) {
+                planRecordingAutoCopy(copyTexts, failed, skipped)
+            } else {
+                null
+            }
             val copied = if (autoCopy) {
-                val copyText = copyTexts.sortedBy { it.first }
-                    .map { it.second }
-                    .filter { it.isNotBlank() }
-                    .joinToString("\n")
-                val success = copyText.isNotBlank() && ctx?.copyToClipboard(copyText) == true
-                if (!success) AppLog.w("VM", "recording auto-copy failed or empty answer")
-                success
+                if (autoCopyPlan?.paused == true) {
+                    AppLog.w(
+                        "VM",
+                        "recording auto-copy paused: failed=$failed skipped=$skipped missing=${autoCopyPlan.missingQuestionNumbers}"
+                    )
+                    false
+                } else {
+                    val copyText = autoCopyPlan?.copyText.orEmpty()
+                    val success = copyText.isNotBlank() && ctx?.copyToClipboard(copyText) == true
+                    if (!success) AppLog.w("VM", "recording auto-copy failed or empty answer")
+                    success
+                }
             } else {
                 true
             }
-            statusMessage.value = if (autoCopy && !copied) {
-                if (resultSummary.isBlank()) "答案已生成" else "$resultSummary，答案已生成"
-            } else {
-                resultSummary
+            statusMessage.value = when {
+                autoCopy && autoCopyPlan?.paused == true -> {
+                    val missing = autoCopyPlan?.missingQuestionNumbers.orEmpty()
+                    val pauseNote = when {
+                        missing.isNotEmpty() -> "已暂停自动复制（缺失第 ${missing.joinToString("、")} 题）"
+                        resultSummary.isBlank() && failed > 0 -> "已暂停自动复制（${failed} 题获取失败）"
+                        else -> "已暂停自动复制"
+                    }
+                    if (resultSummary.isBlank()) pauseNote else "$resultSummary，$pauseNote"
+                }
+                autoCopy && !copied -> {
+                    if (resultSummary.isBlank()) "答案已生成" else "$resultSummary，答案已生成"
+                }
+                else -> resultSummary
             }
             isProcessingRecording.value = false
         } else {

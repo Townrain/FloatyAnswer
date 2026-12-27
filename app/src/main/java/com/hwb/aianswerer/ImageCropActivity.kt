@@ -78,6 +78,7 @@ class ImageCropActivity : BaseActivity() {
 
         // 获取图片路径
         imagePath = intent.getStringExtra(EXTRA_IMAGE_PATH)
+        val pageTicket = intent.getLongExtra(FloatingWindowService.EXTRA_PAGE_TICKET, 0L)
         if (imagePath == null) {
             finish()
             return
@@ -130,6 +131,9 @@ class ImageCropActivity : BaseActivity() {
                                 putExtra(EXTRA_TOP_LEFT_Y, cropRect.topLeft.y)
                                 putExtra(EXTRA_BOTTOM_RIGHT_X, cropRect.bottomRight.x)
                                 putExtra(EXTRA_BOTTOM_RIGHT_Y, cropRect.bottomRight.y)
+                                if (pageTicket != 0L) {
+                                    putExtra(FloatingWindowService.EXTRA_PAGE_TICKET, pageTicket)
+                                }
                             }
                         sendBroadcast(broadcastIntent)
                         finish()

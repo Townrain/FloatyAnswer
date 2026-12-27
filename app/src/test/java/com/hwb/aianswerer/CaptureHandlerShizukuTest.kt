@@ -172,6 +172,41 @@ class CaptureHandlerShizukuTest {
     }
 
     @Test
+    fun `protected screen fallback rejects text that is not a question`() = runBlocking {
+        every { pipeline.looksLikeQuestion(any()) } returns false
+        coEvery { shizukuReader.readScreen("com.hwb.aianswerer", null) } returns ShizukuScreenReadResult(
+            status = ScreenReadStatus.OK,
+            text = "账户余额 12345678",
+            hasContentImage = true,
+            imageReason = "content_image(300x200)"
+        )
+        coEvery { shizukuBackend.captureScreen() } throws ShizukuCaptureBackend.ProtectedScreenException("FLAG_SECURE")
+
+        createHandler().handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { cb.onTextRecognized(any(), any()) }
+        verify { cb.showError(any()) }
+    }
+
+    @Test
+    fun `protected screen fallback rejects incomplete clipped crop text`() = runBlocking {
+        coEvery { shizukuReader.readScreen("com.hwb.aianswerer", null) } returns ShizukuScreenReadResult(
+            status = ScreenReadStatus.OK,
+            text = "这是一道看起来像题目的文本？A.1 B.2",
+            hasContentImage = true,
+            textSelectionIncomplete = true
+        )
+        coEvery { shizukuBackend.captureScreen() } throws ShizukuCaptureBackend.ProtectedScreenException("FLAG_SECURE")
+
+        createHandler().handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 0) { cb.onTextRecognized(any(), any()) }
+        verify { cb.showError(any()) }
+    }
+
+    @Test
     fun `Shizuku mode passes savedCropRect pixels to screen reader in CROP_MODE_ONCE`() = runBlocking {
         // Pure JVM unit test: android.graphics.PointF constructor is stubbed, assign public fields directly
         val topLeft = PointF().apply { x = 100f; y = 200f }

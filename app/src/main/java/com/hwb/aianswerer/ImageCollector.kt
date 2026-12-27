@@ -73,6 +73,27 @@ class ImageCollector(
     fun getCollectedCount(): Int = collectCount.get()
     fun getActiveJobCount(): Int = jobs.size
 
+    /**
+     * 点击采集时预占页序并绑定当前会话。
+     * 返回 ticket（高 32 位为会话代次、低 32 位为页号）；未在采集时返回 0。
+     */
+    fun reservePage(): Long {
+        if (!isActive) return 0L
+        val session = sessionGeneration.get()
+        val page = captureCount.incrementAndGet()
+        return encodeTicket(session, page)
+    }
+
+    private fun encodeTicket(session: Int, page: Int): Long =
+        (session.toLong() shl 32) or (page.toLong() and 0xffffffffL)
+
+    private fun decodeTicket(ticket: Long): Pair<Int, Int>? {
+        if (ticket == 0L) return null
+        val session = (ticket ushr 32).toInt()
+        val page = (ticket and 0xffffffffL).toInt()
+        return if (page > 0) session to page else null
+    }
+
     /** 开始采集 */
     fun start() {
         // P0-3: 新会话代次 — 使上一会话遗留协程（识别/提交）全部失效
@@ -93,7 +114,13 @@ class ImageCollector(
     }
 
     /** 截图进站 — 进站同步生成序号；内部识别（VLM→OCR 降级）后按序号收集文本 */
-    fun processBitmap(bitmap: Bitmap) {
+    fun processBitmap(bitmap: Bitmap, pageTicket: Long = 0L) {
+        val ticket = decodeTicket(pageTicket)
+        if (ticket != null && ticket.first != sessionGeneration.get()) {
+            AppLog.d("IMG", "drop stale bitmap ticket page=${ticket.second}")
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
         // B7 同款：stop 后丢弃迟到截图，避免内容静默丢失与计数虚增
         if (!isActive) {
             AppLog.d("IMG", "drop late capture (image collecting already stopped)")
@@ -109,7 +136,8 @@ class ImageCollector(
             }
             return
         }
-        val pageIndex = captureCount.incrementAndGet() // 进站同步取号，杜绝协程内延迟读取的序号竞态
+        // 点击时已预占页序则复用；旧调用方/裁剪回调没有 ticket 时再在进站同步取号。
+        val pageIndex = ticket?.second ?: captureCount.incrementAndGet()
         val gen = sessionGeneration.get() // P0-3: 捕获进站代次，识别完成回调据此丢弃旧会话结果
         val job = scope.launch(Dispatchers.IO) {
             try {
@@ -136,20 +164,25 @@ class ImageCollector(
     }
 
     /** 屏幕读取文本进站（无障碍模式 — 与录制 processText 同级） */
-    fun processText(text: String) {
+    fun processText(text: String, pageTicket: Long = 0L) {
+        val ticket = decodeTicket(pageTicket)
+        if (ticket != null && ticket.first != sessionGeneration.get()) {
+            AppLog.d("IMG", "drop stale text ticket page=${ticket.second}")
+            return
+        }
         if (!isActive) return
-        val pageIndex = captureCount.incrementAndGet()
+        val pageIndex = ticket?.second ?: captureCount.incrementAndGet()
         addCollectedText(pageIndex, text)
     }
 
     /** 处理裁剪后的录图截图（ImageCropActivity 结果 — 与录制 handleCroppedImage 同级） */
-    fun handleCroppedImage(imagePath: String, cropRect: CropRect) {
+    fun handleCroppedImage(imagePath: String, cropRect: CropRect, pageTicket: Long = 0L) {
         scope.launch {
             try {
                 val bitmap = ImageCropUtil.loadBitmapFromFile(imagePath)
                 try {
                     val croppedBitmap = ImageCropUtil.cropBitmap(bitmap, cropRect)
-                    processBitmap(croppedBitmap)
+                    processBitmap(croppedBitmap, pageTicket)
                 } finally {
                     bitmap.recycle()
                 }

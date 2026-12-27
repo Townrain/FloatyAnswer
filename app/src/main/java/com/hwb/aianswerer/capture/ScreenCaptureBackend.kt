@@ -52,7 +52,9 @@ data class ShizukuScreenReadResult(
     val hasContentImage: Boolean = false,
     val imageReason: String = "",
     val nodeCount: Int = 0,
-    val errorMessage: String = ""
+    val errorMessage: String = "",
+    /** 固定裁剪时存在跨框/边界不明的文本节点；此结果不能作为完整题干直接发送。 */
+    val textSelectionIncomplete: Boolean = false
 )
 
 /**

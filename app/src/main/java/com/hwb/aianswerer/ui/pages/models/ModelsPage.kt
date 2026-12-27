@@ -129,14 +129,51 @@ private fun persistProviderState(ps: ProviderState) {
 /**
  * 从单一数据源（ProviderStorage 持有的 provider_data.json + 用户自定义配置）构建厂商列表。
  * [draftOverrides] 用于在在线更新目录后保留用户尚未点击「保存」的 API Key / Custom Host 编辑态。
+ *
+ * 已被目录移除的 legacy 厂商（MiMo Token Plan 三个地区入口）仅在用户确实配置过时保留：
+ * enabled、有 API Key、有自定义 Host 或已选模型非空之一成立即可，旧 ID 与旧 Host 原样保留，
+ * 方便查看、编辑和停用；未配置过的 legacy 厂商不展示。
  */
 private fun buildInitialProviders(
     draftOverrides: Map<String, Pair<String, String>> = emptyMap()
 ): List<ProviderState> {
     val catalogData = try { ProviderStorage.getProviderData() } catch (_: Exception) { null }
+    val rawUserConfigs = try { ProviderStorage.getAllUserConfigs() } catch (_: Exception) { emptyMap() }
+    return buildInitialProviders(
+        catalogData = catalogData,
+        rawUserConfigs = rawUserConfigs,
+        draftOverrides = draftOverrides,
+        readApiKey = { id: String -> try { ProviderStorage.getUserApiKey(id) } catch (_: Exception) { "" } }
+    )
+}
+
+/**
+ * [buildInitialProviders] 的纯逻辑实现：不直接访问 ProviderStorage，便于单测 legacy 保留/隐藏行为。
+ * [readApiKey] 返回某厂商已保存的 API Key；未配置过的 legacy 厂商即使有卡片也不展示。
+ */
+internal fun buildInitialProviders(
+    catalogData: ProviderDataJson?,
+    rawUserConfigs: Map<String, ProviderStorage.UserProviderConfig>,
+    draftOverrides: Map<String, Pair<String, String>> = emptyMap(),
+    readApiKey: (String) -> String = { "" }
+): List<ProviderState> {
     val catalogById = catalogData?.providers?.associateBy { it.id } ?: emptyMap()
-    val allUserConfigs = (try { ProviderStorage.getAllUserConfigs() } catch (_: Exception) { emptyMap() })
-        .filterKeys { !ProviderCatalogPolicy.isExcluded(it) }
+    val configuredLegacyIds = ProviderCatalogPolicy.LEGACY_PROVIDER_IDS.filter { id ->
+        val cfg = rawUserConfigs[id] ?: ProviderStorage.UserProviderConfig()
+        val key = readApiKey(id)
+        ProviderCatalogPolicy.isLegacyProviderConfigured(
+            providerId = id,
+            enabled = cfg.enabled,
+            hasApiKey = key.isNotBlank(),
+            customApiHost = cfg.customApiHost,
+            selectedModels = cfg.selectedModels
+        )
+    }
+    // 非 legacy 的配置全部保留；被裁剪的 legacy 仅保留确实配置过的（含仅有 Key 而无配置记录的情况）
+    val allUserConfigs = rawUserConfigs.filterKeys { id ->
+        if (!ProviderCatalogPolicy.isExcluded(id)) return@filterKeys true
+        id in configuredLegacyIds
+    }
     val userCustomProviders = allUserConfigs.filter { (_, cfg) -> cfg.isCustomProvider }.toList()
 
     val defs = mutableListOf<Pair<ProviderDef, Boolean>>()
@@ -181,31 +218,44 @@ private fun buildInitialProviders(
     }
 
     // 4. 兜底保留用户已配置但不在目录中的历史厂商 ID，确保升级不丢配置
-    for ((uid, cfg) in allUserConfigs) {
-        if (uid !in addedIds) {
-            defs.add(
-                ProviderDef(
-                    id = uid,
-                    name = cfg.customDisplayName?.takeIf { it.isNotBlank() } ?: uid,
-                    type = mapProviderType(cfg.customProviderType),
-                    apiHost = cfg.customApiHost ?: "",
-                    availableModels = cfg.availableModels
-                ) to cfg.isCustomProvider
-            )
-            addedIds.add(uid)
-        }
+    //    legacy 厂商（目录已移除）使用 ProviderCatalogPolicy 中的名称/Host/模型元数据，
+    //    并保持旧 ID 保存，不把 key 迁移到 mimo 域名。
+    val fallbackIds = allUserConfigs.keys + configuredLegacyIds.filter { it !in allUserConfigs }
+    for (uid in fallbackIds) {
+        if (uid in addedIds) continue
+        val cfg = allUserConfigs[uid] ?: ProviderStorage.UserProviderConfig()
+        val legacy = ProviderCatalogPolicy.legacyProvider(uid)
+        defs.add(
+            ProviderDef(
+                id = uid,
+                name = cfg.customDisplayName?.takeIf { it.isNotBlank() }
+                    ?: legacy?.name
+                    ?: uid,
+                type = mapProviderType(cfg.customProviderType ?: legacy?.type),
+                apiHost = cfg.customApiHost?.takeIf { it.isNotBlank() }
+                    ?: legacy?.apiHost
+                    ?: "",
+                availableModels = (legacy?.models?.map { it.id } ?: emptyList()) + cfg.availableModels,
+                officialUrl = legacy?.websites?.official,
+                apiKeyUrl = legacy?.websites?.apiKey
+            ) to cfg.isCustomProvider
+        )
+        addedIds.add(uid)
     }
 
     return defs.map { (def, isCustom) ->
         val saved = allUserConfigs[def.id] ?: ProviderStorage.UserProviderConfig()
-        val storedApiKey = try { ProviderStorage.getUserApiKey(def.id) } catch (_: Exception) { "" }
+        val storedApiKey = readApiKey(def.id)
         val draft = draftOverrides[def.id]
         val catalogModels = catalogById[def.id]?.models?.map { it.id } ?: emptyList()
-        val allModels = (catalogModels + def.availableModels + saved.availableModels + saved.selectedModels).distinct()
+        // legacy fallback：目录/用户配置之外再补一层 legacy 元数据，确保旧用户仍能看到并编辑原 host/模型
+        val legacyEntry = ProviderCatalogPolicy.legacyProvider(def.id)
+        val legacyModels = legacyEntry?.models?.map { it.id } ?: emptyList()
+        val allModels = (catalogModels + legacyModels + def.availableModels + saved.availableModels + saved.selectedModels).distinct()
         ProviderState(
             def = def.copy(availableModels = allModels),
             apiKey = draft?.first ?: storedApiKey,
-            customHost = draft?.second ?: (saved.customApiHost ?: ""),
+            customHost = draft?.second ?: (saved.customApiHost?.takeIf { it.isNotBlank() } ?: ""),
             enabled = saved.enabled,
             selectedModels = saved.selectedModels,
             modelConfigs = saved.modelConfigs,

@@ -118,7 +118,7 @@
   <text x="24" y="552" class="sans gutter-sub">全本地存储</text>
 
   <rect x="148" y="484" width="316" height="88" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
-  <text x="164" y="510" class="sans c-title">72+ 厂商与单模型覆写</text>
+  <text x="164" y="510" class="sans c-title">69 厂商与单模型覆写</text>
   <text x="164" y="532" class="sans c-desc">兼容 OpenAI 接口，支持单模型独立参数覆写</text>
   <text x="164" y="552" class="sans c-desc">内置连通性测试与真并发压测工具</text>
 

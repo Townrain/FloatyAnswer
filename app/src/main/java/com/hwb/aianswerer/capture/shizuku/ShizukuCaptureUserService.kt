@@ -15,6 +15,7 @@ import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
@@ -31,14 +32,17 @@ import kotlin.system.exitProcess
 class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
 
     private val captureLock = Any()
-    private val dumpLock = Any()
+    /** 读屏独占锁：仅允许一个 dump 在途，忙时 tryLock 失败立即返回 busy JSON，避免 Binder 线程排队堆积。 */
+    private val dumpLock = ReentrantLock()
 
     @Volatile
     private var lastSharedMemory: SharedMemory? = null
 
     override fun destroy() {
-        runCatching { lastSharedMemory?.close() }
-        lastSharedMemory = null
+        synchronized(captureLock) {
+            runCatching { lastSharedMemory?.close() }
+            lastSharedMemory = null
+        }
         exitProcess(0)
     }
 
@@ -55,7 +59,7 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
                 try {
                     buffer.put(pngBytes)
                 } finally {
-                    SharedMemory.unmap(buffer)
+                    runCatching { SharedMemory.unmap(buffer) }
                 }
                 shm.setProtect(OsConstants.PROT_READ)
                 lastSharedMemory = shm
@@ -74,7 +78,15 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
         cropRight: Int,
         cropBottom: Int
     ): String {
-        synchronized(dumpLock) {
+        // 忙时立即返回，不阻塞 Binder 线程排队；客户端超时后会主动解绑并重建服务。
+        if (!dumpLock.tryLock()) {
+            Log.w(TAG, "UiAutomation dump busy, rejecting concurrent request")
+            return buildJsonResult(
+                status = "unavailable",
+                error = "UiAutomation dump busy"
+            )
+        }
+        try {
             ensureHiddenApiExemptions()
             val cropRect = if (cropRight > cropLeft && cropBottom > cropTop) {
                 Rect(cropLeft, cropTop, cropRight, cropBottom)
@@ -90,6 +102,8 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
                     error = t.message ?: t.javaClass.simpleName
                 )
             }
+        } finally {
+            dumpLock.unlock()
         }
     }
 
@@ -179,7 +193,8 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
                             text = summary.text,
                             hasContentImage = summary.hasContentImage,
                             imageReason = summary.imageReason,
-                            nodeCount = summary.nodeCount
+                            nodeCount = summary.nodeCount,
+                            textSelectionIncomplete = summary.textSelectionIncomplete
                         )
                     }
                 } finally {
@@ -200,7 +215,8 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
                                 text = summary.text,
                                 hasContentImage = summary.hasContentImage,
                                 imageReason = summary.imageReason,
-                                nodeCount = summary.nodeCount
+                                nodeCount = summary.nodeCount,
+                                textSelectionIncomplete = summary.textSelectionIncomplete
                             )
                         }
                     }
@@ -257,7 +273,8 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
         val text: String,
         val hasContentImage: Boolean,
         val imageReason: String,
-        val nodeCount: Int
+        val nodeCount: Int,
+        val textSelectionIncomplete: Boolean = false
     )
 
     private fun inspectRootNode(root: AccessibilityNodeInfo, cropRect: Rect?): NodeInspectSummary {
@@ -270,6 +287,7 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
         var hasContentImage = false
         var imageReason = ""
         var nodeCount = 0
+        var textSelectionIncomplete = false
 
         fun walk(node: AccessibilityNodeInfo, depth: Int) {
             if (depth > MAX_TREE_DEPTH || nodeCount >= MAX_NODES_VISITED) return
@@ -287,10 +305,20 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
 
             // 1. 提取文本（去重连续相同行）
             val rawText = node.text?.toString()?.trim().orEmpty()
-            if (rawText.isNotEmpty() && rawText != lastLine) {
-                if (textBuilder.isNotEmpty()) textBuilder.append('\n')
-                textBuilder.append(rawText)
-                lastLine = rawText
+            if (rawText.isNotEmpty()) {
+                val appendText = if (cropRect == null) {
+                    true
+                } else {
+                    val fullyWithinCrop = hasValidBounds && isTextBoundsWithinCrop(bounds, cropRect)
+                    if (!fullyWithinCrop) textSelectionIncomplete = true
+                    fullyWithinCrop
+                }
+                // 固定裁剪下：部分相交或 bounds 无效的文本节点不追加自身文本，但继续递归子节点。
+                if (appendText && rawText != lastLine) {
+                    if (textBuilder.isNotEmpty()) textBuilder.append('\n')
+                    textBuilder.append(rawText)
+                    lastLine = rawText
+                }
             }
 
             // 2. 主体区题图/公式图/画布启发式检测
@@ -325,7 +353,8 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
             text = textBuilder.toString().trim(),
             hasContentImage = hasContentImage,
             imageReason = imageReason,
-            nodeCount = nodeCount
+            nodeCount = nodeCount,
+            textSelectionIncomplete = textSelectionIncomplete
         )
     }
 
@@ -335,7 +364,8 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
         hasContentImage: Boolean = false,
         imageReason: String = "",
         nodeCount: Int = 0,
-        error: String = ""
+        error: String = "",
+        textSelectionIncomplete: Boolean = false
     ): String {
         return JSONObject().apply {
             put("status", status)
@@ -344,6 +374,7 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
             put("imageReason", imageReason)
             put("nodeCount", nodeCount)
             put("error", error)
+            put("textSelectionIncomplete", textSelectionIncomplete)
         }.toString()
     }
 
@@ -371,6 +402,40 @@ class ShizukuCaptureUserService : IShizukuCaptureService.Stub() {
                 Log.w(TAG, "HiddenApiBypass init in UserService failed: ${it.message}")
             }
         }
+
+        /**
+         * 固定裁剪模式下文本节点的 bounds 是否有效且完全落在裁剪区内。
+         * 仅当 bounds 宽高 > 0 且四边均不越出 cropRect 时返回 true；
+         * 部分相交、完全在外或 bounds 无效（宽/高 <= 0）一律返回 false。
+         */
+        internal fun isTextBoundsWithinCrop(
+            left: Int,
+            top: Int,
+            right: Int,
+            bottom: Int,
+            cropLeft: Int,
+            cropTop: Int,
+            cropRight: Int,
+            cropBottom: Int
+        ): Boolean {
+            val width = right - left
+            val height = bottom - top
+            if (width <= 0 || height <= 0) return false
+            if (cropRight <= cropLeft || cropBottom <= cropTop) return false
+            return left >= cropLeft && top >= cropTop && right <= cropRight && bottom <= cropBottom
+        }
+
+        internal fun isTextBoundsWithinCrop(bounds: Rect, cropRect: Rect): Boolean =
+            isTextBoundsWithinCrop(
+                left = bounds.left,
+                top = bounds.top,
+                right = bounds.right,
+                bottom = bounds.bottom,
+                cropLeft = cropRect.left,
+                cropTop = cropRect.top,
+                cropRight = cropRect.right,
+                cropBottom = cropRect.bottom
+            )
 
         /**
          * 判断节点是否像「题目内容中的图片 / 公式图 / 图形画布」，过滤导航栏小图标、头像与纯装饰图。

@@ -46,6 +46,16 @@ import kotlinx.coroutines.withContext
 
 private const val STATE_APP_TAB = "state_app_tab"
 
+/**
+ * 设置页修改的隐身/自动展开/悬浮窗外观等参数需要运行中的悬浮窗立即重读。
+ * 从「设置」切到其他底部标签且悬浮窗正在运行时触发刷新广播；其余切换不触发。
+ */
+internal fun shouldNotifyFloatingWindowOnTabSwitch(
+    floatingWindowRunning: Boolean,
+    fromTab: AppTab,
+    toTab: AppTab
+): Boolean = floatingWindowRunning && fromTab == AppTab.SETTINGS && toTab != AppTab.SETTINGS
+
 class MainActivity : BaseActivity() {
 
     private var isAnswerModeActive by mutableStateOf(false)
@@ -123,9 +133,9 @@ class MainActivity : BaseActivity() {
 
         setContent {
             val t = sandboxTheme()
-            BackHandler(enabled = appTab != AppTab.HOME) { appTab = AppTab.HOME }
+            BackHandler(enabled = appTab != AppTab.HOME) { onAppTabSelected(AppTab.HOME) }
             Box(Modifier.fillMaxSize()) {
-                AppTabsHost(t, appTab, { appTab = it }) { tab, bottomInset ->
+                AppTabsHost(t, appTab, { onAppTabSelected(it) }) { tab, bottomInset ->
                     when (tab) {
                         AppTab.HOME -> HomePage(
                             t = t,
@@ -401,8 +411,28 @@ class MainActivity : BaseActivity() {
             }
         }
         // 通知悬浮窗刷新设置
-        if (FloatingWindowService.isRunning) {
+        notifyFloatingWindowSettingsChanged()
+    }
+
+    /**
+     * 通知运行中的悬浮窗重读设置（隐身 / 自动展开 / 按钮大小 / 透明度等）。
+     * onResume 与从「设置」切到其他 tab 时复用同一逻辑，避免两处行为漂移。
+     */
+    private fun notifyFloatingWindowSettingsChanged() {
+        if (!FloatingWindowService.isRunning) return
+        try {
             sendBroadcast(Intent(Constants.ACTION_REFRESH_SETTINGS).setPackage(packageName))
+        } catch (e: Exception) {
+            AppLog.w("MainActivity", "Failed to broadcast refresh settings: ${e.message}")
+        }
+    }
+
+    /** 底部标签切换：从「设置」离开时，让运行中的悬浮窗读取刚修改的新设置。 */
+    private fun onAppTabSelected(newTab: AppTab) {
+        val previousTab = appTab
+        appTab = newTab
+        if (shouldNotifyFloatingWindowOnTabSwitch(FloatingWindowService.isRunning, previousTab, newTab)) {
+            notifyFloatingWindowSettingsChanged()
         }
     }
 }
