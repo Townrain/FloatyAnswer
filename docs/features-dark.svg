@@ -3,9 +3,6 @@
     <marker id="f-arr-m-dark" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 2 1.5 L 7.5 5 L 2 8.5" fill="none" stroke="#484f58" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
-    <marker id="f-arr-a-dark" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M 2 1.5 L 7.5 5 L 2 8.5" fill="none" stroke="#58a6ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-    </marker>
   </defs>
 
   <style>
@@ -18,16 +15,6 @@
     .c-title { font-size: 13.5px; font-weight: 600; fill: #e6edf3; }
     .c-desc { font-size: 11.5px; font-weight: 400; fill: #8b949e; }
 
-    @keyframes featFlow {
-      to { stroke-dashoffset: -20; }
-    }
-    .flow-acc {
-      fill: none;
-      stroke: #58a6ff;
-      stroke-width: 1.5;
-      stroke-dasharray: 4 6;
-      animation: featFlow 1.4s linear infinite;
-    }
     .flow-muted {
       fill: none;
       stroke: #484f58;
@@ -41,7 +28,7 @@
   <path d="M 1 8.5 Q 1 1 8.5 1 L 1151.5 1 Q 1159 1 1159 8.5 L 1159 44 L 1 44 Z" fill="#161b22"/>
   <line x1="1" y1="44" x2="1159" y2="44" stroke="#30363d" stroke-width="1"/>
 
-  <circle cx="24" cy="22.5" r="4" fill="#58a6ff"/>
+  <circle cx="24" cy="22.5" r="4" fill="#6e7681"/>
   <text x="36" y="27" class="sans hdr-title">FloatyAnswer 功能一览</text>
   <text x="1136" y="27" text-anchor="end" class="sans hdr-meta">悬浮抓题 · OCR / VLM 识别 · 联网推理与追问 · 本地隐私控制</text>
 
@@ -72,7 +59,7 @@
 
   <!-- Connectors Row 1 -> Row 2 -->
   <line class="flow-muted" x1="306" y1="152" x2="306" y2="198" marker-end="url(#f-arr-m-dark)"/>
-  <line class="flow-acc" x1="642" y1="152" x2="642" y2="198" marker-end="url(#f-arr-a-dark)"/>
+  <line class="flow-muted" x1="642" y1="152" x2="642" y2="198" marker-end="url(#f-arr-m-dark)"/>
   <line class="flow-muted" x1="978" y1="152" x2="978" y2="198" marker-end="url(#f-arr-m-dark)"/>
 
   <!-- ================= ROW 2: 题目识别 ================= -->
@@ -97,7 +84,7 @@
 
   <!-- Connectors Row 2 -> Row 3 -->
   <line class="flow-muted" x1="306" y1="292" x2="306" y2="338" marker-end="url(#f-arr-m-dark)"/>
-  <line class="flow-acc" x1="642" y1="292" x2="642" y2="338" marker-end="url(#f-arr-a-dark)"/>
+  <line class="flow-muted" x1="642" y1="292" x2="642" y2="338" marker-end="url(#f-arr-m-dark)"/>
   <line class="flow-muted" x1="978" y1="292" x2="978" y2="338" marker-end="url(#f-arr-m-dark)"/>
 
   <!-- ================= ROW 3: AI 答题 ================= -->
@@ -110,8 +97,7 @@
   <text x="164" y="392" class="sans c-desc">模型按需发起搜索（最多 2 轮），查新题时政</text>
   <text x="164" y="412" class="sans c-desc">内置 10 家引擎（Tavily / 博查 / 智谱 / ExaMCP）</text>
 
-  <!-- Single Focal Card -->
-  <rect x="484" y="344" width="316" height="88" rx="6" fill="#121d2f" stroke="#58a6ff" stroke-width="1.5"/>
+  <rect x="484" y="344" width="316" height="88" rx="6" fill="#161b22" stroke="#30363d" stroke-width="1"/>
   <text x="500" y="370" class="sans c-title">深度思考 · 并发 · 卡内追问</text>
   <text x="500" y="392" class="sans c-desc">支持推理思考模型 · 多题 1–50 路并发保序</text>
   <text x="500" y="412" class="sans c-desc">展开详情卡可直接继续追问，无需重新截屏</text>

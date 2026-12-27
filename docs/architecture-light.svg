@@ -3,11 +3,8 @@
     <marker id="arr-muted-light" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
       <path d="M 2 1.5 L 7.5 5 L 2 8.5" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
-    <marker id="arr-acc-light" viewBox="0 0 10 10" refX="7.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M 2 1.5 L 7.5 5 L 2 8.5" fill="none" stroke="#0969da" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-    </marker>
-    <marker id="arr-acc-rev-light" viewBox="0 0 10 10" refX="2.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M 8 1.5 L 2.5 5 L 8 8.5" fill="none" stroke="#0969da" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <marker id="arr-muted-rev-light" viewBox="0 0 10 10" refX="2.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 8 1.5 L 2.5 5 L 8 8.5" fill="none" stroke="#8c959f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
   </defs>
 
@@ -21,18 +18,8 @@
     .c-title { font-size: 13.5px; font-weight: 600; fill: #1f2328; }
     .c-code { font-size: 9.8px; font-weight: 400; fill: #656d76; }
     .c-desc { font-size: 11.5px; font-weight: 400; fill: #59636e; }
-    .e-lbl { font-size: 10.5px; font-weight: 600; fill: #0969da; }
+    .e-lbl { font-size: 10.5px; font-weight: 600; fill: #656d76; }
 
-    @keyframes primerFlow {
-      to { stroke-dashoffset: -20; }
-    }
-    .flow-acc {
-      fill: none;
-      stroke: #0969da;
-      stroke-width: 1.5;
-      stroke-dasharray: 4 6;
-      animation: primerFlow 1.4s linear infinite;
-    }
     .flow-muted {
       fill: none;
       stroke: #8c959f;
@@ -46,7 +33,7 @@
   <path d="M 1 8.5 Q 1 1 8.5 1 L 1151.5 1 Q 1159 1 1159 8.5 L 1159 44 L 1 44 Z" fill="#f6f8fa"/>
   <line x1="1" y1="44" x2="1159" y2="44" stroke="#d0d7de" stroke-width="1"/>
 
-  <circle cx="24" cy="22.5" r="4" fill="#0969da"/>
+  <circle cx="24" cy="22.5" r="4" fill="#8c959f"/>
   <text x="36" y="27" class="sans hdr-title">FloatyAnswer Architecture</text>
   <text x="1136" y="27" text-anchor="end" class="mono hdr-meta">v1.8.3 · com.hwb.aianswerer · Kotlin 2.0 · Compose · Shizuku · OkHttp 4.12 · MMKV</text>
 
@@ -73,7 +60,7 @@
   <text x="744" y="149" class="mono c-code">ImageCropActivity (四角拖拽裁剪) · ui/components/</text>
 
   <!-- Connectors Row 1 -> Row 2 -->
-  <line class="flow-acc" x1="306" y1="166" x2="306" y2="210" marker-end="url(#arr-acc-light)"/>
+  <line class="flow-muted" x1="306" y1="166" x2="306" y2="210" marker-end="url(#arr-muted-light)"/>
   <line class="flow-muted" x1="600" y1="166" x2="600" y2="210" marker-end="url(#arr-muted-light)"/>
   <line class="flow-muted" x1="974" y1="166" x2="974" y2="210" marker-end="url(#arr-muted-light)"/>
 
@@ -101,8 +88,8 @@
   <text x="844" y="298" class="sans c-desc">外层超时兜底 · 协程取消即断连中止</text>
 
   <!-- Connectors Row 2 -> Row 3 -->
-  <line class="flow-acc" x1="306" y1="310" x2="306" y2="354" marker-end="url(#arr-acc-light)"/>
-  <line class="flow-acc" x1="648" y1="310" x2="648" y2="354" marker-end="url(#arr-acc-light)"/>
+  <line class="flow-muted" x1="306" y1="310" x2="306" y2="354" marker-end="url(#arr-muted-light)"/>
+  <line class="flow-muted" x1="648" y1="310" x2="648" y2="354" marker-end="url(#arr-muted-light)"/>
   <line class="flow-muted" x1="974" y1="310" x2="974" y2="354" marker-end="url(#arr-muted-light)"/>
 
   <!-- ================= ROW 3: AI & TOOLS ================= -->
@@ -116,8 +103,7 @@
   <text x="164" y="425" class="sans c-desc">本地多语种 OCR · 同模型 VLM 单次直答</text>
   <text x="164" y="445" class="sans c-desc">2048px 压缩 · VLM 120s 超时自动降级 OCR</text>
 
-  <!-- Single Focal Node: OpenAIClient -->
-  <rect x="486" y="360" width="312" height="104" rx="6" fill="#f0f7ff" stroke="#0969da" stroke-width="1.5"/>
+  <rect x="486" y="360" width="312" height="104" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
   <text x="502" y="384" class="sans c-title">OpenAI 兼容推理客户端</text>
   <text x="502" y="404" class="mono c-code">OpenAIClient · ModelCapabilityChecker</text>
   <text x="502" y="425" class="sans c-desc">SSE 流式 · reasoning_content · D 窗卡内追问</text>
@@ -131,7 +117,7 @@
 
   <!-- Horizontal Flows in Row 3 -->
   <line class="flow-muted" x1="452" y1="412" x2="482" y2="412" marker-end="url(#arr-muted-light)"/>
-  <line class="flow-acc" x1="802" y1="412" x2="838" y2="412" marker-start="url(#arr-acc-rev-light)" marker-end="url(#arr-acc-light)"/>
+  <line class="flow-muted" x1="802" y1="412" x2="838" y2="412" marker-start="url(#arr-muted-rev-light)" marker-end="url(#arr-muted-light)"/>
   <text x="820" y="400" text-anchor="middle" class="mono e-lbl">tools</text>
 
   <!-- Connectors Row 3 -> Row 4 -->
