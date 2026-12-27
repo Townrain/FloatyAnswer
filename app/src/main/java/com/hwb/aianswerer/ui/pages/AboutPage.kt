@@ -20,62 +20,59 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.ui.icons.LocalIcons
+import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
+import com.hwb.aianswerer.ui.navigation.LocalTopBarBackdrop
+import com.hwb.aianswerer.ui.navigation.collapsingTopBarNestedScroll
+import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
+import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
+import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.theme.*
 
 // =============================================================================
 // Previews
 // =============================================================================
 @Preview(showSystemUi = true, showBackground = true, name = "关于 — Light")
-@Composable private fun AboutLightPreview() { Themed { AboutPage(it, {}) } }
+@Composable private fun AboutLightPreview() { Themed { AboutPage(it) } }
 
 @Preview(showSystemUi = true, showBackground = true, name = "关于 — Dark")
-@Composable private fun AboutDarkPreview() { Themed(DH) { AboutPage(it, {}) } }
+@Composable private fun AboutDarkPreview() { Themed(DH) { AboutPage(it) } }
 
 // =============================================================================
 // About Page
 // =============================================================================
 @Composable
-fun AboutPage(t: Th, onBack: () -> Unit) {
+fun AboutPage(t: Th, bottomInset: Dp = 0.dp) {
     val bgGradient = Brush.linearGradient(
         listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
         start = Offset(0f, 0f), end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
     )
 
-    Box(Modifier.fillMaxSize().background(bgGradient)) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            // Top bar
-            val backInteraction = remember { MutableInteractionSource() }
-            val backPressed by backInteraction.collectIsPressedAsState()
-            val backScale = remember { Animatable(1f) }
-            LaunchedEffect(backPressed) {
-                if (backPressed) backScale.snapTo(0.85f)
-                else backScale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
-            }
-
-            Row(
-                Modifier.fillMaxWidth().padding(top = 52.dp, start = 12.dp, end = 28.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
+    val scrollState = rememberScrollState()
+    val topBarState = rememberCollapsingTopBarState(estimatedLargeTitleHeight = 46.dp)
+    val topBackdrop = LocalTopBarBackdrop.current
+    val density = LocalDensity.current
+    val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 16.dp
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop).background(bgGradient)) {
+            Column(
+                Modifier.fillMaxSize()
+                    .collapsingTopBarNestedScroll(topBarState)
+                    .verticalScroll(scrollState)
+                    .padding(top = contentTopPadding)
             ) {
-                Box(
-                    Modifier.size(48.dp).scale(backScale.value)
-                        .clickable(interactionSource = backInteraction, indication = null) { onBack() },
-                    contentAlignment = Alignment.Center
-                ) { Icon(LocalIcons.ArrowBack, "返回", tint = t.ob, modifier = Modifier.size(26.dp)) }
-                Spacer(Modifier.width(4.dp))
-                Text("关于", style = DW.TitleLarge.copy(color = t.ob))
-            }
-
-            Spacer(Modifier.height(40.dp))
 
             // App icon
-            Box(Modifier.align(Alignment.CenterHorizontally)) {
+            Box(Modifier.align(Alignment.CenterHorizontally).tabEntrance(1)) {
                 Box(Modifier.size(72.dp).clip(RoundedCornerShape(18.dp))
                     .background(Brush.linearGradient(listOf(t.p, t.pe), Offset.Zero, Offset.Infinite)),
                     contentAlignment = Alignment.Center) {
@@ -85,31 +82,31 @@ fun AboutPage(t: Th, onBack: () -> Unit) {
 
             Spacer(Modifier.height(16.dp))
             Text("FloatyAnswer", style = DW.TitleLarge.copy(color = t.ob, fontWeight = FontWeight.SemiBold),
-                modifier = Modifier.align(Alignment.CenterHorizontally))
+                modifier = Modifier.align(Alignment.CenterHorizontally).tabEntrance(1))
 
             Spacer(Modifier.height(36.dp))
 
             // 应用简介
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(2), t) {
                 Text("应用简介", style = DW.LabelSmall.copy(color = t.osv), modifier = Modifier.padding(bottom = 8.dp))
                 Text("FloatyAnswer 是一款 Android 端智能答题助手，支持截图识别题目、多模型并行作答、联网搜索增强。通过悬浮窗实现一键截屏与答案展示，覆盖单选、多选、填空、问答等题型。",
                     style = DW.BodySmall.copy(color = t.ob, lineHeight = 20.sp))
             }
 
             // 版本信息
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(3), t) {
                 Text("版本信息", style = DW.LabelSmall.copy(color = t.osv), modifier = Modifier.padding(bottom = 8.dp))
                 AboutRow(t, "版本号", "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
                 Sep(t)
                 AboutRow(t, "构建工具", "Gradle 8.9 · AGP 8.7.3")
                 Sep(t)
-                AboutRow(t, "Kotlin", "2.0.21")
+                AboutRow(t, "Kotlin", "2.1.20")
                 Sep(t)
                 AboutRow(t, "最低支持", "Android 10 (API 29)")
             }
 
             // 核心依赖
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(4), t) {
                 Text("核心第三方库", style = DW.LabelSmall.copy(color = t.osv), modifier = Modifier.padding(bottom = 8.dp))
                 AboutRow(t, "UI 框架", "Jetpack Compose + Material3")
                 Sep(t)
@@ -125,7 +122,7 @@ fun AboutPage(t: Th, onBack: () -> Unit) {
             }
 
             // GitHub
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(5), t) {
                 val ctx = LocalContext.current
                 Text("开源地址", style = DW.LabelSmall.copy(color = t.osv), modifier = Modifier.padding(bottom = 8.dp))
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -144,8 +141,17 @@ fun AboutPage(t: Th, onBack: () -> Unit) {
                 }
             }
 
-            Spacer(Modifier.height(40.dp))
+                // 给底部液态玻璃标签栏留出空间，避免滚到底时最后一张卡片被遮挡。
+                Spacer(Modifier.height(40.dp + bottomInset))
+            }
         }
+        CollapsingTopAppBar(
+            t = t,
+            title = "关于",
+            state = topBarState,
+            backdrop = topBackdrop,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f).tabEntrance(0)
+        )
     }
 }
 

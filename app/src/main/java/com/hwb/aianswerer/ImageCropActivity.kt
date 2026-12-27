@@ -37,6 +37,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -439,5 +440,29 @@ fun ImageCropScreen(
                 }
             }
         }
+    }
+}
+
+// =============================================================================
+// Preview — 图片裁剪页（内存生成的假题目图片）
+// =============================================================================
+@Preview(widthDp = 360, heightDp = 800, showBackground = true)
+@Composable
+private fun ImageCropScreenPreview() {
+    val bitmap = remember {
+        Bitmap.createBitmap(540, 960, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(0xFFF1ECE3.toInt())
+            val canvas = android.graphics.Canvas(this)
+            val paint = android.graphics.Paint().apply {
+                color = 0xFF3C2A1F.toInt()
+                textSize = 42f
+            }
+            canvas.drawText("1. 这是预览用的示例题目", 40f, 120f, paint)
+            paint.textSize = 30f
+            canvas.drawText("A. 选项一    B. 选项二", 40f, 190f, paint)
+        }
+    }
+    Themed(LH) {
+        ImageCropScreen(bitmap = bitmap, onConfirm = {}, onCancel = {})
     }
 }

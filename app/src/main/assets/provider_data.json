@@ -1,12 +1,12 @@
 {
-  "version": 4,
-  "generatedAt": "2026-12-25T19:25:37Z",
+  "version": 5,
+  "generatedAt": "2026-12-26T18:47:47Z",
   "source": "deepseek-harness",
   "upstreamRepo": "deepseek-ai/deepseek-harness",
   "upstreamCommit": "d6cf8b68e3e8",
   "piAiVersion": "1.11.0",
-  "providerCount": 72,
-  "modelCount": 1439,
+  "providerCount": 69,
+  "modelCount": 1430,
   "providers": [
     {
       "id": "deepseek",
@@ -15836,180 +15836,6 @@
             "high",
             "xhigh",
             "max"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        }
-      ],
-      "websites": null
-    },
-    {
-      "id": "xiaomi-token-plan-cn",
-      "name": "MiMo Token Plan (国内)",
-      "type": "openai",
-      "apiHost": "https://token-plan-cn.xiaomimimo.com/v1",
-      "anthropicApiHost": null,
-      "models": [
-        {
-          "id": "mimo-v2.6-flash",
-          "name": "MiMo-V2.6-Flash",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        },
-        {
-          "id": "mimo-v2.6-pro",
-          "name": "MiMo-V2.6-Pro",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        },
-        {
-          "id": "mimo-v2.6-pro-ultraspeed",
-          "name": "MiMo-V2.6-Pro-UltraSpeed",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        }
-      ],
-      "websites": null
-    },
-    {
-      "id": "xiaomi-token-plan-sgp",
-      "name": "MiMo Token Plan (新加坡)",
-      "type": "openai",
-      "apiHost": "https://token-plan-sgp.xiaomimimo.com/v1",
-      "anthropicApiHost": null,
-      "models": [
-        {
-          "id": "mimo-v2.6-flash",
-          "name": "MiMo-V2.6-Flash",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        },
-        {
-          "id": "mimo-v2.6-pro",
-          "name": "MiMo-V2.6-Pro",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        },
-        {
-          "id": "mimo-v2.6-pro-ultraspeed",
-          "name": "MiMo-V2.6-Pro-UltraSpeed",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        }
-      ],
-      "websites": null
-    },
-    {
-      "id": "xiaomi-token-plan-ams",
-      "name": "MiMo Token Plan (欧美)",
-      "type": "openai",
-      "apiHost": "https://token-plan-ams.xiaomimimo.com/v1",
-      "anthropicApiHost": null,
-      "models": [
-        {
-          "id": "mimo-v2.6-flash",
-          "name": "MiMo-V2.6-Flash",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        },
-        {
-          "id": "mimo-v2.6-pro",
-          "name": "MiMo-V2.6-Pro",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
-          ],
-          "contextWindow": 1048576,
-          "maxTokens": 131072
-        },
-        {
-          "id": "mimo-v2.6-pro-ultraspeed",
-          "name": "MiMo-V2.6-Pro-UltraSpeed",
-          "group": "MiMo",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "high"
           ],
           "contextWindow": 1048576,
           "maxTokens": 131072

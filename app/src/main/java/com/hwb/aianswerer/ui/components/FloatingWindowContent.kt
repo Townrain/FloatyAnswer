@@ -83,6 +83,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -500,3 +501,94 @@ fun WindowDContent(
     }
 }
 
+// =============================================================================
+// Previews — 假数据，不触碰 WindowManager / Service / MediaProjection
+// =============================================================================
+@Preview(name = "Window A · 悬浮球", showBackground = true, widthDp = 160, heightDp = 120)
+@Composable
+private fun WindowAPreview() {
+    Themed(LH) {
+        Box(Modifier.background(LH.bg1).padding(16.dp)) {
+            WindowAContent(
+                buttonSize = 40,
+                buttonAlpha = 1f,
+                floatingStatus = FloatingStatus.Idle,
+                isRecording = false,
+                isImageCollecting = false,
+                isLeftSide = true,
+                isDragging = false,
+                onCaptureClick = {},
+                onLongPress = {},
+                onMove = { _, _ -> },
+                onDragEnd = {},
+                onMeasuredSize = { _, _ -> },
+                longPressDurationMs = 500L
+            )
+        }
+    }
+}
+
+@Preview(name = "Window B · 快捷面板", showBackground = true, widthDp = 300, heightDp = 90)
+@Composable
+private fun WindowBPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(8.dp)) {
+            WindowBContent(
+                t = t,
+                actions = previewQuickActions(),
+                scale = 1f,
+                isLeftSide = true,
+                transformOrigin = TransformOrigin(0f, 0.5f),
+                onMeasuredSize = { _, _ -> }
+            )
+        }
+    }
+}
+
+@Preview(name = "Window C · 收起态答案摘要", showBackground = true, widthDp = 380)
+@Composable
+private fun WindowCPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(8.dp)) {
+            WindowCContent(
+                showAnswer = true,
+                hasAnswer = true,
+                statusMessage = null,
+                floatingStatus = FloatingStatus.Success,
+                cardAlpha = 1f,
+                recordingCaptureCount = 0,
+                isRecording = false,
+                isProcessingRecording = false,
+                onCloseAnswer = {},
+                onCloseStatus = {},
+                onMeasuredHeight = {},
+                onDismissRequest = {},
+                isExpanded = false,
+                onToggleExpanded = {},
+                summaryText = "答案: B. 任天堂"
+            )
+        }
+    }
+}
+
+@Preview(name = "Window D · 展开答案", showBackground = true, widthDp = 380, heightDp = 520)
+@Composable
+private fun WindowDPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(8.dp)) {
+            WindowDContent(
+                hasAnswer = true,
+                paginatedAnswers = listOf(1 to "示例题目\n【答案】B. 任天堂\n【解析】这是预览用的示例解析。"),
+                recordingAnswers = emptyList(),
+                isRecording = false,
+                isProcessingRecording = false,
+                recordingProcessedCount = 0,
+                recordingCaptureCount = 0,
+                onCopyRecordingAnswer = {},
+                onCloseAnswer = {},
+                onMeasuredHeight = {},
+                cardAlpha = 1f
+            )
+        }
+    }
+}

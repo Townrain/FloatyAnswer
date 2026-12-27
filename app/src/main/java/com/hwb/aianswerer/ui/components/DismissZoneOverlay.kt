@@ -36,14 +36,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
+import com.hwb.aianswerer.ui.theme.DH
 import com.hwb.aianswerer.ui.theme.ErrorRedLight
+import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.RecordingRed
 import com.hwb.aianswerer.ui.theme.RecordingRedDark
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.Themed
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -407,6 +411,29 @@ fun WindowEContent(
                     }
                 }
             }
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 底部拖曳关闭热区（Window E）
+// =============================================================================
+@Preview(name = "Window E · 关闭热区（浅色 · 激活）", showBackground = true, widthDp = 360, heightDp = 220)
+@Composable
+private fun WindowEPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.fillMaxWidth().heightIn(min = 220.dp).background(t.bg1)) {
+            WindowEContent(t = t, visible = true, isTargetActive = true, proximity = 1f)
+        }
+    }
+}
+
+@Preview(name = "Window E · 关闭热区（深色 · 接近中）", showBackground = true, widthDp = 360, heightDp = 220)
+@Composable
+private fun WindowEPreviewDark() {
+    Themed(DH) { t ->
+        Box(Modifier.fillMaxWidth().heightIn(min = 220.dp).background(t.bg1)) {
+            WindowEContent(t = t, visible = true, isTargetActive = false, proximity = 0.5f)
         }
     }
 }

@@ -14,10 +14,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.LH
+import com.hwb.aianswerer.ui.theme.Themed
 
 /**
  * 悬浮窗答案卡片区。
@@ -93,6 +97,40 @@ internal fun FloatingAnswerCard(
                 Card(t, answerText, hasAnswer, statusMessage, floatingStatus,
                     onCopyAnswer ?: {}, onCloseAnswer, onCloseStatus)
             }
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 380, heightDp = 520)
+@Composable
+private fun FloatingAnswerCardPreview() {
+    Themed(LH) { t ->
+        val density = LocalDensity.current
+        Box {
+            FloatingAnswerCard(
+                t = t,
+                showCard = true,
+                showAnswer = true,
+                hasAnswer = true,
+                statusMessage = null,
+                floatingStatus = FloatingStatus.Success,
+                cardAlpha = 1f,
+                cardOffX = 0,
+                cardOffY = 0,
+                cardW = with(density) { 340.dp.toPx() },
+                density = density,
+                answerText = "【答案】B. 任天堂\n【解析】这是预览用的示例解析。",
+                paginatedAnswers = emptyList(),
+                recordingAnswers = emptyList(),
+                isRecording = false,
+                isProcessingRecording = false,
+                recordingCaptureCount = 0,
+                onCloseAnswer = {},
+                onCloseStatus = {},
+                onCopyAnswer = {},
+                onCopyRecordingAnswer = {},
+                onMeasuredCardH = {}
+            )
         }
     }
 }

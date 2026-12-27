@@ -28,6 +28,8 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.providers.DynamicApiClient
+import com.hwb.aianswerer.providers.ProviderDataJson
+import com.hwb.aianswerer.providers.ProviderCatalogPolicy
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.providers.ProviderSyncManager
 import com.hwb.aianswerer.ui.components.PremiumDialog
@@ -39,11 +41,54 @@ import kotlinx.coroutines.launch
 // =============================================================================
 // Previews
 // =============================================================================
+
+// Preview-only overrides. 生产路径不会 provide 这些值，因此始终为 null / 空。
+private val PreviewProvidersLocal = staticCompositionLocalOf<List<ProviderState>?> { null }
+private val PreviewExpandedIdLocal = staticCompositionLocalOf<String?> { null }
+private val PreviewTestStatesLocal = staticCompositionLocalOf<Map<String, TestState>> { emptyMap() }
+private val PreviewCatalogMetaLocal = staticCompositionLocalOf<ProviderDataJson?> { null }
+
+@Composable
+private fun ModelsPagePreview(
+    dark: Boolean,
+    expandedId: String?,
+    testStates: Map<String, TestState> = emptyMap()
+) {
+    Themed(if (dark) DH else LH) { t ->
+        CompositionLocalProvider(
+            PreviewProvidersLocal provides previewProviderStates(),
+            PreviewExpandedIdLocal provides expandedId,
+            PreviewTestStatesLocal provides testStates,
+            PreviewCatalogMetaLocal provides previewCatalogMeta()
+        ) {
+            ModelsPage(t = t, onBack = {})
+        }
+    }
+}
+
 @Preview(showSystemUi = true, showBackground = true, name = "模型厂商 — Light")
-@Composable private fun ModelsLightPreview() { Themed { ModelsPage(it, {}) } }
+@Composable
+private fun ModelsLightPreview() = ModelsPagePreview(
+    dark = false,
+    expandedId = "deepseek",
+    testStates = mapOf("deepseek" to TestState.Success(328L))
+)
 
 @Preview(showSystemUi = true, showBackground = true, name = "模型厂商 — Dark")
-@Composable private fun ModelsDarkPreview() { Themed(DH) { ModelsPage(it, {}) } }
+@Composable
+private fun ModelsDarkPreview() = ModelsPagePreview(
+    dark = true,
+    expandedId = "deepseek",
+    testStates = mapOf("deepseek" to TestState.Success(328L))
+)
+
+@Preview(showSystemUi = true, showBackground = true, name = "模型厂商 — 列表（浅色）")
+@Composable
+private fun ModelsListPreview() = ModelsPagePreview(
+    dark = false,
+    expandedId = null,
+    testStates = mapOf("deepseek" to TestState.Success(328L))
+)
 
 private fun mapProviderType(type: String?): ModelProviderType = when (type?.lowercase()) {
     "anthropic" -> ModelProviderType.ANTHROPIC
@@ -90,7 +135,8 @@ private fun buildInitialProviders(
 ): List<ProviderState> {
     val catalogData = try { ProviderStorage.getProviderData() } catch (_: Exception) { null }
     val catalogById = catalogData?.providers?.associateBy { it.id } ?: emptyMap()
-    val allUserConfigs = try { ProviderStorage.getAllUserConfigs() } catch (_: Exception) { emptyMap() }
+    val allUserConfigs = (try { ProviderStorage.getAllUserConfigs() } catch (_: Exception) { emptyMap() })
+        .filterKeys { !ProviderCatalogPolicy.isExcluded(it) }
     val userCustomProviders = allUserConfigs.filter { (_, cfg) -> cfg.isCustomProvider }.toList()
 
     val defs = mutableListOf<Pair<ProviderDef, Boolean>>()
@@ -174,14 +220,24 @@ private fun buildInitialProviders(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ModelsPage(t: Th, onBack: () -> Unit) {
+    val previewProviders = PreviewProvidersLocal.current
+    val previewExpandedId = PreviewExpandedIdLocal.current
+    val previewTestStates = PreviewTestStatesLocal.current
+    val previewCatalogMeta = PreviewCatalogMetaLocal.current
+
     var searchText by remember { mutableStateOf("") }
-    var expandedId by remember { mutableStateOf<String?>(null) }
+    var expandedId by remember { mutableStateOf(previewExpandedId) }
     var catalogSync by remember { mutableStateOf<CatalogSyncState>(CatalogSyncState.Idle) }
     val scope = rememberCoroutineScope()
 
-    val providers = remember { mutableStateListOf(*buildInitialProviders().toTypedArray()) }
-    var catalogMeta by remember { mutableStateOf(try { ProviderStorage.getProviderData() } catch (_: Exception) { null }) }
-    var testStates by remember { mutableStateOf(mapOf<String, TestState>()) }
+    val providers = remember {
+        val initial = previewProviders ?: buildInitialProviders()
+        mutableStateListOf(*initial.toTypedArray())
+    }
+    var catalogMeta by remember {
+        mutableStateOf(previewCatalogMeta ?: try { ProviderStorage.getProviderData() } catch (_: Exception) { null })
+    }
+    var testStates by remember { mutableStateOf(previewTestStates) }
     var showSaveToast by remember { mutableStateOf<String?>(null) }
     var pickerProviderId by remember { mutableStateOf<String?>(null) }
     var manualAddProviderId by remember { mutableStateOf<String?>(null) }

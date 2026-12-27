@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.R
@@ -272,6 +273,23 @@ fun PremiumDropdownMenuItem(
         if (pressed) {
             kotlinx.coroutines.delay(120)
             pressed = false
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 顶栏、分组标题与菜单项
+// =============================================================================
+@Preview(showBackground = true, widthDp = 390, heightDp = 360)
+@Composable
+private fun ControlsPreview() {
+    Themed(LH) { t ->
+        Column(Modifier.fillMaxWidth().background(t.bg1)) {
+            TopBarWithBack(title = "设置", onBackClick = {})
+            SectionLabel("通用")
+            Box(Modifier.padding(16.dp)) {
+                PremiumDropdownMenuItem(text = "菜单项", onClick = {})
+            }
         }
     }
 }

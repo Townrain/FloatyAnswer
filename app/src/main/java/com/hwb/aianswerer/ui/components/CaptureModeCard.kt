@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
@@ -36,6 +37,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -54,11 +57,15 @@ internal fun CaptureModeCard(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isAccessibilityEnabled by remember { mutableStateOf(ScreenReaderService.isAccessibilityServiceEnabled(context)) }
+    val isPreview = LocalInspectionMode.current
+    var isAccessibilityEnabled by remember {
+        mutableStateOf(if (isPreview) false else runCatching { ScreenReaderService.isAccessibilityServiceEnabled(context) }.getOrDefault(false))
+    }
     val shizukuStatus by ShizukuManager.status.collectAsState()
-    var vlmFallbackEnabled by remember { mutableStateOf(AppConfig.isVisionEnabled()) }
-    var vlmConfigured by remember { mutableStateOf(AppConfig.isVisionConfigValid()) }
+    var vlmFallbackEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
+    var vlmConfigured by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionConfigValid()) }
 
+    // Re-check accessibility status when returning from system settings
     DisposableEffect(lifecycleOwner) {
         ShizukuManager.init(context)
         val observer = LifecycleEventObserver { _, event ->
@@ -239,6 +246,23 @@ internal fun CaptureModeCard(
     LaunchedEffect(captureMode.value, shizukuMode.value) {
         if (shizukuMode.value || captureMode.value == "屏幕读取") {
             scrollState.animateScrollTo(scrollState.maxValue)
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 截图模式（不会访问无障碍服务）
+// =============================================================================
+@Preview(showBackground = true, widthDp = 390)
+@Composable
+private fun CaptureModeCardPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1)) {
+            CaptureModeCard(
+                t = t,
+                scrollState = rememberScrollState(),
+                captureMode = remember { mutableStateOf("截图模式") }
+            )
         }
     }
 }

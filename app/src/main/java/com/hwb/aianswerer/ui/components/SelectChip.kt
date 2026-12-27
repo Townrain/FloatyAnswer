@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.ui.theme.*
 
@@ -59,5 +60,15 @@ fun SelectChip(label: String, selected: Boolean, t: Th, onClick: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Text(label, style = DW.LabelLarge.copy(color = fg, textAlign = TextAlign.Center))
+    }
+}
+
+@Preview(showBackground = true, widthDp = 220)
+@Composable
+private fun SelectChipPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(16.dp)) {
+            SelectChip(label = "已选中", selected = true, t = t, onClick = {})
+        }
     }
 }

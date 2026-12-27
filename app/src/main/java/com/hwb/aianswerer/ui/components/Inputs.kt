@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ui.icons.LocalIcons
@@ -545,6 +546,37 @@ fun PremiumRadioOption(
                         .background(SurfaceKnob)
                 )
             }
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 输入控件画廊
+// =============================================================================
+@Preview(showBackground = true, widthDp = 390, heightDp = 780)
+@Composable
+private fun InputsGalleryPreview() {
+    Themed(LH) { t ->
+        Column(
+            Modifier.fillMaxWidth().background(t.bg1).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            PremiumToggle(checked = true, onCheckedChange = {})
+            SettingItem(title = "自动复制", description = "结果自动复制到剪贴板", checked = true, onCheckedChange = {})
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PremiumChip("已选中", true, {}, Modifier.weight(1f))
+                PremiumChip("未选中", false, {}, Modifier.weight(1f))
+            }
+            AppTextField(value = "deepseek-flash", onValueChange = {}, label = "模型 ID", placeholder = "输入模型 ID")
+            PasswordTextField(value = "sk-preview", onValueChange = {}, label = "API Key")
+            PremiumSlider(
+                value = 0.6f,
+                onValueChange = {},
+                valueRange = 0f..1f,
+                label = "悬浮按钮透明度",
+                valueFormatter = { "${(it * 100).toInt()}%" }
+            )
+            PremiumRadioOption(text = "亮色", selected = true, onClick = {})
         }
     }
 }

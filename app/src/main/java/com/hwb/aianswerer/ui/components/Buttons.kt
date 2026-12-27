@@ -8,8 +8,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -29,6 +32,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.ui.theme.*
 
@@ -162,3 +166,19 @@ fun AnimatedButton(
 }
 
 enum class ButtonVariant { Primary, Glass, Tonal }
+
+@Preview(showBackground = true, widthDp = 390)
+@Composable
+private fun AnimatedButtonGalleryPreview() {
+    Themed(LH) { t ->
+        Column(
+            Modifier.fillMaxWidth().background(t.bg1).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AnimatedButton("开始答题", {}, Modifier.fillMaxWidth())
+            AnimatedButton("Glass", {}, Modifier.fillMaxWidth(), ButtonVariant.Glass)
+            AnimatedButton("Tonal", {}, Modifier.fillMaxWidth(), ButtonVariant.Tonal)
+            AnimatedButton("禁用", {}, Modifier.fillMaxWidth(), enabled = false)
+        }
+    }
+}

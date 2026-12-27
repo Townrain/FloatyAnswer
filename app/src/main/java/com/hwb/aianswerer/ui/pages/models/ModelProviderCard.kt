@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.providers.CustomModelConfig
@@ -58,9 +59,18 @@ internal fun ModelProviderCard(
         .padding(horizontal = 20.dp, vertical = 16.dp)) {
         Row(Modifier.fillMaxWidth().clickable { onToggleExpand() }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(ps.def.name, style = DW.BodyLarge.copy(color = t.ob, fontWeight = FontWeight.SemiBold))
-                    Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        ps.def.name,
+                        style = DW.BodyLarge.copy(color = t.ob, fontWeight = FontWeight.SemiBold),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                     ModelTypeBadge(ps.def.type, t)
                 }
                 Spacer(Modifier.height(3.dp))
@@ -188,3 +198,77 @@ internal fun ModelProviderCard(
         }
     }
 }
+
+// =============================================================================
+// Previews — 使用 ModelPreviewData 的内存假数据，不依赖 ProviderStorage / MMKV
+// =============================================================================
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ProviderCardPreview(
+    dark: Boolean,
+    expanded: Boolean,
+    testState: TestState?,
+    ps: ProviderState = previewProviderStates().first()
+) {
+    Themed(if (dark) DH else LH) { t ->
+        Box(
+            Modifier.fillMaxWidth().background(t.bg1)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
+        ) {
+            ModelProviderCard(
+                t = t,
+                ps = ps,
+                expanded = expanded,
+                testState = testState,
+                bringIntoViewRequester = remember { BringIntoViewRequester() },
+                onToggleExpand = {},
+                onEnableToggle = {},
+                onApiKeyChange = {},
+                onHostChange = {},
+                onTest = {},
+                onSave = {},
+                onOpenPicker = {},
+                onOpenManualAdd = {},
+                onUpdateModel = { _, _ -> },
+                onResetModelConfig = {},
+                onRemoveModel = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "厂商卡片 — 折叠（浅色）", widthDp = 360, showBackground = true)
+@Composable
+private fun ProviderCardCollapsedPreview() = ProviderCardPreview(dark = false, expanded = false, testState = null)
+
+@Preview(name = "厂商卡片 — 展开（浅色）", widthDp = 360, heightDp = 1040, showBackground = true)
+@Composable
+private fun ProviderCardExpandedPreview() = ProviderCardPreview(dark = false, expanded = true, testState = TestState.Success(328L))
+
+@Preview(name = "厂商卡片 — 展开（深色 · 测试失败）", widthDp = 360, heightDp = 1040, showBackground = true)
+@Composable
+private fun ProviderCardExpandedDarkPreview() = ProviderCardPreview(
+    dark = true,
+    expanded = true,
+    testState = TestState.Error("HTTP 401: Invalid API key")
+)
+
+// 长厂商名：验证不再挤压徽标；最多两行，超过后省略号。
+@Preview(name = "厂商卡片 — 长厂商名两行（浅色）", widthDp = 360, showBackground = true)
+@Composable
+private fun ProviderCardLongNamePreview() = ProviderCardPreview(
+    dark = false,
+    expanded = false,
+    testState = null,
+    ps = previewLongNameProviderState("MiMo Token Plan (新加坡)")
+)
+
+@Preview(name = "厂商卡片 — 超长厂商名两行省略（浅色）", widthDp = 360, showBackground = true)
+@Composable
+private fun ProviderCardUltraLongNamePreview() = ProviderCardPreview(
+    dark = false,
+    expanded = false,
+    testState = null,
+    ps = previewLongNameProviderState("超长自定义模型厂商名称（用于验证两行后省略与徽标保持完整）")
+)

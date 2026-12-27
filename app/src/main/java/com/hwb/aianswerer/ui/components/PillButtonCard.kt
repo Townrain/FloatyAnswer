@@ -47,17 +47,20 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.ui.theme.ErrorRedLight
 import com.hwb.aianswerer.ui.theme.ImageCollectingPurple
 import com.hwb.aianswerer.ui.theme.ImageCollectingPurpleDark
 import com.hwb.aianswerer.ui.theme.ImageCollectingPurpleLight
+import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.PremiumPrimary
 import com.hwb.aianswerer.ui.theme.RecordingRed
 import com.hwb.aianswerer.ui.theme.RecordingRedDark
 import com.hwb.aianswerer.ui.theme.SuccessGreen
 import com.hwb.aianswerer.ui.theme.SuccessGreenLight
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -253,7 +256,9 @@ internal fun PillButton(
     onCaptureClick: () -> Unit,
     onLongPress: () -> Unit,
     onQuickToggle: () -> Unit,
-    longPressDurationMs: Long = com.hwb.aianswerer.config.AppConfig.getLongPressDuration().toLong(),
+    longPressDurationMs: Long = runCatching {
+        com.hwb.aianswerer.config.AppConfig.getLongPressDuration().toLong()
+    }.getOrDefault(FWAnim.longPressDurationMs),
     externalPressFeedback: Boolean = false,
     isPressed: Boolean = false,
     longPressProgress: Float = 0f
@@ -472,4 +477,31 @@ internal fun StatusDot(status: FloatingStatus) {
             else -> PremiumPrimary
         }
     ))
+}
+
+// =============================================================================
+// Previews — 悬浮球（按紧凑尺寸预览）
+// =============================================================================
+@Preview(showBackground = true, widthDp = 160, heightDp = 120)
+@Composable
+private fun PillButtonPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(16.dp)) {
+            PillButton(
+                t = t,
+                status = FloatingStatus.Idle,
+                expandQuickButtons = false,
+                isRecording = false,
+                isImageCollecting = false,
+                buttonAlpha = 1f,
+                isLeftSide = true,
+                isDragging = false,
+                dragMod = Modifier,
+                onCaptureClick = {},
+                onLongPress = {},
+                onQuickToggle = {},
+                longPressDurationMs = 500L
+            )
+        }
+    }
 }

@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -211,6 +212,27 @@ internal fun ModelMenu(label: String, value: MutableState<String>, options: List
                     }
                 }
             }
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 模型下拉选择器（折叠态）
+// =============================================================================
+@Preview(showBackground = true, widthDp = 260)
+@Composable
+private fun ModelMenuPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(16.dp)) {
+            ModelMenu(
+                label = "语言模型",
+                value = remember { mutableStateOf("deepseek-flash") },
+                options = listOf("deepseek-flash", "deepseek-v4-pro", "deepseek-reasoner"),
+                expanded = remember { mutableStateOf(false) },
+                t = t,
+                modifier = Modifier.width(220.dp),
+                onToggle = {}
+            )
         }
     }
 }

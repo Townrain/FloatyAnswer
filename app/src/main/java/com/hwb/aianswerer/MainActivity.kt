@@ -9,9 +9,11 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -25,13 +27,24 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.providers.ProviderSettingsActivity
+import com.hwb.aianswerer.providers.WebSearchSettingsActivity
 import com.hwb.aianswerer.ui.components.PremiumDialog
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.ui.dialogs.LanguageSelectionDialog
 import com.hwb.aianswerer.ui.dialogs.ModelSetupReminderDialog
+import com.hwb.aianswerer.ui.navigation.AppTab
+import com.hwb.aianswerer.ui.navigation.AppTabsHost
+import com.hwb.aianswerer.ui.pages.AboutPage
 import com.hwb.aianswerer.ui.pages.HomePage
+import com.hwb.aianswerer.ui.pages.ModelsHubPage
+import com.hwb.aianswerer.ui.pages.SettingsPage
 import com.hwb.aianswerer.ui.theme.sandboxTheme
 import com.hwb.aianswerer.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val STATE_APP_TAB = "state_app_tab"
 
 class MainActivity : BaseActivity() {
 
@@ -44,6 +57,7 @@ class MainActivity : BaseActivity() {
     private var screenCaptureData: Intent? = null
     private var selectedQuestionTypes by mutableStateOf<Set<String>>(emptySet())
     private var cropMode by mutableStateOf(AppConfig.CROP_MODE_FULL)
+    private var appTab by mutableStateOf(AppTab.HOME)
 
     // Dialog state
     private var showLanguageDialog by mutableStateOf(false)
@@ -60,7 +74,7 @@ class MainActivity : BaseActivity() {
             finish()
         },
         navigateToSettings = {
-            startActivity(Intent(this, com.hwb.aianswerer.providers.ProviderSettingsActivity::class.java))
+            appTab = AppTab.MODELS
         }
     )
 
@@ -99,6 +113,9 @@ class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString(STATE_APP_TAB)?.let { name ->
+            AppTab.entries.firstOrNull { it.name == name }?.let { appTab = it }
+        }
 
         selectedQuestionTypes = AppConfig.getQuestionTypes()
         cropMode = AppConfig.getCropMode()
@@ -106,15 +123,36 @@ class MainActivity : BaseActivity() {
 
         setContent {
             val t = sandboxTheme()
+            BackHandler(enabled = appTab != AppTab.HOME) { appTab = AppTab.HOME }
             Box(Modifier.fillMaxSize()) {
-                HomePage(
-                    t = t,
-                    onSettingsClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) },
-                    onStartClick = { checkAndRequestPermissions() },
-                    isAnswerModeActive = isAnswerModeActive,
-                    onStopClick = { showStopConfirmDialog = true },
-                    modeSyncVersion = modeSyncVersion
-                )
+                AppTabsHost(t, appTab, { appTab = it }) { tab, bottomInset ->
+                    when (tab) {
+                        AppTab.HOME -> HomePage(
+                            t = t,
+                            onStartClick = { checkAndRequestPermissions() },
+                            isAnswerModeActive = isAnswerModeActive,
+                            onStopClick = { showStopConfirmDialog = true },
+                            bottomInset = bottomInset,
+                            modeSyncVersion = modeSyncVersion
+                        )
+                        AppTab.MODELS -> ModelsHubPage(
+                            t = t,
+                            onModelsClick = {
+                                startActivity(Intent(this@MainActivity, ProviderSettingsActivity::class.java))
+                            },
+                            onWebSearchClick = {
+                                startActivity(Intent(this@MainActivity, WebSearchSettingsActivity::class.java))
+                            },
+                            bottomInset = bottomInset
+                        )
+                        AppTab.SETTINGS -> SettingsPage(
+                            t = t,
+                            onExportLogs = { exportLogsForShare() },
+                            bottomInset = bottomInset
+                        )
+                        AppTab.ABOUT -> AboutPage(t = t, bottomInset = bottomInset)
+                    }
+                }
 
                 // Stop confirmation dialog
                 if (showStopConfirmDialog) {
@@ -188,6 +226,38 @@ class MainActivity : BaseActivity() {
                         }
                     )
                 }
+            }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_APP_TAB, appTab.name)
+    }
+
+    private suspend fun exportLogsForShare(): Boolean = withContext(Dispatchers.IO) {
+        val zipFile = AppLog.exportLogsZip()
+        if (zipFile == null || !zipFile.exists() || zipFile.length() == 0L) {
+            false
+        } else {
+            try {
+                val uri = FileProvider.getUriForFile(
+                    this@MainActivity,
+                    "${this@MainActivity.packageName}.fileprovider",
+                    zipFile
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                withContext(Dispatchers.Main) {
+                    startActivity(Intent.createChooser(shareIntent, getString(R.string.debug_log_share_title)))
+                }
+                true
+            } catch (e: Exception) {
+                AppLog.e("Settings", "share logs failed", e)
+                false
             }
         }
     }

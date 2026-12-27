@@ -1,6 +1,7 @@
 [versions]
 agp = "8.7.3"
-kotlin = "2.0.21"
+# Compose BOM 1.8.0 runtime is paired with the Kotlin 2.1.20 Compose compiler plugin
+kotlin = "2.1.20"
 coreKtx = "1.10.1"
 junit = "4.13.2"
 junitVersion = "1.1.5"
@@ -14,7 +15,7 @@ okhttp = "4.12.0"
 gson = "2.10.1"
 coroutines = "1.7.3"
 lifecycle = "2.6.2"
-composeBom = "2024.02.00"
+composeBom = "2025.04.01"
 activityCompose = "1.8.2"
 securityCrypto = "1.1.0-alpha06"
 mockk = "1.13.12"

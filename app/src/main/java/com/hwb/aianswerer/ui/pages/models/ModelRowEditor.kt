@@ -34,6 +34,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.models.ModelCapabilityChecker
@@ -41,8 +42,11 @@ import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.providers.ModelCapacityFormat
 import com.hwb.aianswerer.providers.ModelEntry
 import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.ui.theme.DH
 import com.hwb.aianswerer.ui.theme.DW
+import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.Themed
 
 private val REASONING_CHOICES = listOf(
     "" to "跟随全局",
@@ -686,3 +690,38 @@ private fun MiniTag(label: String, color: Color, t: Th) {
         Text(label, style = DW.LabelSmall.copy(color = if (t.isLight) color.copy(alpha = 0.9f) else color.copy(alpha = 0.85f), fontSize = 9.sp))
     }
 }
+
+// =============================================================================
+// Previews — 使用 ModelPreviewData 的内存假数据，不依赖 ProviderStorage / MMKV
+// =============================================================================
+
+@Composable
+private fun ModelRowPreview(dark: Boolean, expanded: Boolean) {
+    Themed(if (dark) DH else LH) { t ->
+        Box(Modifier.fillMaxWidth().background(t.bg1).padding(12.dp)) {
+            EditableModelRow(
+                t = t,
+                modelId = PREVIEW_MODEL_FLASH_ID,
+                existingModelIds = setOf(PREVIEW_MODEL_FLASH_ID, "deepseek-v4-pro"),
+                config = previewDeepSeekFlashConfig(),
+                expanded = expanded,
+                onToggleExpand = {},
+                onUpdateModel = { _, _ -> },
+                onResetConfig = {},
+                onRemove = {}
+            )
+        }
+    }
+}
+
+@Preview(name = "模型行 — 折叠（浅色）", widthDp = 360, showBackground = true)
+@Composable
+private fun ModelRowCollapsedPreview() = ModelRowPreview(dark = false, expanded = false)
+
+@Preview(name = "模型行 — 展开（浅色）", widthDp = 360, heightDp = 820, showBackground = true)
+@Composable
+private fun ModelRowExpandedPreview() = ModelRowPreview(dark = false, expanded = true)
+
+@Preview(name = "模型行 — 展开（深色）", widthDp = 360, heightDp = 820, showBackground = true)
+@Composable
+private fun ModelRowExpandedDarkPreview() = ModelRowPreview(dark = true, expanded = true)
