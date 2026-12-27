@@ -17,11 +17,12 @@ object ClipboardUtil {
         return try {
             val clipboardManager =
                 context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return false
             val clip = ClipData.newPlainText(
                 label ?: context.getString(R.string.clipboard_label),
                 text
             )
-            clipboardManager?.setPrimaryClip(clip)
+            clipboardManager.setPrimaryClip(clip)
             true
         } catch (e: Exception) {
             AppLog.e("复制到剪贴板失败", e)
@@ -48,4 +49,3 @@ object ClipboardUtil {
         }
     }
 }
-

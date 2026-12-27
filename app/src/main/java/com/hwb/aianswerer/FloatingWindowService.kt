@@ -228,24 +228,6 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private val answerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Constants.ACTION_SHOW_ANSWER -> {
-                    val answer = intent.getStringExtra(Constants.EXTRA_ANSWER_TEXT)
-                    if (!answer.isNullOrBlank()) {
-                        // P0-5: 普通答题展示 → 关闭多图结果窗口，旧多图结果到达时被 onResult 守卫丢弃
-                        viewModel.isImageResultActive.value = false
-                        viewModel.answerText.value = answer
-                        // M11: 广播路径必须同步填充 paginatedAnswers，否则 D 窗空白（WindowDContent 只渲染 paginated/recording）
-                        viewModel.paginatedAnswers.value = listOf(1 to answer)
-                        viewModel.paginatedCopyTexts.value = listOf(1 to answer)
-                        viewModel.showAnswer.value = true
-                    }
-                }
-                Constants.ACTION_REQUEST_ANSWER -> {
-                    val questionText = intent.getStringExtra(Constants.EXTRA_QUESTION_TEXT)
-                    if (!questionText.isNullOrBlank()) {
-                        viewModel.onTextRecognized(questionText, null, answerFetcher)
-                    }
-                }
                 ACTION_CROP_RESULT -> {
                     val imagePath = intent.getStringExtra(EXTRA_IMAGE_PATH)
                     val tlX = intent.getFloatExtra(ImageCropActivity.EXTRA_TOP_LEFT_X, 0f)
@@ -318,7 +300,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     if (viewModel.statusMessage.value == msg) { viewModel.statusMessage.value = null }
                 }
             }
-            override fun copyToClipboard(text: String) { ClipboardUtil.copyToClipboard(this@FloatingWindowService, text) }
+            override fun copyToClipboard(text: String): Boolean = ClipboardUtil.copyToClipboard(this@FloatingWindowService, text)
             override fun isLeftSide(): Boolean = viewModel.floatOffsetX.floatValue < currentBounds().centerX
             override fun getDensity() = resources.displayMetrics.density
             override fun setFlagSecure(enabled: Boolean) { windowMgr.setAllStealthProtection(enabled) }
@@ -374,9 +356,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     }
 
     private fun registerReceiver() {
-        val filter = IntentFilter(Constants.ACTION_SHOW_ANSWER)
-        filter.addAction(Constants.ACTION_REQUEST_ANSWER)
-        filter.addAction(ACTION_CROP_RESULT)
+        val filter = IntentFilter(ACTION_CROP_RESULT)
         filter.addAction(Constants.ACTION_REFRESH_SETTINGS)
         ContextCompat.registerReceiver(this, answerReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }

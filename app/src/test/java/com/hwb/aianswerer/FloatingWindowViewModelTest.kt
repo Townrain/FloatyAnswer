@@ -262,7 +262,7 @@ class FloatingWindowViewModelTest {
         // 场景: 结束录制后仍在处理（isProcessingRecording=true），误触主按钮不应清空录制答案
         viewModel.isProcessingRecording.value = true
         viewModel.recordingAnswers.value = listOf(1 to "答案1", 2 to "答案2")
-        viewModel.recordingCopyTexts.value = listOf(1 to "第1题：A")
+        viewModel.recordingCopyTexts.value = listOf(1 to "A")
         viewModel.recordingCaptureCount.value = 2
         viewModel.showAnswer.value = true
         viewModel.answerText.value = "旧答案"

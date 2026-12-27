@@ -71,7 +71,6 @@ private sealed class ConnTest {
 // =============================================================================
 @Composable
 fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onModels: () -> Unit = {}, onAbout: () -> Unit = {}, onExportLogs: (suspend () -> Boolean)? = null) {
-    var autoSubmit by remember { mutableStateOf(AppConfig.getAutoSubmit()) }
     var autoCopy by remember { mutableStateOf(AppConfig.getAutoCopy()) }
     var stealthMode by remember { mutableStateOf(AppConfig.isStealthModeEnabled()) }
     var autoExpandAnswer by remember { mutableStateOf(AppConfig.isAutoExpandAnswerEnabled()) }
@@ -116,8 +115,6 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
             // General settings
             SectionTitle(t, "通用设置")
             Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
-                SettingSwitch(t, "自动提交", "识别后自动提交答案", autoSubmit) { autoSubmit = it; AppConfig.saveAutoSubmit(it) }
-                Sep(t)
                 SettingSwitch(t, "自动复制", "结果自动复制到剪贴板", autoCopy) { autoCopy = it; AppConfig.saveAutoCopy(it) }
                 Sep(t)
                 val stealthDesc = if (com.hwb.aianswerer.overlay.AntiScreenshotHelper.isSupported()) {

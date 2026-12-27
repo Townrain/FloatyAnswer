@@ -16,7 +16,6 @@ internal object ConfigStorage {
     internal const val KEY_API_KEY = "api_key"
     internal const val KEY_MODEL_NAME = "model_name"
     internal const val KEY_LANGUAGE = "language"
-    internal const val KEY_AUTO_SUBMIT = "auto_submit"
     internal const val KEY_AUTO_COPY = "auto_copy"
     internal const val KEY_QUESTION_TYPES = "question_types"
     internal const val KEY_IS_FIRST_LAUNCH = "is_first_launch"

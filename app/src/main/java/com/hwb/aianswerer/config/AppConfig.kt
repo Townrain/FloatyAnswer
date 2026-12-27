@@ -84,8 +84,6 @@ object AppConfig {
     fun isShizukuForceVisionEnabled(): Boolean = CaptureConfig.isShizukuForceVisionEnabled()
     fun saveQuestionTypes(types: Set<String>) = CaptureConfig.saveQuestionTypes(types)
     fun getQuestionTypes(): Set<String> = CaptureConfig.getQuestionTypes()
-    fun saveAutoSubmit(enabled: Boolean) = CaptureConfig.saveAutoSubmit(enabled)
-    fun getAutoSubmit(): Boolean = CaptureConfig.getAutoSubmit()
     fun saveAutoCopy(enabled: Boolean) = CaptureConfig.saveAutoCopy(enabled)
     fun getAutoCopy(): Boolean = CaptureConfig.getAutoCopy()
     fun saveShowAnswerCardQuestion(show: Boolean) = CaptureConfig.saveShowAnswerCardQuestion(show)

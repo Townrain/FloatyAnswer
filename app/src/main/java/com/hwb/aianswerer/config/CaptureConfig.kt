@@ -139,22 +139,6 @@ internal object CaptureConfig {
     // ========== 应用设置相关 ==========
 
     /**
-     * 保存自动提交设置
-     * @param enabled 是否启用自动提交（识别后直接获取答案，不显示确认对话框）
-     */
-    fun saveAutoSubmit(enabled: Boolean) {
-        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_AUTO_SUBMIT, enabled)
-    }
-
-    /**
-     * 获取自动提交设置
-     * @return 是否启用自动提交，默认为true
-     */
-    fun getAutoSubmit(): Boolean {
-        return ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_AUTO_SUBMIT, true)
-    }
-
-    /**
      * 保存自动复制到剪贴板设置
      * @param enabled 是否启用自动复制（生成答案后自动复制到剪贴板）
      */

@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import io.mockk.*
 import org.junit.Assert.*
+import org.junit.After
 import org.junit.Test
 
 /**
@@ -17,6 +18,11 @@ import org.junit.Test
  * 非 null 时可能触发 Android 框架异常，因此该路径的验证通过 mockkStatic 实现。
  */
 class ClipboardUtilTest {
+
+    @After
+    fun tearDown() {
+        unmockkAll()
+    }
 
     // ── copyToClipboard ──
 
@@ -50,27 +56,29 @@ class ClipboardUtilTest {
         mockkStatic(ClipData::class)
 
         val context = mockk<Context>()
+        val clipboardManager = mockk<ClipboardManager>(relaxed = true)
         val clipData = mockk<ClipData>(relaxed = true)
         every { ClipData.newPlainText("默认标签", "测试内容") } returns clipData
         every { context.getString(any()) } returns "默认标签"
-        every { context.getSystemService(Context.CLIPBOARD_SERVICE) } returns null
+        every { context.getSystemService(Context.CLIPBOARD_SERVICE) } returns clipboardManager
 
         val result = ClipboardUtil.copyToClipboard(context, "测试内容")
 
         assertTrue(result)
         verify { context.getString(any()) }
         verify { ClipData.newPlainText("默认标签", "测试内容") }
+        verify { clipboardManager.setPrimaryClip(clipData) }
     }
 
     @Test
-    fun `ClipboardManager为null时复制文本不抛异常`() {
+    fun `ClipboardManager为null时复制返回false且不抛异常`() {
         val context = mockk<Context>()
         every { context.getString(any()) } returns "默认标签"
         every { context.getSystemService(Context.CLIPBOARD_SERVICE) } returns null
 
         val result = ClipboardUtil.copyToClipboard(context, "测试文本")
 
-        assertTrue(result)
+        assertFalse(result)
     }
 
     @Test

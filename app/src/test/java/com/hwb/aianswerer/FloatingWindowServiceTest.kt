@@ -266,47 +266,34 @@ class FloatingWindowServiceTest {
     // ════ BroadcastReceiver ════
 
     @Test
-    fun `BroadcastReceiver SHOW_ANSWER updates ViewModel answer state`() {
+    fun `removed SHOW_ANSWER broadcast is ignored`() {
         val service = createService()
-
         val viewModel = getViewModel(service)
 
-        // Initial state
-        assertFalse(viewModel.showAnswer.value)
-        assertNull(viewModel.answerText.value)
-
-        // Send ACTION_SHOW_ANSWER broadcast
-        val answerIntent = Intent(Constants.ACTION_SHOW_ANSWER)
-        answerIntent.putExtra(Constants.EXTRA_ANSWER_TEXT, "Paris is the capital of France")
-        RuntimeEnvironment.application.sendBroadcast(answerIntent)
+        val legacyIntent = Intent("com.hwb.aianswerer.SHOW_ANSWER")
+        legacyIntent.putExtra("answer_text", "should be ignored")
+        RuntimeEnvironment.application.sendBroadcast(legacyIntent)
         Robolectric.flushForegroundThreadScheduler()
 
-        // Verify ViewModel state updated
-        assertEquals("Paris is the capital of France", viewModel.answerText.value)
-        assertTrue(viewModel.showAnswer.value)
+        assertFalse(viewModel.showAnswer.value)
+        assertNull(viewModel.answerText.value)
 
         service.onDestroy()
     }
 
     @Test
-    fun `BroadcastReceiver SHOW_ANSWER ignores blank answer`() {
+    fun `removed REQUEST_ANSWER broadcast is ignored`() {
         val service = createService()
-
         val viewModel = getViewModel(service)
+        val fetcher = mockk<AnswerFetcher>(relaxed = true)
+        viewModel.answerFetcher = fetcher
 
-        // Set initial state that should NOT change
-        viewModel.answerText.value = "previous answer"
-        viewModel.showAnswer.value = true
-
-        // Send blank answer
-        val blankIntent = Intent(Constants.ACTION_SHOW_ANSWER)
-        blankIntent.putExtra(Constants.EXTRA_ANSWER_TEXT, "   ")
-        RuntimeEnvironment.application.sendBroadcast(blankIntent)
+        val legacyIntent = Intent("com.hwb.aianswerer.REQUEST_ANSWER")
+        legacyIntent.putExtra("question_text", "1+1=?")
+        RuntimeEnvironment.application.sendBroadcast(legacyIntent)
         Robolectric.flushForegroundThreadScheduler()
 
-        // Verify state did NOT change
-        assertEquals("previous answer", viewModel.answerText.value)
-        assertTrue(viewModel.showAnswer.value)
+        verify(exactly = 0) { fetcher.fetchAnswer(any(), any(), any()) }
 
         service.onDestroy()
     }
