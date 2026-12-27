@@ -4,7 +4,7 @@
 
 - Source: https://github.com/Kyant0/AndroidLiquidGlass (branch `kmp`)
 - Author: Kyant0 and contributors
-- License: Apache License 2.0 (see [LICENSE-AndroidLiquidGlass.txt](LICENSE-AndroidLiquidGlass.txt))
+- License: Apache License 2.0 (see [LICENSES/LICENSE-AndroidLiquidGlass.txt](LICENSES/LICENSE-AndroidLiquidGlass.txt))
 
 This project vendors and adapts the following source files for Jetpack Compose 1.8 / Kotlin 2.1.20:
 
@@ -26,7 +26,7 @@ with Compose `withFrameNanos`.
 
 - Source: https://github.com/compose-miuix-ui/miuix
 - Author: compose-miuix-ui contributors
-- License: Apache License 2.0 (see [LICENSE-AndroidLiquidGlass.txt](LICENSE-AndroidLiquidGlass.txt))
+- License: Apache License 2.0 (see [LICENSES/LICENSE-AndroidLiquidGlass.txt](LICENSES/LICENSE-AndroidLiquidGlass.txt))
 
 This project adapts the following Miuix ideas/code for Jetpack Compose 1.8 / Kotlin 2.1.20:
 
