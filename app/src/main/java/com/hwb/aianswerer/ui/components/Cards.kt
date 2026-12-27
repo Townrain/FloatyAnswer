@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.*
@@ -272,5 +273,26 @@ fun LibraryItem(name: String, description: String) {
             style = MaterialTheme.typography.bodySmall,
             color = if (isDark) TextDarkSecondary else TextTertiary
         )
+    }
+}
+
+// =============================================================================
+// Preview — 卡片组件画廊
+// =============================================================================
+@Preview(showBackground = true, widthDp = 390, heightDp = 760)
+@Composable
+private fun CardsGalleryPreview() {
+    Themed(LH) { t ->
+        Column(
+            Modifier.fillMaxWidth().background(t.bg1).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            InfoCard(title = "信息卡片") { Text("内容文本", color = t.ob) }
+            GlassInfoCard(title = "玻璃卡片") { Text("实时状态", color = t.ob) }
+            HighlightCard(title = "模型厂商", subtitle = "管理 API Key 和模型", onClick = {})
+            InfoItem(title = "小标题", content = "说明文本")
+            FeatureItem("支持多厂商模型")
+            LibraryItem("FloatyAnswer", "开源 Android 答题助手")
+        }
     }
 }

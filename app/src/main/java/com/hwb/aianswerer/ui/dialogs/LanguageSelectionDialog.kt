@@ -5,18 +5,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.ui.components.PremiumDialog
 import com.hwb.aianswerer.ui.components.PremiumRadioOption
+import com.hwb.aianswerer.ui.theme.LH
+import com.hwb.aianswerer.ui.theme.Themed
 
 @Composable
 fun LanguageSelectionDialog(
     onDismiss: () -> Unit,
     onLanguageConfirmed: () -> Unit
 ) {
-    val currentLanguage = AppConfig.getLanguage()
+    val isPreview = LocalInspectionMode.current
+    val currentLanguage = if (isPreview) AppConfig.LANGUAGE_ZH else AppConfig.getLanguage()
     var selectedLanguage by remember { mutableStateOf(currentLanguage) }
 
     PremiumDialog(
@@ -24,14 +29,18 @@ fun LanguageSelectionDialog(
         title = stringResource(R.string.dialog_language_title),
         confirmText = stringResource(R.string.dialog_language_confirm),
         onConfirm = {
-            AppConfig.saveLanguage(selectedLanguage)
-            AppConfig.setFirstLaunchComplete()
+            if (!isPreview) {
+                AppConfig.saveLanguage(selectedLanguage)
+                AppConfig.setFirstLaunchComplete()
+            }
             onLanguageConfirmed()
         },
         dismissText = stringResource(R.string.dialog_language_cancel),
         onDismissAction = {
-            AppConfig.saveLanguage(AppConfig.LANGUAGE_ZH)
-            AppConfig.setFirstLaunchComplete()
+            if (!isPreview) {
+                AppConfig.saveLanguage(AppConfig.LANGUAGE_ZH)
+                AppConfig.setFirstLaunchComplete()
+            }
             onDismiss()
         },
         content = {
@@ -52,4 +61,10 @@ fun LanguageSelectionDialog(
             )
         }
     )
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun LanguageSelectionDialogPreview() {
+    Themed(LH) { LanguageSelectionDialog(onDismiss = {}, onLanguageConfirmed = {}) }
 }

@@ -51,12 +51,15 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
+import com.hwb.aianswerer.ui.theme.LH
+import com.hwb.aianswerer.ui.theme.Themed
 import kotlinx.coroutines.delay
 
 // ===== extracted from FloatingWindowContent.kt =====
@@ -503,6 +506,27 @@ internal fun RecordingResultCard(
                     Spacer(Modifier.height(4.dp))
                 }
             }
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 录制结果卡片
+// =============================================================================
+@Preview(showBackground = true, widthDp = 360, heightDp = 560)
+@Composable
+private fun RecordingResultCardPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.fillMaxWidth().background(t.bg1).padding(12.dp)) {
+            RecordingResultCard(
+                t = t,
+                answers = listOf(1 to "【题目】这是示例题目\n【答案】B. 任天堂\n【解析】这是预览用的示例解析。"),
+                onClose = {},
+                onCopyAnswer = {},
+                isProcessing = false,
+                processedCount = 1,
+                totalCount = 1
+            )
         }
     }
 }

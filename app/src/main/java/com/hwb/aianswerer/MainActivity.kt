@@ -9,41 +9,49 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
-import com.hwb.aianswerer.capture.shizuku.ShizukuManager
-import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.providers.ProviderSettingsActivity
+import com.hwb.aianswerer.providers.WebSearchSettingsActivity
 import com.hwb.aianswerer.ui.components.PremiumDialog
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.ui.dialogs.LanguageSelectionDialog
 import com.hwb.aianswerer.ui.dialogs.ModelSetupReminderDialog
+import com.hwb.aianswerer.ui.navigation.AppTab
+import com.hwb.aianswerer.ui.navigation.AppTabsHost
+import com.hwb.aianswerer.ui.pages.AboutPage
 import com.hwb.aianswerer.ui.pages.HomePage
+import com.hwb.aianswerer.ui.pages.ModelsHubPage
+import com.hwb.aianswerer.ui.pages.SettingsPage
 import com.hwb.aianswerer.ui.theme.sandboxTheme
 import com.hwb.aianswerer.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private const val STATE_APP_TAB = "state_app_tab"
 
 class MainActivity : BaseActivity() {
 
     private var isAnswerModeActive by mutableStateOf(false)
     private var showStopConfirmDialog by mutableStateOf(false)
-    private var showShizukuFallbackDialog by mutableStateOf(false)
-    private var shizukuFallbackStatus by mutableStateOf(ShizukuStatus.NOT_RUNNING)
-    private var modeSyncVersion by mutableIntStateOf(0)
     private var screenCaptureResultCode: Int? = null
     private var screenCaptureData: Intent? = null
     private var selectedQuestionTypes by mutableStateOf<Set<String>>(emptySet())
     private var cropMode by mutableStateOf(AppConfig.CROP_MODE_FULL)
+    private var appTab by mutableStateOf(AppTab.HOME)
 
     // Dialog state
     private var showLanguageDialog by mutableStateOf(false)
@@ -60,7 +68,7 @@ class MainActivity : BaseActivity() {
             finish()
         },
         navigateToSettings = {
-            startActivity(Intent(this, com.hwb.aianswerer.providers.ProviderSettingsActivity::class.java))
+            appTab = AppTab.MODELS
         }
     )
 
@@ -90,8 +98,8 @@ class MainActivity : BaseActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         if (checkOverlayPermission()) {
-            if (screenCaptureResultCode != null) startAnswerMode(useShizuku = false)
-            else proceedWithStartFlow()
+            if (screenCaptureResultCode != null) startAnswerMode()
+            else requestScreenCapturePermission()
         } else {
             Toast.makeText(this, getString(R.string.toast_permission_overlay_required), Toast.LENGTH_LONG).show()
         }
@@ -99,6 +107,9 @@ class MainActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.getString(STATE_APP_TAB)?.let { name ->
+            AppTab.entries.firstOrNull { it.name == name }?.let { appTab = it }
+        }
 
         selectedQuestionTypes = AppConfig.getQuestionTypes()
         cropMode = AppConfig.getCropMode()
@@ -106,15 +117,35 @@ class MainActivity : BaseActivity() {
 
         setContent {
             val t = sandboxTheme()
+            BackHandler(enabled = appTab != AppTab.HOME) { appTab = AppTab.HOME }
             Box(Modifier.fillMaxSize()) {
-                HomePage(
-                    t = t,
-                    onSettingsClick = { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) },
-                    onStartClick = { checkAndRequestPermissions() },
-                    isAnswerModeActive = isAnswerModeActive,
-                    onStopClick = { showStopConfirmDialog = true },
-                    modeSyncVersion = modeSyncVersion
-                )
+                AppTabsHost(t, appTab, { appTab = it }) { tab, bottomInset ->
+                    when (tab) {
+                        AppTab.HOME -> HomePage(
+                            t = t,
+                            onStartClick = { checkAndRequestPermissions() },
+                            isAnswerModeActive = isAnswerModeActive,
+                            onStopClick = { showStopConfirmDialog = true },
+                            bottomInset = bottomInset
+                        )
+                        AppTab.MODELS -> ModelsHubPage(
+                            t = t,
+                            onModelsClick = {
+                                startActivity(Intent(this@MainActivity, ProviderSettingsActivity::class.java))
+                            },
+                            onWebSearchClick = {
+                                startActivity(Intent(this@MainActivity, WebSearchSettingsActivity::class.java))
+                            },
+                            bottomInset = bottomInset
+                        )
+                        AppTab.SETTINGS -> SettingsPage(
+                            t = t,
+                            onExportLogs = { exportLogsForShare() },
+                            bottomInset = bottomInset
+                        )
+                        AppTab.ABOUT -> AboutPage(t = t, bottomInset = bottomInset)
+                    }
+                }
 
                 // Stop confirmation dialog
                 if (showStopConfirmDialog) {
@@ -144,50 +175,38 @@ class MainActivity : BaseActivity() {
                         onGoToSettings = { dialogQueue.navigateToModelSettings() }
                     )
                 }
+            }
+        }
+    }
 
-                // Shizuku unavailable / fallback dialog
-                if (showShizukuFallbackDialog) {
-                    val isInstalled = shizukuFallbackStatus == ShizukuStatus.NOT_RUNNING ||
-                        shizukuFallbackStatus == ShizukuStatus.PERMISSION_REQUIRED ||
-                        shizukuFallbackStatus == ShizukuStatus.UNSUPPORTED_VERSION
-                    val dialogMsg = when (shizukuFallbackStatus) {
-                        ShizukuStatus.NOT_INSTALLED ->
-                            "当前设备未安装 Shizuku，无法启动 Shizuku 模式。是否切换回「默认模式」继续使用？"
-                        ShizukuStatus.NOT_RUNNING ->
-                            "Shizuku 服务尚未启动（重启手机后需在 Shizuku 内重新激活无线调试）。你可以前往启动 Shizuku，或临时切回默认模式继续。"
-                        ShizukuStatus.UNSUPPORTED_VERSION ->
-                            "当前 Shizuku 版本过低（需 v11 及以上）。请升级 Shizuku，或切回默认模式继续。"
-                        else ->
-                            "未获得 Shizuku 授权，请前往 Shizuku 应用允许 FloatyAnswer 授权，或切回默认模式继续。"
-                    }
-                    PremiumDialog(
-                        onDismiss = { showShizukuFallbackDialog = false },
-                        title = "Shizuku 暂不可用",
-                        message = dialogMsg,
-                        confirmText = if (isInstalled) "打开 Shizuku" else "切回默认模式",
-                        onConfirm = {
-                            showShizukuFallbackDialog = false
-                            if (isInstalled) {
-                                if (!ShizukuManager.openShizukuApp(this@MainActivity)) {
-                                    Toast.makeText(this@MainActivity, "无法打开 Shizuku，请手动启动", Toast.LENGTH_SHORT).show()
-                                }
-                            } else {
-                                AppConfig.saveShizukuMode(false)
-                                modeSyncVersion++
-                                proceedWithStartFlow()
-                            }
-                        },
-                        dismissText = if (isInstalled) "切回默认模式" else stringResource(R.string.button_cancel),
-                        onDismissAction = {
-                            showShizukuFallbackDialog = false
-                            if (isInstalled) {
-                                AppConfig.saveShizukuMode(false)
-                                modeSyncVersion++
-                                proceedWithStartFlow()
-                            }
-                        }
-                    )
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_APP_TAB, appTab.name)
+    }
+
+    private suspend fun exportLogsForShare(): Boolean = withContext(Dispatchers.IO) {
+        val zipFile = AppLog.exportLogsZip()
+        if (zipFile == null || !zipFile.exists() || zipFile.length() == 0L) {
+            false
+        } else {
+            try {
+                val uri = FileProvider.getUriForFile(
+                    this@MainActivity,
+                    "${this@MainActivity.packageName}.fileprovider",
+                    zipFile
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
+                withContext(Dispatchers.Main) {
+                    startActivity(Intent.createChooser(shareIntent, getString(R.string.debug_log_share_title)))
+                }
+                true
+            } catch (e: Exception) {
+                AppLog.e("Settings", "share logs failed", e)
+                false
             }
         }
     }
@@ -216,42 +235,6 @@ class MainActivity : BaseActivity() {
 
     private fun proceedWithStartFlow() {
         if (!checkOverlayPermission()) { requestOverlayPermission(); return }
-
-        // Shizuku 模式：跳过 MediaProjection 录屏弹窗，校验 Shizuku 运行与授权后直接启动
-        if (AppConfig.isShizukuModeEnabled()) {
-            val status = ShizukuManager.refreshStatus(this)
-            when (status) {
-                ShizukuStatus.READY -> startAnswerMode(useShizuku = true)
-                ShizukuStatus.PERMISSION_REQUIRED -> {
-                    val requested = ShizukuManager.requestPermission(this) { granted ->
-                        runOnUiThread {
-                            if (granted) {
-                                startAnswerMode(useShizuku = true)
-                            } else {
-                                shizukuFallbackStatus = ShizukuManager.refreshStatus(this)
-                                showShizukuFallbackDialog = true
-                            }
-                        }
-                    }
-                    if (!requested) {
-                        shizukuFallbackStatus = ShizukuStatus.PERMISSION_REQUIRED
-                        showShizukuFallbackDialog = true
-                    }
-                }
-                else -> {
-                    shizukuFallbackStatus = status
-                    showShizukuFallbackDialog = true
-                }
-            }
-            return
-        }
-
-        // 默认模式 + 纯无障碍读屏（未开启 VLM）：无需弹 MediaProjection 录屏授权
-        if (AppConfig.isAccessibilityCaptureMode() && !AppConfig.isVisionEnabled()) {
-            startAnswerMode(useShizuku = false)
-            return
-        }
-
         requestScreenCapturePermission()
     }
 
@@ -267,8 +250,8 @@ class MainActivity : BaseActivity() {
         screenCaptureLauncher.launch(screenCaptureManager.createScreenCaptureIntent())
     }
 
-    private fun startAnswerMode(useShizuku: Boolean = false) {
-        if (!useShizuku && AppConfig.isAccessibilityCaptureMode() && !ScreenReaderService.isActive) {
+    private fun startAnswerMode() {
+        if (AppConfig.isAccessibilityCaptureMode() && !ScreenReaderService.isActive) {
             Toast.makeText(this, getString(R.string.accessibility_service_not_enabled), Toast.LENGTH_LONG).show()
             return
         }
@@ -276,13 +259,11 @@ class MainActivity : BaseActivity() {
         selectedQuestionTypes = AppConfig.getQuestionTypes()
         cropMode = AppConfig.getCropMode()
         val intent = Intent(this, FloatingWindowService::class.java).apply {
-            if (!useShizuku) {
-                val resultCode = screenCaptureResultCode
-                val data = screenCaptureData
-                if (resultCode != null && data != null) {
-                    putExtra("resultCode", resultCode)
-                    putExtra("data", data)
-                }
+            val resultCode = screenCaptureResultCode
+            val data = screenCaptureData
+            if (resultCode != null && data != null) {
+                putExtra("resultCode", resultCode)
+                putExtra("data", data)
             }
             putStringArrayListExtra("questionTypes", ArrayList(selectedQuestionTypes))
             putExtra("cropMode", cropMode)

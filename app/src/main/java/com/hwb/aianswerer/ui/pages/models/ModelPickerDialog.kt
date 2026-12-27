@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.providers.DynamicApiClient
@@ -314,3 +315,38 @@ private fun groupModels(models: List<String>): List<Pair<String, List<String>>> 
     }
     return result
 }
+
+// =============================================================================
+// Previews — 使用 ModelPreviewData 的内存假数据，不依赖 ProviderStorage / MMKV
+// =============================================================================
+
+@Composable
+private fun ModelPickerPreview(dark: Boolean, models: List<String>) {
+    Themed(if (dark) DH else LH) { t ->
+        Box(Modifier.fillMaxSize().background(t.bg1)) {
+            ModelPickerDialog(
+                t = t,
+                providerName = "DeepSeek",
+                providerType = "openai",
+                apiHost = "https://api.deepseek.com/v1",
+                apiKey = "sk-preview-0123456789abcdef",
+                availableModels = models,
+                initiallySelected = setOf(PREVIEW_MODEL_FLASH_ID, "deepseek-v4-pro", "gpt-4o"),
+                onDismiss = {},
+                onConfirm = { _, _ -> }
+            )
+        }
+    }
+}
+
+@Preview(name = "模型选择器 — 浅色", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun ModelPickerLightPreview() = ModelPickerPreview(dark = false, models = previewPickerModels())
+
+@Preview(name = "模型选择器 — 深色", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun ModelPickerDarkPreview() = ModelPickerPreview(dark = true, models = previewPickerModels())
+
+@Preview(name = "模型选择器 — 空态（浅色）", widthDp = 390, heightDp = 844, showBackground = true)
+@Composable
+private fun ModelPickerEmptyPreview() = ModelPickerPreview(dark = false, models = emptyList())

@@ -119,13 +119,14 @@ object ProviderStorage {
     // ── 云端/内置目录数据读写 ─────────────────────────────────────────
 
     fun saveProviderData(data: ProviderDataJson) {
-        val json = JsonUtil.gson.toJson(data)
+        val filtered = ProviderCatalogPolicy.apply(data)
+        val json = JsonUtil.gson.toJson(filtered)
         requireMmkv().apply {
             encode(KEY_PROVIDER_DATA, json)
-            encode(KEY_PROVIDER_DATA_VERSION, data.version)
+            encode(KEY_PROVIDER_DATA_VERSION, filtered.version)
         }
-        updateCatalogCache(data)
-        AppLog.d("ProviderStorage: Saved provider data: v${data.version}, ${data.providerCount} providers, ${data.modelCount} models")
+        updateCatalogCache(filtered)
+        AppLog.d("ProviderStorage: Saved provider data: v${filtered.version}, ${filtered.providerCount} providers, ${filtered.modelCount} models")
     }
 
     fun getProviderData(): ProviderDataJson? {
@@ -133,8 +134,9 @@ object ProviderStorage {
         val json = requireMmkv().decodeString(KEY_PROVIDER_DATA) ?: return null
         return try {
             val parsed = JsonUtil.gson.fromJson(json, ProviderDataJson::class.java)
-            updateCatalogCache(parsed)
-            parsed
+            val filtered = ProviderCatalogPolicy.apply(parsed)
+            updateCatalogCache(filtered)
+            filtered
         } catch (e: Exception) {
             AppLog.e("ProviderStorage: Failed to parse provider data", e)
             null

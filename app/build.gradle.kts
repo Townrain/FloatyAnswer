@@ -27,8 +27,8 @@ android {
         applicationId = "com.hwb.aianswerer"
         minSdk = 29
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.8.3"
+        versionCode = 22
+        versionName = "1.8.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -127,7 +127,6 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
-        aidl = true
     }
 }
 
@@ -180,13 +179,6 @@ dependencies {
 
     // Security - EncryptedSharedPreferences for API Key storage
     implementation(libs.security.crypto)
-
-    // Shizuku (shell-privilege silent screen capture & UiAutomation screen reading)
-    implementation(libs.shizuku.api)
-    implementation(libs.shizuku.provider)
-
-    // HiddenApiBypass (Android 12+ SurfaceControl.Transaction.setSkipScreenshot & UiAutomation reflection)
-    implementation(libs.hiddenapibypass)
 }
 
 // Kover code coverage configuration

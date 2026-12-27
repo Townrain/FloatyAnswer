@@ -17,10 +17,6 @@
     <!-- 悬浮窗外观设置 -->
     <string name="float_toggle_vlm_on">VLM模式已启用</string>
     <string name="float_toggle_vlm_off">VLM模式已关闭</string>
-    <string name="float_toggle_shizuku_vlm_on">Shizuku 降级已切换为 VLM</string>
-    <string name="float_toggle_shizuku_vlm_off">Shizuku 降级已切换为本地 OCR</string>
-    <string name="float_toggle_force_shot_on">已开启直截模式（跳过 Shizuku 读屏）</string>
-    <string name="float_toggle_force_shot_off">已恢复 Shizuku 读屏优先</string>
     <string name="float_toggle_search_on">联网搜索已启用</string>
     <string name="float_toggle_search_off">联网搜索已关闭</string>
     <string name="float_toggle_reasoning_on">深度思考已启用</string>
@@ -34,7 +30,6 @@
     <string name="float_quick_reasoning">深度</string>
     <string name="float_quick_record">录制</string>
     <string name="float_quick_image">图片</string>
-    <string name="float_quick_force_shot">直截</string>
     <string name="image_collecting">图片收集中 (%1$d/%2$d)</string>
     <string name="image_analyzing">图片分析中…</string>
     <string name="image_collection_start">图片采集已开始，点击主按钮截图</string>

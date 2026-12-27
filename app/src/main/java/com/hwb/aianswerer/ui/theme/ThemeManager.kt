@@ -5,7 +5,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.hwb.aianswerer.config.AppConfig
@@ -315,6 +332,30 @@ object ThemeManager {
             }
         } catch (e: Exception) {
             android.util.Log.w("ThemeManager", "加载自定义主题失败: ${e.message}")
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 内置主题主色板（直接读 ThemePresets，不初始化 ThemeManager 单例）
+// =============================================================================
+@Preview(showBackground = true, widthDp = 360, heightDp = 360)
+@Composable
+private fun ThemePresetSwatchPreview() {
+    Themed(LH) { t ->
+        Column(
+            Modifier.fillMaxSize().background(t.bg1).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ThemePresets.BUILT_IN.forEach { (_, data) ->
+                val presetName = data.first
+                val presetLight = data.second
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).background(presetLight.p))
+                    Spacer(Modifier.width(8.dp))
+                    Text(presetName, style = DW.LabelMedium.copy(color = t.ob))
+                }
+            }
         }
     }
 }

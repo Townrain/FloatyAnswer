@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -105,13 +107,19 @@ val BtnR = 32.dp; val CardR = 24.dp; val ChipR = 20.dp; val CardPad = 24.dp
 // ── Theme Accessor ──
 @Composable
 fun sandboxTheme(): Th {
+    // Compose Preview 不执行 Application.onCreate（MMKV 未初始化）；预览时直接给内置主题。
+    if (androidx.compose.ui.platform.LocalInspectionMode.current) {
+        return if (isSystemInDarkTheme()) DH else LH
+    }
     return ThemeManager.getCurrentTheme()
 }
 
 // ── Preview Helper ──
 @Composable
 fun Themed(t: Th = LH, content: @Composable (Th) -> Unit) {
-    androidx.compose.material3.MaterialTheme { content(t) }
+    androidx.compose.runtime.CompositionLocalProvider(LocalIsDarkMode provides !t.isLight) {
+        androidx.compose.material3.MaterialTheme { content(t) }
+    }
 }
 
 // ── Glass Surface ──
@@ -121,5 +129,21 @@ fun Glass(modifier: Modifier, t: Th, p: Dp = CardPad, r: Dp = CardR, content: @C
         .background(Brush.verticalGradient(listOf(t.gt, t.gdp), endY = Float.POSITIVE_INFINITY), RoundedCornerShape(r))
         .padding(p)) {
         androidx.compose.foundation.layout.Column { content() }
+    }
+}
+
+// =============================================================================
+// Preview — 主题 token + Glass 容器
+// =============================================================================
+@Preview(showBackground = true, widthDp = 320)
+@Composable
+private fun SandboxThemePreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(16.dp)) {
+            Glass(Modifier, t) {
+                Text("Glass 卡片标题", style = DW.TitleMedium.copy(color = t.ob))
+                Text("Themed + Glass 预览", style = DW.BodySmall.copy(color = t.osv))
+            }
+        }
     }
 }

@@ -22,6 +22,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.MyApplication
@@ -29,15 +31,14 @@ import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ui.theme.*
 
 @Composable
-internal fun SettingsCard(
-    t: Th,
-    captureMode: MutableState<String>,
-    shizukuMode: MutableState<Boolean> = remember { mutableStateOf(false) }
-) {
-    val questionTypes = remember { AppConfig.getQuestionTypes().toMutableStateList() }
-    val cropMode = remember { mutableStateOf(AppConfig.getCropMode()) }
+internal fun SettingsCard(t: Th, captureMode: MutableState<String>) {
+    val isPreview = LocalInspectionMode.current
+    val questionTypes = remember {
+        (if (isPreview) setOf("单选题") else AppConfig.getQuestionTypes()).toMutableStateList()
+    }
+    val cropMode = remember { mutableStateOf(if (isPreview) AppConfig.CROP_MODE_FULL else AppConfig.getCropMode()) }
 
-    val allTypes = listOf(
+    val allTypes = if (isPreview) listOf("单选题", "多选题", "不定项", "填空题", "问答题") else listOf(
         MyApplication.getString(R.string.question_type_single),
         MyApplication.getString(R.string.question_type_multiple),
         MyApplication.getString(R.string.question_type_uncertain),
@@ -59,7 +60,7 @@ internal fun SettingsCard(
     ) {
         Column {
             // ── Upper: Question types ──
-            Text(MyApplication.getString(R.string.question_type_label), style = DW.TitleMedium.copy(color = t.ob))
+            Text(if (isPreview) "题目类型" else MyApplication.getString(R.string.question_type_label), style = DW.TitleMedium.copy(color = t.ob))
             Spacer(Modifier.height(12.dp))
             // 3 + 2 layout, chips fill each row
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -99,18 +100,12 @@ internal fun SettingsCard(
             HorizontalDivider(color = t.ac.copy(alpha = 0.15f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 16.dp))
 
             // ── Lower: Screenshot recognition mode ──
-            val isAccessMode = !shizukuMode.value && captureMode.value == "屏幕读取"
+            val isAccessMode = captureMode.value == "屏幕读取"
             Text("截图识别模式", style = DW.TitleMedium.copy(color = if (isAccessMode) t.ac.copy(alpha = 0.4f) else t.ob))
             Spacer(Modifier.height(12.dp))
             if (isAccessMode) {
                 Text("屏幕读取模式下不可用", style = DW.BodySmall.copy(color = t.ac.copy(alpha = 0.4f)),
                     modifier = Modifier.padding(bottom = 4.dp))
-            } else if (shizukuMode.value) {
-                Text(
-                    "单次裁剪同时限定读屏区域，逐题裁剪直接框选静默截屏",
-                    style = DW.BodySmall.copy(color = t.osv),
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 cropModes.forEach { (code, label) ->
@@ -123,6 +118,19 @@ internal fun SettingsCard(
                     }
                 }
             }
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 内存假数据，不读写 AppConfig / MMKV
+// =============================================================================
+@Preview(showBackground = true, widthDp = 390)
+@Composable
+private fun SettingsCardPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1)) {
+            SettingsCard(t = t, captureMode = remember { mutableStateOf("截图模式") })
         }
     }
 }

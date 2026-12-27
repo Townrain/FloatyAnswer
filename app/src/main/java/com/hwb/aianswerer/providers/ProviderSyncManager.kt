@@ -205,11 +205,11 @@ object ProviderSyncManager {
             }
             val body = resp.body?.string()?.takeIf { it.isNotBlank() }
                 ?: throw IOException("响应内容为空")
-            val parsed = JsonUtil.gson.fromJson(body, ProviderDataJson::class.java)
-            if (parsed == null || parsed.providers.isEmpty()) {
+            val parsedRaw = JsonUtil.gson.fromJson(body, ProviderDataJson::class.java)
+            if (parsedRaw == null || parsedRaw.providers.isEmpty()) {
                 throw IOException("解析模型目录失败")
             }
-            parsed to (resp.header("ETag") to resp.header("Last-Modified"))
+            ProviderCatalogPolicy.apply(parsedRaw) to (resp.header("ETag") to resp.header("Last-Modified"))
         }
     }
 
@@ -300,16 +300,17 @@ object ProviderSyncManager {
                 }
                 200 -> {
                     val body = resp.body?.string() ?: return@use SyncResult.Error("Empty response body")
-                    val remoteData = try {
+                    val remoteRaw = try {
                         JsonUtil.gson.fromJson(body, ProviderDataJson::class.java)
                     } catch (e: Exception) {
                         return@use SyncResult.Error("JSON parse error: ${e.message}")
                     }
 
-                    if (remoteData == null || remoteData.providers.isEmpty()) {
+                    if (remoteRaw == null || remoteRaw.providers.isEmpty()) {
                         return@use SyncResult.Error("Invalid or empty provider catalog")
                     }
 
+                    val remoteData = ProviderCatalogPolicy.apply(remoteRaw)
                     val localData = ProviderStorage.getProviderData()
                     if (!isNewerCatalog(remoteData, localData)) {
                         AppLog.d("ProviderSyncManager: Local v${localData?.version} (${localData?.generatedAt}) >= remote v${remoteData.version} (${remoteData.generatedAt}), skipping")

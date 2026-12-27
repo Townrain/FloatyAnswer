@@ -107,17 +107,6 @@ internal object UIConfig {
         ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_STEALTH_MODE, enabled)
     }
 
-    /** 答案到达后是否自动展开大卡片（关闭后默认仅显示收起态摘要，更安静） */
-    fun isAutoExpandAnswerEnabled(): Boolean = try {
-        ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_AUTO_EXPAND_ANSWER, true)
-    } catch (_: IllegalStateException) {
-        true
-    }
-
-    fun saveAutoExpandAnswer(enabled: Boolean) {
-        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_AUTO_EXPAND_ANSWER, enabled)
-    }
-
     /**
      * 检查是否为首次启动
      * @return true表示首次启动，false表示已启动过

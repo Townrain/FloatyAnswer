@@ -40,11 +40,14 @@ sealed class FloatingStatus {
 // =============================================================================
 
 internal object FWDims {
-    val pillHeight get() = com.hwb.aianswerer.config.AppConfig.getFloatButtonSize().dp
+    // AppConfig 在 Compose Preview 中未初始化（MMKV 不可用），读取失败时退回默认尺寸。
+    val pillHeight get() = runCatching { com.hwb.aianswerer.config.AppConfig.getFloatButtonSize() }.getOrDefault(36).dp
     val pillCornerRadius = 21.dp
-    val pillIconSize get() = (com.hwb.aianswerer.config.AppConfig.getFloatButtonSize() * 20 / 36 * com.hwb.aianswerer.config.AppConfig.getFloatIconScale()).dp
-    val pillHPadding get() = (com.hwb.aianswerer.config.AppConfig.getFloatButtonSize() * 10 / 36).dp
-    val pillVPadding get() = (com.hwb.aianswerer.config.AppConfig.getFloatButtonSize() * 8 / 36).dp
+    val pillIconSize get() = runCatching {
+        (com.hwb.aianswerer.config.AppConfig.getFloatButtonSize() * 20 / 36 * com.hwb.aianswerer.config.AppConfig.getFloatIconScale()).dp
+    }.getOrElse { 20.dp }
+    val pillHPadding get() = runCatching { (com.hwb.aianswerer.config.AppConfig.getFloatButtonSize() * 10 / 36).dp }.getOrDefault(10.dp)
+    val pillVPadding get() = runCatching { (com.hwb.aianswerer.config.AppConfig.getFloatButtonSize() * 8 / 36).dp }.getOrDefault(8.dp)
     val pillEdgeMargin = 8.dp
     /**
      * 答案/状态卡片与顶部悬浮栏（Window A 及展开时的 Window B）之间的视觉间距（dp）。

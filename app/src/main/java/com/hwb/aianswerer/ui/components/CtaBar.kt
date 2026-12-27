@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ui.theme.*
@@ -100,6 +101,23 @@ fun CtaBar(
             Text(
                 label,
                 style = DW.LabelLarge.copy(color = Color.White)
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390)
+@Composable
+private fun CtaBarPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(vertical = 8.dp)) {
+            CtaBar(
+                t = t,
+                m = Modifier,
+                onStartClick = {},
+                isAnswerModeActive = false,
+                onStopClick = {},
+                hasModel = true
             )
         }
     }

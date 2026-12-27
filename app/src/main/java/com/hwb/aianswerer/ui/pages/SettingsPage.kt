@@ -29,9 +29,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.zIndex
 import com.hwb.aianswerer.MyApplication
 import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.api.vision.OpenAIVisionConfig
@@ -40,6 +44,12 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.AppTextField
 import com.hwb.aianswerer.ui.icons.LocalIcons
+import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
+import com.hwb.aianswerer.ui.navigation.LocalTopBarBackdrop
+import com.hwb.aianswerer.ui.navigation.collapsingTopBarNestedScroll
+import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
+import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
+import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -51,10 +61,10 @@ import java.util.concurrent.TimeUnit
 // Previews
 // =============================================================================
 @Preview(showSystemUi = true, showBackground = true, name = "设置 — Light")
-@Composable private fun SettingsLightPreview() { Themed { SettingsPage(it, {}, {}, {}, {}) } }
+@Composable private fun SettingsLightPreview() { Themed { SettingsPage(it) } }
 
 @Preview(showSystemUi = true, showBackground = true, name = "设置 — Dark")
-@Composable private fun SettingsDarkPreview() { Themed(DH) { SettingsPage(it, {}, {}, {}, {}) } }
+@Composable private fun SettingsDarkPreview() { Themed(DH) { SettingsPage(it) } }
 
 // =============================================================================
 // Connection test state
@@ -70,14 +80,15 @@ private sealed class ConnTest {
 // Settings Page
 // =============================================================================
 @Composable
-fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onModels: () -> Unit = {}, onAbout: () -> Unit = {}, onExportLogs: (suspend () -> Boolean)? = null) {
-    var autoSubmit by remember { mutableStateOf(AppConfig.getAutoSubmit()) }
-    var autoCopy by remember { mutableStateOf(AppConfig.getAutoCopy()) }
-    var stealthMode by remember { mutableStateOf(AppConfig.isStealthModeEnabled()) }
-    var autoExpandAnswer by remember { mutableStateOf(AppConfig.isAutoExpandAnswerEnabled()) }
-    var parallelMode by remember { mutableStateOf(AppConfig.isParallelModeEnabled()) }
-    var maxConcurrency by remember { mutableStateOf(AppConfig.getMaxConcurrency().toFloat()) }
-    var debugLog by remember { mutableStateOf(AppConfig.isDebugLogEnabled()) }
+fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomInset: Dp = 0.dp) {
+    // Compose Preview 没有 Application.onCreate（MMKV 未初始化），预览时用内置默认值。
+    val isPreview = LocalInspectionMode.current
+    var autoSubmit by remember { mutableStateOf(if (isPreview) true else AppConfig.getAutoSubmit()) }
+    var autoCopy by remember { mutableStateOf(if (isPreview) false else AppConfig.getAutoCopy()) }
+    var stealthMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isStealthModeEnabled()) }
+    var parallelMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isParallelModeEnabled()) }
+    var maxConcurrency by remember { mutableStateOf(if (isPreview) 10f else AppConfig.getMaxConcurrency().toFloat()) }
+    var debugLog by remember { mutableStateOf(if (isPreview) false else AppConfig.isDebugLogEnabled()) }
     var isExporting by remember { mutableStateOf(false) }
     var llmTest by remember { mutableStateOf<ConnTest>(ConnTest.Idle) }
     var vlmTest by remember { mutableStateOf<ConnTest>(ConnTest.Idle) }
@@ -86,56 +97,49 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
     var vlmConcurrencyTest by remember { mutableStateOf<ConnTest>(ConnTest.Idle) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    var showQuestion by remember { mutableStateOf(AppConfig.getShowAnswerCardQuestion()) }
-    var showOptions by remember { mutableStateOf(AppConfig.getShowAnswerCardOptions()) }
-    var floatButtonSize by remember { mutableStateOf(AppConfig.getFloatButtonSize().toFloat()) }
-    var floatButtonAlpha by remember { mutableStateOf(AppConfig.getFloatButtonAlpha()) }
-    var floatCardAlpha by remember { mutableStateOf(AppConfig.getFloatCardAlpha()) }
-    var floatIconScale by remember { mutableStateOf(AppConfig.getFloatIconScale()) }
-    var longPressDuration by remember { mutableStateOf(AppConfig.getLongPressDuration().toFloat()) }
-    var customSystemPrompt by remember { mutableStateOf(AppConfig.getCustomSystemPrompt()) }
-    var customVLMPrompt by remember { mutableStateOf(AppConfig.getCustomVLMPrompt()) }
-    val darkMode = ThemeState.darkMode
+    var showQuestion by remember { mutableStateOf(if (isPreview) true else AppConfig.getShowAnswerCardQuestion()) }
+    var showOptions by remember { mutableStateOf(if (isPreview) true else AppConfig.getShowAnswerCardOptions()) }
+    var floatButtonSize by remember { mutableStateOf(if (isPreview) 40f else AppConfig.getFloatButtonSize().toFloat()) }
+    var floatButtonAlpha by remember { mutableStateOf(if (isPreview) 0.9f else AppConfig.getFloatButtonAlpha()) }
+    var floatCardAlpha by remember { mutableStateOf(if (isPreview) 0.85f else AppConfig.getFloatCardAlpha()) }
+    var floatIconScale by remember { mutableStateOf(if (isPreview) 1.0f else AppConfig.getFloatIconScale()) }
+    var longPressDuration by remember { mutableStateOf(if (isPreview) 1000f else AppConfig.getLongPressDuration().toFloat()) }
+    var customSystemPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomSystemPrompt()) }
+    var customVLMPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomVLMPrompt()) }
+    val darkMode = if (isPreview) 1 else ThemeState.darkMode
 
     val bgGradient = Brush.linearGradient(
         listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
         start = Offset(0f, 0f), end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
     )
+    val scrollState = rememberScrollState()
+    val topBarState = rememberCollapsingTopBarState(estimatedLargeTitleHeight = 50.dp)
+    val topBackdrop = LocalTopBarBackdrop.current
+    val density = LocalDensity.current
+    val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 4.dp
 
-    Box(Modifier.fillMaxSize().background(bgGradient)) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 108.dp, bottom = 48.dp)
-        ) {
-
-            // Navigation entries
-            HighlightEntry(t, "模型厂商", "管理 60+ 厂商的 API 配置，支持云端同步") { onModels() }
-            HighlightEntry(t, "联网搜索设置", "配置联网搜索服务商（Tavily、Zhipu、Bocha 等）") { onWebSearch() }
-
-            Spacer(Modifier.height(12.dp))
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop).background(bgGradient)) {
+            Column(
+                Modifier.fillMaxSize()
+                    .collapsingTopBarNestedScroll(topBarState)
+                    .verticalScroll(scrollState)
+                    .padding(top = contentTopPadding, bottom = 48.dp + bottomInset)
+            ) {
 
             // General settings
-            SectionTitle(t, "通用设置")
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            SectionTitle(t, "通用设置", Modifier.tabEntrance(1))
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(1), t) {
                 SettingSwitch(t, "自动提交", "识别后自动提交答案", autoSubmit) { autoSubmit = it; AppConfig.saveAutoSubmit(it) }
                 Sep(t)
                 SettingSwitch(t, "自动复制", "结果自动复制到剪贴板", autoCopy) { autoCopy = it; AppConfig.saveAutoCopy(it) }
                 Sep(t)
-                val stealthDesc = if (com.hwb.aianswerer.overlay.AntiScreenshotHelper.isSupported()) {
-                    "Android 12+ 优先在截屏/录屏中隐藏悬浮窗（无黑块），并隐藏通知内容"
-                } else {
-                    "隐藏悬浮窗和通知内容"
-                }
-                SettingSwitch(t, "隐身模式", stealthDesc, stealthMode) { stealthMode = it; AppConfig.saveStealthMode(it) }
-                Sep(t)
-                SettingSwitch(t, "自动展开答案卡", "答案到达后自动展开完整卡片（关闭后默认仅显示收起摘要）", autoExpandAnswer) {
-                    autoExpandAnswer = it
-                    AppConfig.saveAutoExpandAnswer(it)
-                }
+                SettingSwitch(t, "隐身模式", "隐藏悬浮窗和通知内容", stealthMode) { stealthMode = it; AppConfig.saveStealthMode(it) }
             }
 
             // Parallel mode
-            SectionTitle(t, "并发设置")
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            SectionTitle(t, "并发设置", Modifier.tabEntrance(2))
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(2), t) {
                 SettingSwitch(t, "并发模式", "同时处理多道题目", parallelMode) { parallelMode = it; AppConfig.saveParallelMode(it) }
                 Spacer(Modifier.height(6.dp))
                 SettingSlider(t, "最大并发数", maxConcurrency, 1f..50f, "${maxConcurrency.toInt()} 题", enabled = parallelMode) { maxConcurrency = it; AppConfig.saveMaxConcurrency(it.toInt()) }
@@ -220,16 +224,16 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
             }
 
             // Display control
-            SectionTitle(t, "显示控制")
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            SectionTitle(t, "显示控制", Modifier.tabEntrance(3))
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(3), t) {
                 SettingSwitch(t, "显示题目", "在答案卡片中显示题目内容", showQuestion) { showQuestion = it; AppConfig.saveShowAnswerCardQuestion(it) }
                 Sep(t)
                 SettingSwitch(t, "显示选项", "在答案卡片中显示选项列表", showOptions) { showOptions = it; AppConfig.saveShowAnswerCardOptions(it) }
             }
 
             // Floating window
-            SectionTitle(t, "悬浮窗外观")
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            SectionTitle(t, "悬浮窗外观", Modifier.tabEntrance(4))
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(4), t) {
                 SettingSlider(t, "悬浮按钮大小", floatButtonSize, 32f..80f, "${floatButtonSize.toInt()}dp") { floatButtonSize = it; AppConfig.saveFloatButtonSize(it.toInt()) }
                 SettingSlider(t, "悬浮按钮透明度", floatButtonAlpha, 0.1f..1.0f, "${(floatButtonAlpha * 100).toInt()}%") { floatButtonAlpha = it; AppConfig.saveFloatButtonAlpha(it) }
                 SettingSlider(t, "悬浮卡片透明度", floatCardAlpha, 0.1f..1.0f, "${(floatCardAlpha * 100).toInt()}%") { floatCardAlpha = it; AppConfig.saveFloatCardAlpha(it) }
@@ -238,8 +242,8 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
             }
 
             // Custom prompts
-            SectionTitle(t, "自定义提示词")
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            SectionTitle(t, "自定义提示词", Modifier.tabEntrance(5))
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(5), t) {
                 AppTextField(
                     value = customSystemPrompt,
                     onValueChange = { customSystemPrompt = it; AppConfig.saveCustomSystemPrompt(it) },
@@ -261,25 +265,25 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
                 )
             }
             // Theme presets
-            SectionTitle(t, "主题风格")
-            ThemePresetGrid(t)
+            SectionTitle(t, "主题风格", Modifier.tabEntrance(6))
+            Box(Modifier.fillMaxWidth().tabEntrance(6)) { ThemePresetGrid(t) }
 
             // Dark mode
-            SectionTitle(t, "外观模式")
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            SectionTitle(t, "外观模式", Modifier.tabEntrance(7))
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(7), t) {
                 SettingRadio(t, "跟随系统", darkMode == 0) { ThemeState.update(0) }
                 SettingRadio(t, "亮色", darkMode == 1) { ThemeState.update(1) }
                 SettingRadio(t, "暗色", darkMode == 2) { ThemeState.update(2) }
             }
 
             // Custom theme import
-            SectionTitle(t, "自定义主题")
-            CustomThemeSection(t, toastMsg) { toastMsg = it }
+            SectionTitle(t, "自定义主题", Modifier.tabEntrance(8))
+            Box(Modifier.fillMaxWidth().tabEntrance(8)) { CustomThemeSection(t, toastMsg) { toastMsg = it } }
 
             // Debug tools
             val ctx = LocalContext.current
-            SectionTitle(t, ctx.getString(com.hwb.aianswerer.R.string.debug_section_title))
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
+            SectionTitle(t, ctx.getString(com.hwb.aianswerer.R.string.debug_section_title), Modifier.tabEntrance(9))
+            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(9), t) {
                 SettingSwitch(t,
                     ctx.getString(com.hwb.aianswerer.R.string.debug_log_toggle),
                     ctx.getString(com.hwb.aianswerer.R.string.debug_log_toggle_desc),
@@ -331,10 +335,15 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
                     }
                 }
             }
+            }
         }
-        Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(t.bg1, t.bg2)))) {
-            SettingsTopBar(t, onBack, onAbout)
-        }
+        CollapsingTopAppBar(
+            t = t,
+            title = "设置",
+            state = topBarState,
+            backdrop = topBackdrop,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f).tabEntrance(0)
+        )
         toastMsg?.let { msg ->
             LaunchedEffect(msg) { kotlinx.coroutines.delay(2000); toastMsg = null }
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) {
@@ -351,78 +360,8 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
 // Sub-composables
 // =============================================================================
 
-@Composable
-private fun SettingsTopBar(t: Th, onBack: () -> Unit, onAbout: () -> Unit = {}) {
-    val backInteraction = remember { MutableInteractionSource() }
-    val backPressed by backInteraction.collectIsPressedAsState()
-    val backScale = remember { Animatable(1f) }
-    LaunchedEffect(backPressed) {
-        if (backPressed) backScale.snapTo(0.85f)
-        else backScale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
-    }
-
-    Row(
-        Modifier.fillMaxWidth().padding(top = 52.dp, start = 12.dp, end = 20.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(48.dp).scale(backScale.value).clickable(interactionSource = backInteraction, indication = null) { onBack() },
-            contentAlignment = Alignment.Center
-        ) { Icon(LocalIcons.ArrowBack, "返回", tint = t.ob, modifier = Modifier.size(26.dp)) }
-        Spacer(Modifier.width(4.dp))
-        Text("设置", style = DW.TitleLarge.copy(color = t.ob), modifier = Modifier.weight(1f))
-
-        val infoInteraction = remember { MutableInteractionSource() }
-        val infoPressed by infoInteraction.collectIsPressedAsState()
-        val infoScale = remember { Animatable(1f) }
-        LaunchedEffect(infoPressed) {
-            if (infoPressed) infoScale.snapTo(0.85f)
-            else infoScale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
-        }
-        Box(
-            Modifier.size(44.dp).scale(infoScale.value).clip(CircleShape)
-                .clickable(interactionSource = infoInteraction, indication = null) { onAbout() },
-            contentAlignment = Alignment.Center
-        ) { Icon(LocalIcons.Info, "关于", tint = t.osv, modifier = Modifier.size(24.dp)) }
-    }
-}
-
-@Composable
-private fun HighlightEntry(t: Th, title: String, subtitle: String, onClick: () -> Unit = {}) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(pressed) {
-        if (pressed) scale.snapTo(0.85f)
-        else scale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
-    }
-
-    Box(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 10.dp)
-            .scale(scale.value).clickable(interactionSource = interaction, indication = null) { onClick() }
-    ) {
-        Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(CardR))
-                .background(Brush.verticalGradient(listOf(t.gt, t.gdp), endY = Float.POSITIVE_INFINITY), RoundedCornerShape(CardR))
-                .border(1.dp, t.gb, RoundedCornerShape(CardR)).padding(CardPad)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(3.dp).height(40.dp).clip(RoundedCornerShape(2.dp))
-                    .background(Brush.verticalGradient(listOf(t.p, t.pe), endY = Float.POSITIVE_INFINITY)))
-                Spacer(Modifier.width(16.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = DW.TitleMedium.copy(color = t.ob))
-                    Spacer(Modifier.height(2.dp))
-                    Text(subtitle, style = DW.BodySmall.copy(color = t.osv))
-                }
-                Text("›", style = DW.TitleLarge.copy(color = t.osv))
-            }
-        }
-    }
-}
-
-@Composable private fun SectionTitle(t: Th, title: String) {
-    Text(title, style = DW.LabelSmall.copy(color = t.osv), modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp))
+@Composable private fun SectionTitle(t: Th, title: String, modifier: Modifier = Modifier) {
+    Text(title, style = DW.LabelSmall.copy(color = t.osv), modifier = modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp))
 }
 
 @Composable

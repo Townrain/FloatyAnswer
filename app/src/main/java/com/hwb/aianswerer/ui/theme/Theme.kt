@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION", "DEPRECATION_ERROR")
+
 package com.hwb.aianswerer.ui.theme
 
 import android.os.Build
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.launch
 
 /** CompositionLocal for Premium Fusion effective dark mode. Respects ThemeState override. */
@@ -166,5 +169,21 @@ fun AIAnswererTheme(
         LocalIndication provides indication
     ) {
         MaterialTheme(colorScheme = scheme, typography = AppTypography, content = content)
+    }
+}
+
+// =============================================================================
+// Preview — 主题 token 的最小可视化（不实例化 ThemeState / ThemeManager）
+// =============================================================================
+@Preview(showBackground = true, widthDp = 320, heightDp = 80)
+@Composable
+private fun AppThemePreview() {
+    Themed(LH) { t ->
+        MaterialTheme {
+            androidx.compose.material3.Text(
+                "AIAnswererTheme · primary / onBackground",
+                color = t.p
+            )
+        }
     }
 }

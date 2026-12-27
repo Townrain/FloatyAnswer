@@ -1,6 +1,7 @@
 [versions]
 agp = "8.7.3"
-kotlin = "2.0.21"
+# Compose BOM 1.8.0 runtime is paired with the Kotlin 2.1.20 Compose compiler plugin
+kotlin = "2.1.20"
 coreKtx = "1.10.1"
 junit = "4.13.2"
 junitVersion = "1.1.5"
@@ -14,15 +15,13 @@ okhttp = "4.12.0"
 gson = "2.10.1"
 coroutines = "1.7.3"
 lifecycle = "2.6.2"
-composeBom = "2024.02.00"
+composeBom = "2025.04.01"
 activityCompose = "1.8.2"
 securityCrypto = "1.1.0-alpha06"
 mockk = "1.13.12"
 mockwebserver = "4.12.0"
 robolectric = "4.14.1"
 kover = "0.8.3"
-shizuku = "13.1.5"
-hiddenapibypass = "4.3"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -56,9 +55,6 @@ security-crypto = { group = "androidx.security", name = "security-crypto", versi
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "mockwebserver" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
-shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
-shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
-hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

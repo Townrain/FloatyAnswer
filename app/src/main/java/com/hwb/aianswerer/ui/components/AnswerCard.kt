@@ -46,11 +46,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
+import com.hwb.aianswerer.ui.theme.LH
+import com.hwb.aianswerer.ui.theme.Themed
 import kotlinx.coroutines.delay
 
 // ===== extracted from FloatingWindowContent.kt =====
@@ -142,6 +145,28 @@ internal fun Card(
                     }
                 }
             }
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 成功态答案卡（C 窗 / 普通模式）
+// =============================================================================
+@Preview(showBackground = true, widthDp = 360, heightDp = 520)
+@Composable
+private fun AnswerCardPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.fillMaxWidth().background(t.bg1).padding(12.dp)) {
+            Card(
+                t = t,
+                answerText = "【答案】B. 任天堂\n【解析】这是预览用的示例解析，用于检查换行与滚动区域。",
+                hasAnswer = true,
+                statusMessage = null,
+                status = FloatingStatus.Success,
+                onCopy = {},
+                onCloseAnswer = {},
+                onCloseStatus = {}
+            )
         }
     }
 }

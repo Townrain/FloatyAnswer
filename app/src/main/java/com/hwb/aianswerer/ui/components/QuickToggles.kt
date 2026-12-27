@@ -18,8 +18,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.hwb.aianswerer.ui.icons.LocalIcons
+import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.Themed
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -79,7 +84,8 @@ internal fun QuickToggles(
     isLeftSide: Boolean,
     transformOrigin: TransformOrigin
 ) {
-    val itemAnimatables = remember(actions.size) { List(actions.size) { Animatable(0f) } }
+    val isPreview = LocalInspectionMode.current
+    val itemAnimatables = remember(actions.size) { List(actions.size) { Animatable(if (isPreview) 1f else 0f) } }
     val isExpanding = scale > 0.5f
 
     LaunchedEffect(isExpanding) {
@@ -150,12 +156,13 @@ private fun QuickBtn(
     action: QuickAction,
     itemScale: Float
 ) {
+    val isPreview = LocalInspectionMode.current
     val s by animateFloatAsState(
         if (action.enabled) 1.06f else 1f,
         FWAnim.expandSpring, label = "q"
     )
 
-    val elasticScale = remember { Animatable(0f) }
+    val elasticScale = remember { Animatable(if (isPreview) 1f else 0f) }
     LaunchedEffect(itemScale) {
         if (itemScale > 0.5f && elasticScale.value < 0.5f) {
             elasticScale.snapTo(0.8f)
@@ -190,6 +197,33 @@ private fun QuickBtn(
                 action.icon, action.label,
                 tint = if (action.enabled) visual.enabledIconTint else visual.idleIconTint,
                 modifier = Modifier.size(FWDims.quickBtnIconSize)
+            )
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 展开态快捷按钮（预览时跳过入场动画的 0 缩放初始帧）
+// =============================================================================
+internal fun previewQuickActions(): List<QuickAction> = listOf(
+    QuickAction(LocalIcons.Vision, "视觉", true) {},
+    QuickAction(LocalIcons.Globe, "联网", true) {},
+    QuickAction(LocalIcons.Search, "截图", true) {},
+    QuickAction(LocalIcons.Record, "录题", false) {},
+    QuickAction(LocalIcons.Info, "更多", false) {}
+)
+
+@Preview(showBackground = true, widthDp = 300)
+@Composable
+private fun QuickTogglesPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(8.dp)) {
+            QuickToggles(
+                t = t,
+                actions = previewQuickActions(),
+                scale = 1f,
+                isLeftSide = true,
+                transformOrigin = TransformOrigin(0f, 0.5f)
             )
         }
     }

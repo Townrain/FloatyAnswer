@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -113,18 +114,30 @@ private fun badgeFor(p: SearchProviderDef) = when {
 // =============================================================================
 @Composable
 fun WebSearchPage(t: Th, onBack: () -> Unit) {
-    var searchEnabled by remember { mutableStateOf(WebSearchStorage.isSearchEnabled()) }
+    val isPreview = LocalInspectionMode.current
+    var searchEnabled by remember { mutableStateOf(if (isPreview) true else WebSearchStorage.isSearchEnabled()) }
     var searchText by remember { mutableStateOf("") }
     var expandedId by remember { mutableStateOf<String?>(null) }
     val providers = remember {
-        mutableStateListOf(*WS_PROVIDERS.map { def ->
-            val saved = WebSearchStorage.getUserConfig(def.id)
-            SearchProviderState(def,
-                apiKey = saved.apiKey, enabled = saved.enabled,
-                customApiHost = saved.customApiHost ?: "",
-                basicAuthUser = saved.basicAuthUsername, basicAuthPass = saved.basicAuthPassword
-            )
-        }.toTypedArray())
+        if (isPreview) {
+            mutableStateListOf(*WS_PROVIDERS.mapIndexed { index, def ->
+                SearchProviderState(
+                    def,
+                    apiKey = if (index < 2) "sk-preview-0123456789" else "",
+                    enabled = index < 2,
+                    customApiHost = if (def.requiresHost) "http://127.0.0.1:8080" else ""
+                )
+            }.toTypedArray())
+        } else {
+            mutableStateListOf(*WS_PROVIDERS.map { def ->
+                val saved = WebSearchStorage.getUserConfig(def.id)
+                SearchProviderState(def,
+                    apiKey = saved.apiKey, enabled = saved.enabled,
+                    customApiHost = saved.customApiHost ?: "",
+                    basicAuthUser = saved.basicAuthUsername, basicAuthPass = saved.basicAuthPassword
+                )
+            }.toTypedArray())
+        }
     }
     var testStates by remember { mutableStateOf(mapOf<String, TestState>()) }
     var showSaveToast by remember { mutableStateOf<String?>(null) }
@@ -146,7 +159,7 @@ fun WebSearchPage(t: Th, onBack: () -> Unit) {
             WSGlass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
                 WSSwitch(t, "启用联网搜索", "识别题目后自动联网检索答案", searchEnabled) { searchEnabled = it; WebSearchStorage.saveSearchEnabled(it) }
                 // B4: 当前模型不支持 function calling 时搜索静默失效，明确提示用户
-                val modelName = com.hwb.aianswerer.config.AppConfig.getModelName()
+                val modelName = if (isPreview) "deepseek-flash" else com.hwb.aianswerer.config.AppConfig.getModelName()
                 if (searchEnabled && modelName.isNotBlank() &&
                     !com.hwb.aianswerer.models.ModelCapabilityChecker.isFunctionCallingModel(modelName)
                 ) {

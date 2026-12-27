@@ -27,6 +27,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.hwb.aianswerer.config.AppConfig
@@ -38,36 +40,43 @@ import com.hwb.aianswerer.ui.theme.*
 
 @Composable
 internal fun MergedCard(t: Th, expandedMenu: MutableState<String?>) {
+    val isPreview = LocalInspectionMode.current
+
     // 从模型厂商设置读取已启用的 LLM 模型
-    val enabledProviders = ProviderStorage.getEnabledProvidersFromUserConfigs()
-    val allModels = enabledProviders.flatMap { it.selectedModels }.filter { it.isNotBlank() }
+    val enabledProviders: List<com.hwb.aianswerer.providers.LocalProviderConfig> =
+        if (isPreview) emptyList() else ProviderStorage.getEnabledProvidersFromUserConfigs()
+    val allModels = if (isPreview) listOf("deepseek-flash", "deepseek-v4-pro")
+        else enabledProviders.flatMap { it.selectedModels }.filter { it.isNotBlank() }
 
     // 语言模型菜单 = 所有已选模型
     val textMenuModels = allModels
     // VLM 菜单 = 仅白名单判断为支持视觉的模型
-    val visionModels = remember(allModels) { allModels.filter { ModelCapabilityChecker.isVisionModel(it) } }
+    val visionModels = if (isPreview) listOf("deepseek-flash")
+        else remember(allModels) { allModels.filter { ModelCapabilityChecker.isVisionModel(it) } }
     // 没有视觉模型时默认关闭，并给下拉菜单加提示
     val vlmNoModels = visionModels.isEmpty()
     val vlmOptions = if (vlmNoModels) listOf("关闭") else visionModels
     val vlmDefault = if (vlmNoModels) "关闭"
+        else if (isPreview) "deepseek-flash"
         else visionModels.firstOrNull { it == AppConfig.getVisionModelName() } ?: visionModels.first()
     val vlmDropdownHint = if (vlmNoModels) "暂无可用的视觉模型，请先在厂商设置中选择支持视觉的模型" else null
-    val llmDefault = allModels.firstOrNull { it == AppConfig.getModelName() }
-        ?: allModels.firstOrNull()
-        ?: "未配置"
+    val llmDefault = if (isPreview) "deepseek-flash"
+        else allModels.firstOrNull { it == AppConfig.getModelName() } ?: allModels.firstOrNull() ?: "未配置"
 
     // 从联网搜索设置读取已启用的服务商
-    val enabledWebProviders = WebSearchStorage.getEnabledProviders()
+    val enabledWebProviders: List<com.hwb.aianswerer.providers.LocalWebSearchConfig> =
+        if (isPreview) emptyList() else WebSearchStorage.getEnabledProviders()
     val webOptions = if (enabledWebProviders.isEmpty()) listOf("关闭")
         else listOf("关闭") + enabledWebProviders.map { it.name }
-    val webDefault = AppConfig.getWebSearchProvider().takeIf { it.isNotBlank() }
-        ?: if (enabledWebProviders.isEmpty()) "关闭" else enabledWebProviders.first().name
+    val webDefault = if (isPreview) "关闭"
+        else AppConfig.getWebSearchProvider().takeIf { it.isNotBlank() }
+            ?: if (enabledWebProviders.isEmpty()) "关闭" else enabledWebProviders.first().name
 
     // 使用 key 确保数据变化时重置状态
     val language = remember { mutableStateOf(llmDefault) }
     val vlm = remember { mutableStateOf(vlmDefault) }
     val web = remember { mutableStateOf(webDefault) }
-    val outputLang = remember { mutableStateOf(AppConfig.getOutputLanguage()) }
+    val outputLang = remember { mutableStateOf(if (isPreview) "中文" else AppConfig.getOutputLanguage()) }
 
     // ── 模型列表变化时重置选中项 ──
     LaunchedEffect(textMenuModels) {
@@ -88,17 +97,17 @@ internal fun MergedCard(t: Th, expandedMenu: MutableState<String?>) {
 
     // ── Sync selections to AppConfig ──
     LaunchedEffect(language.value) {
-        if (language.value != "未配置" && language.value != "关闭") AppConfig.saveModelName(language.value)
+        if (!isPreview && language.value != "未配置" && language.value != "关闭") AppConfig.saveModelName(language.value)
     }
     LaunchedEffect(vlm.value) {
-        if (vlm.value != "关闭") AppConfig.saveVisionModelName(vlm.value)
+        if (!isPreview && vlm.value != "关闭") AppConfig.saveVisionModelName(vlm.value)
     }
     LaunchedEffect(web.value) {
-        AppConfig.saveWebSearchProvider(web.value)
+        if (!isPreview) AppConfig.saveWebSearchProvider(web.value)
     }
     LaunchedEffect(outputLang.value) {
         // 保存输出语言（含 VLM 标记），提示词构建时剥离
-        AppConfig.saveOutputLanguage(outputLang.value)
+        if (!isPreview) AppConfig.saveOutputLanguage(outputLang.value)
     }
 
     Box(
@@ -143,6 +152,19 @@ internal fun MergedCard(t: Th, expandedMenu: MutableState<String?>) {
                 )
                 ModelMenu("输出语言", outputLang, outputLangOptions, outEx, t, Modifier.weight(1f)) { expandedMenu.value = if (expandedMenu.value == "输出语言") null else "输出语言" }
             }
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 内存假模型列表，不读写 ProviderStorage / AppConfig / MMKV
+// =============================================================================
+@Preview(showBackground = true, widthDp = 390)
+@Composable
+private fun MergedCardPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg1).padding(vertical = 8.dp)) {
+            MergedCard(t = t, expandedMenu = remember { mutableStateOf(null) })
         }
     }
 }

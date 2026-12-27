@@ -108,8 +108,7 @@ cherry-studio-main/
 .omo/
 CLAUDE.md
 SKILL.md
-docs/*
-!docs/*.svg
+docs/
 scripts/*
 !scripts/*.py
 !scripts/*.mjs
@@ -136,3 +135,17 @@ gradle/gradle-daemon-jvm.properties
 
 # Local PR review working directories
 .review-pr*/
+
+# Local working backups and internal handoff docs (not published)
+/backup/
+/交接文档.md
+/项目分析报告.md
+/.avd-home/
+/.remote-clone/
+/.chrome-preview-profile*/
+/.git-*.txt
+/.build-*.txt
+/.apksigner.*.txt
+/.aapt.*.txt
+/.cmdkey.*.txt
+/.emulator.*.txt

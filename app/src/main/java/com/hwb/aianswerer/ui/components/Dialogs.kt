@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -120,6 +121,24 @@ fun PremiumDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 560)
+@Composable
+private fun PremiumDialogPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.fillMaxSize().background(t.bg1)) {
+            PremiumDialog(
+                onDismiss = {},
+                title = "删除模型配置",
+                message = "此操作不可撤销，确定继续吗？",
+                confirmText = "删除",
+                onConfirm = {},
+                dismissText = "取消",
+                onDismissAction = {}
+            )
         }
     }
 }

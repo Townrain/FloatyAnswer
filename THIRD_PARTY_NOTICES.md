@@ -1,0 +1,42 @@
+# Third-party notices
+
+## AndroidLiquidGlass / Backdrop
+
+- Source: https://github.com/Kyant0/AndroidLiquidGlass (branch `kmp`)
+- Author: Kyant0 and contributors
+- License: Apache License 2.0 (see [LICENSE-AndroidLiquidGlass.txt](LICENSE-AndroidLiquidGlass.txt))
+
+This project vendors and adapts the following source files for Jetpack Compose 1.8 / Kotlin 2.1.20:
+
+- `app/src/main/java/com/kyant/backdrop/**` — Backdrop rendering pipeline,
+  `drawBackdrop`, `layerBackdrop`, `rememberCombinedBackdrop`, `lens`,
+  `blur`, `vibrancy`, `Highlight`, `Shadow`, `InnerShadow` and their modifiers.
+- `app/src/main/java/com/hwb/aianswerer/ui/navigation/DampedDragAnimation.kt`
+- `app/src/main/java/com/hwb/aianswerer/ui/navigation/DragGestureInspector.kt`
+- `app/src/main/java/com/hwb/aianswerer/ui/navigation/InteractiveHighlight.kt`
+
+Changes from upstream: expect/actual Android implementations merged into single
+Android source files; Kotlin 2.2 context parameter in `LayerRecorder.kt` replaced
+with a regular parameter; Compose 1.10-only APIs (`toColorLong`, `nativePaint`,
+`GraphicsLayerScope.blendMode/colorFilter`, `com.kyant.shapes`) replaced or removed;
+`kotlin.time.Clock` replaced by `System.currentTimeMillis()`; `awaitFrame` implemented
+with Compose `withFrameNanos`.
+
+## Miuix
+
+- Source: https://github.com/compose-miuix-ui/miuix
+- Author: compose-miuix-ui contributors
+- License: Apache License 2.0 (see [LICENSE-AndroidLiquidGlass.txt](LICENSE-AndroidLiquidGlass.txt))
+
+This project adapts the following Miuix ideas/code for Jetpack Compose 1.8 / Kotlin 2.1.20:
+
+- `app/src/main/java/com/hwb/aianswerer/ui/navigation/CollapsingTopAppBar.kt` —
+  exit-until-collapsed nested-scroll behavior, fling settle/snap logic and large-title
+  collapse layout adapted from Miuix `TopAppBar.kt`.
+- `app/src/main/java/com/kyant/backdrop/effects/ProgressiveBlur.kt` — a compact
+  two-pass AGSL progressive blur implemented in the local Backdrop effect DSL, inspired by
+  Miuix `miuix-blur`'s gradient-driven blur approach (not the full multi-tier pipeline).
+
+Changes from upstream: Miuix APIs were reduced to the pieces needed by FloatyAnswer's
+existing `Th` theme and vendored `com.kyant.backdrop` pipeline; system bar insets, top-band
+capture bounds and the home `AI Answer` wordmark were integrated locally.

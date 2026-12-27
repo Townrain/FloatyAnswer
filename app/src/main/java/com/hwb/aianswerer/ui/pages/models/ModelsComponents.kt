@@ -28,6 +28,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.sp
@@ -215,7 +216,12 @@ internal fun ModelTypeBadge(type: ModelProviderType, t: Th) {
     val bg = type.color.copy(alpha = 0.15f)
     val fg = if (t.isLight) type.color.copy(alpha = 0.9f) else type.color.copy(alpha = 0.8f)
     Box(Modifier.clip(RoundedCornerShape(8.dp)).background(bg).padding(horizontal = 8.dp, vertical = 3.dp)) {
-        Text(type.label, style = DW.LabelSmall.copy(color = fg, fontSize = 10.sp, letterSpacing = 0.3.sp))
+        Text(
+            type.label,
+            style = DW.LabelSmall.copy(color = fg, fontSize = 10.sp, letterSpacing = 0.3.sp),
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -243,6 +249,32 @@ internal fun ModelCapabilityTags(modelId: String, t: Th) {
         val textFg = if (t.isLight) textColor.copy(alpha = 0.9f) else textColor.copy(alpha = 0.8f)
         Box(Modifier.clip(RoundedCornerShape(6.dp)).background(textBg).padding(horizontal = 6.dp, vertical = 2.dp)) {
             Text("语言", style = DW.LabelSmall.copy(color = textFg, fontSize = 9.sp, letterSpacing = 0.2.sp))
+        }
+    }
+}
+
+// =============================================================================
+// Preview — 模型页复用组件
+// =============================================================================
+@Preview(showBackground = true, widthDp = 390, heightDp = 820)
+@Composable
+private fun ModelsComponentsPreview() {
+    Themed(LH) { t ->
+        Column(Modifier.fillMaxWidth().background(t.bg1)) {
+            ModelsTopBar(t, {})
+            ModelsSearchBar(t, "deepseek", {})
+            Column(
+                Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ModelConfigField(t, "API Host", "https://api.deepseek.com/v1", "https://api.deepseek.com/v1", {})
+                ModelTestButton(t, TestState.Success(328L), {})
+                ModelTestButton(t, TestState.Error("HTTP 401: Invalid API key"), {})
+                ModelSaveButton(t, {})
+                ModelLinkButton(t, "获取 API Key", "https://platform.deepseek.com/api_keys")
+                ModelTypeBadge(ModelProviderType.OPENAI, t)
+                ModelCapabilityTags("deepseek-flash", t)
+            }
         }
     }
 }
