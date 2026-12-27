@@ -115,7 +115,7 @@ fun HomePage(t: Th, onStartClick: () -> Unit, isAnswerModeActive: Boolean = fals
         }
         CollapsingTopAppBar(
             t = t,
-            title = "AI Answer",
+            title = "FloatyAnswer",
             state = topBarState,
             backdrop = topBackdrop,
             modifier = Modifier.align(Alignment.TopCenter).zIndex(10f).tabEntrance(0),
