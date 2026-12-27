@@ -108,7 +108,8 @@ cherry-studio-main/
 .omo/
 CLAUDE.md
 SKILL.md
-docs/
+docs/*
+!docs/architecture-*.svg
 scripts/*
 !scripts/*.py
 !scripts/*.mjs
