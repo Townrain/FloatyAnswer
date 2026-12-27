@@ -67,7 +67,7 @@ FloatyAnswer 是一个本地可控的 Android 悬浮窗答题与复习工具（A
 把几条实际使用中容易误解的边界直接写清楚：
 
 - **关于 Shizuku 模式**：通过无线调试启动的 Shizuku 在手机重启后需要重新激活；Shizuku 属于 shell 权限（UID 2000），**不能突破目标应用的 `FLAG_SECURE` 保护**（遇到受保护页截屏黑屏时，若读屏已提取到页面文字，应用会自动尝试改用读屏文本作答）。
-- **关于防截屏隐藏悬浮窗**：Android 12+ 的 `setSkipScreenshot` 属于系统隐藏接口（Best-Effort），已在 Android 16 模拟器与 HyperOS（Android 15）真机通过验证，但无法对所有魔改 ROM 作出 100% 生效承诺；且它只控制截屏/录屏合成，不代表对系统设置页等调用 `setHideOverlayWindows(true)` 的页面免疫。
+- **关于防截屏隐藏悬浮窗**：Android 12+ 的 `setSkipScreenshot` 属于系统隐藏接口（Best-Effort），无法对所有魔改 ROM 作出 100% 生效承诺；且它只控制截屏/录屏合成，不代表对系统设置页等调用 `setHideOverlayWindows(true)` 的页面免疫。
 - **关于本地 OCR 语种**：安装包仅内置 ML Kit 中文识别模型（覆盖中/英/拉丁字符）；俄语、阿拉伯语及复杂日韩/公式题建议开启 VLM。
 - **隐私与合规**：题目文本及（开启 VLM 时的）截图会直接发送至你配置的模型或搜索服务商接口，应用本身不收集遥测数据。本工具仅用于日常练习、查缺补漏与学习研究，请遵守考场纪律及相关规定。
 
