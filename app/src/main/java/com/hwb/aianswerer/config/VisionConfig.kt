@@ -17,6 +17,17 @@ internal object VisionConfig {
     }
 
     /**
+     * 检查视觉模型配置是否完整可用（URL + API Key + 模型名均非空）
+     */
+    fun isVisionConfigValid(): Boolean = try {
+        getVisionBaseUrl().isNotBlank() &&
+            getVisionApiKey().isNotBlank() &&
+            getVisionModelName().isNotBlank()
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
      * 保存视觉过滤启用状态
      */
     fun saveVisionEnabled(enabled: Boolean) {

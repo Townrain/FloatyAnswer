@@ -4,6 +4,19 @@ All notable changes to FloatyAnswer will be documented in this file.
 
 ## [Unreleased]
 
+## [1.8.3] - 2026-12-27
+
+### Added
+- **Shizuku Mode (consent-free silent capture + smart screen reading)**: split the home-screen capture card into Default Mode and Shizuku Mode; added a least-privilege AIDL `ShizukuCaptureUserService` (with `destroy() = 16777114` process teardown) transferring `/system/bin/screencap -p` PNG bytes over `SharedMemory` to avoid Binder's 1 MB limit, eliminating repeated MediaProjection dialogs and status-bar casting indicators
+- **Short-lived Shizuku `UiAutomation` reading & automatic fallback**: reads visible text nodes first via a short-lived `UiAutomation` session (`FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES`) with optional fixed-crop bounds filtering; automatically falls back to silent Shizuku screenshot + VLM (reusing single-pass same-model direct VLM) or local OCR when reading fails, text looks incomplete, or content images/diagrams/formulas are detected—supported across normal, recording, and multi-image flows
+- **Android 12+ overlay screenshot exclusion**: added `AntiScreenshotHelper` using narrowed `HiddenApiBypass` exemptions to apply `SurfaceControl.Transaction.setSkipScreenshot` across overlay windows A–E on Android 12+ instead of `FLAG_SECURE` black boxes (Android 10–11 keeps the existing fallback)
+- **Quick direct-capture toggle & quiet answer collapse**: added a "Direct" quick toggle in Shizuku mode to bypass screen reading on demand, plus an "Auto-expand answer card" setting so answers can stay quietly collapsed in Window C until tapped
+
+### Fixed & Improved
+- **Android 14+ foreground service type gating**: `FloatingWindowService.onCreate` now starts with `FOREGROUND_SERVICE_TYPE_SPECIAL_USE` only and upgrades to `MEDIA_PROJECTION | SPECIAL_USE` in `onStartCommand` solely when valid MediaProjection consent data is present, fixing `SecurityException` crashes on Shizuku and pure accessibility launches
+- **Overlay geometry & unified pill gesture**: introduced screen-space `rawX`/`rawY` `PillGestureStateMachine` to eliminate drag rubber-banding and long-press races, and fixed answer-card / quick-panel overlap, quick-bar spacing, and edge-flush docking
+- **Runtime resilience & tests**: added Shizuku unavailable/unauthorized fallback dialogs (launch Shizuku or switch back to Default Mode), `FLAG_SECURE` solid-black frame detection with screen-text recovery, and 31 new unit tests (1,003 total passing), verified on Android 16 emulator and HyperOS (Android 15) physical device
+
 ## [1.8.2] - 2026-12-27
 
 ### Added

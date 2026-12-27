@@ -105,6 +105,37 @@ internal object CaptureConfig {
         return getCaptureMode() == ConfigStorage.CAPTURE_MODE_ACCESSIBILITY
     }
 
+    // ========== Shizuku 增强模式相关 ==========
+
+    /**
+     * 保存 Shizuku 模式开关（false=默认模式，true=Shizuku 模式）
+     */
+    fun saveShizukuMode(enabled: Boolean) {
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_SHIZUKU_MODE, enabled)
+    }
+
+    /**
+     * 是否处于 Shizuku 模式
+     */
+    fun isShizukuModeEnabled(): Boolean = try {
+        ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_SHIZUKU_MODE, false)
+    } catch (_: IllegalStateException) {
+        false
+    }
+
+    /**
+     * Shizuku 模式下是否跳过读屏直接静默截屏（兜底行内小公式/Canvas 题）
+     */
+    fun saveShizukuForceVision(enabled: Boolean) {
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_SHIZUKU_FORCE_VISION, enabled)
+    }
+
+    fun isShizukuForceVisionEnabled(): Boolean = try {
+        ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_SHIZUKU_FORCE_VISION, false)
+    } catch (_: IllegalStateException) {
+        false
+    }
+
     // ========== 应用设置相关 ==========
 
     /**

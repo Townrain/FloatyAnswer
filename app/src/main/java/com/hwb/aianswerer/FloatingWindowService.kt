@@ -54,6 +54,7 @@ import com.hwb.aianswerer.ui.components.IcRecord
 import com.hwb.aianswerer.ui.components.IcVision
 import com.hwb.aianswerer.ui.theme.AIAnswererTheme
 import com.hwb.aianswerer.ui.theme.sandboxTheme
+import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.utils.AppLog
@@ -146,6 +147,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var screenCaptureManager: ScreenCaptureManager? = null
+    private var shizukuCaptureBackend: ShizukuCaptureBackend? = null
     private val textRecognitionManager = TextRecognitionManager.getInstance()
     private val pipeline = CapturePipeline(textRecognitionManager)
     private lateinit var windowMgr: FloatingWindowManager
@@ -299,6 +301,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         overlayHost.onCreate()
 
         screenCaptureManager = ScreenCaptureManager(this)
+        shizukuCaptureBackend = ShizukuCaptureBackend()
         windowMgr = FloatingWindowManager(this)
         settings = SettingsService()
 
@@ -318,7 +321,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             override fun copyToClipboard(text: String) { ClipboardUtil.copyToClipboard(this@FloatingWindowService, text) }
             override fun isLeftSide(): Boolean = viewModel.floatOffsetX.floatValue < currentBounds().centerX
             override fun getDensity() = resources.displayMetrics.density
-            override fun setFlagSecure(enabled: Boolean) { windowMgr.setAllFlagSecure(enabled) }
+            override fun setFlagSecure(enabled: Boolean) { windowMgr.setAllStealthProtection(enabled) }
             override fun setWindowAlpha(alpha: Float) { windowMgr.setAllAlpha(alpha) }
             override fun animateWindowX(targetX: Float, animated: Boolean) { this@FloatingWindowService.animateWindowX(targetX, animated) }
             override fun setHasContent(has: Boolean) { viewModel.hasContent = has }
@@ -334,20 +337,28 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         viewModel.answerFetcher = answerFetcher
 
         captureHandler = CaptureHandler(
-            screenCaptureManager, pipeline, recorder, serviceScope,
-            captureCallbacks, this
+            screenCaptureManager = screenCaptureManager,
+            pipeline = pipeline,
+            recorder = recorder,
+            serviceScope = serviceScope,
+            callbacks = captureCallbacks,
+            context = this,
+            shizukuCaptureBackend = shizukuCaptureBackend,
+            shizukuScreenReader = shizukuCaptureBackend
         )
 
         registerReceiver()
 
         // Foreground notification
+        // Android 14+ 强约束：仅在携带 MediaProjection 授权 Intent 时才可声明 FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION，
+        // 否则 Shizuku / 纯无障碍模式启动会直接抛 SecurityException。
+        // 因此 onCreate 先以 SPECIAL_USE 启动，若 onStartCommand 收到有效投影授权再升级为 MEDIA_PROJECTION | SPECIAL_USE。
         NotificationHelper.createChannel(this)
         NotificationHelper.ensurePermission(this)
         val notification = NotificationHelper.buildNotification(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 Constants.NOTIFICATION_ID, notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             )
         } else {
@@ -380,6 +391,15 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 val resultCode = it.getIntExtra("resultCode", Activity.RESULT_CANCELED)
                 val data = IntentCompat.getParcelableExtra(it, "data", Intent::class.java)
                 if (resultCode == Activity.RESULT_OK && data != null) {
+                    // Android 14+ 必须先以 MEDIA_PROJECTION 类型调用 startForeground，再调用 getMediaProjection()
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val notification = NotificationHelper.buildNotification(this)
+                        startForeground(
+                            Constants.NOTIFICATION_ID, notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        )
+                    }
                     // M1: 重入守卫——服务已运行时再次 start 会带相同 extra，跳过已就绪的 MediaProjection
                     if (screenCaptureManager?.isReady != true) {
                         screenCaptureManager?.initMediaProjection(resultCode, data)
@@ -479,8 +499,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     snapshotFlow {
                         Triple(viewModel.showAnswer.value, viewModel.statusMessage.value, isDetailExpanded.value)
                     }.collect { (show, msg, expanded) ->
-                        // 答案新到达且当前收起态 → 自动展开
-                        if (show && !prevShow && !expanded) {
+                        // 答案新到达且当前收起态 → 仅在开启「答案自动展开」时自动展开大卡片
+                        if (show && !prevShow && !expanded && settings.autoExpandAnswer.value) {
                             AppLog.d("FWS", "snapshotFlow: answer arrived, auto-expanding")
                             isDetailExpanded.value = true
                             prevShow = true
@@ -500,12 +520,12 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     }
                 }
 
-                // Stealth mode toggle observer (D3) — reactively update FLAG_SECURE on all windows
+                // Stealth mode toggle observer (D3) — Android 12+ 使用 setSkipScreenshot，低版本回退 FLAG_SECURE
                 LaunchedEffect(Unit) {
                     snapshotFlow { settings.stealthMode.value }
                         .distinctUntilChanged()
                         .collect { stealth ->
-                            windowMgr.setAllFlagSecure(stealth)
+                            windowMgr.setAllStealthProtection(stealth)
                             windowMgr.setAllAlpha(if (stealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
                             listOfNotNull(windowAView, windowBView, windowCView, windowDView, windowEView).forEach { view ->
                                 view.importantForAccessibility = if (stealth)
@@ -526,7 +546,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
         // S6: attachA 失败时不能崩溃服务——catch 并清理部分状态
         try {
-            windowMgr.attachA(aComposeView, aParams)
+            windowMgr.attachA(aComposeView, aParams, applySkipScreenshot = isStealth)
         } catch (e: Exception) {
             AppLog.e("FWS", "attachA failed — floating window unavailable", e)
             windowMgr.detachA()
@@ -609,7 +629,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
         var attachBOk = false
         try {
-            windowMgr.attachB(bComposeView, bParams)
+            windowMgr.attachB(bComposeView, bParams, applySkipScreenshot = isStealth)
             attachBOk = windowMgr.bView != null
         } catch (e: Exception) {
             AppLog.e("FWS", "attachB failed", e)
@@ -642,7 +662,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         val reasoningLabel = getString(R.string.float_quick_reasoning)
         val recordLabel = getString(R.string.float_quick_record)
         val imageLabel = getString(R.string.float_quick_image)
-        return listOf(
+        val forceShotLabel = getString(R.string.float_quick_force_shot)
+        val actions = mutableListOf(
             QuickAction(
                 icon = IcVision,
                 label = vlmLabel,
@@ -650,9 +671,14 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 onClick = {
                     settings.visionEnabled.value = !settings.visionEnabled.value
                     AppConfig.saveVisionEnabled(settings.visionEnabled.value)
-                    Toast.makeText(this@FloatingWindowService,
-                        if (settings.visionEnabled.value) getString(R.string.float_toggle_vlm_on) else getString(R.string.float_toggle_vlm_off),
-                        Toast.LENGTH_SHORT).show()
+                    val msg = if (settings.shizukuMode.value) {
+                        if (settings.visionEnabled.value) getString(R.string.float_toggle_shizuku_vlm_on)
+                        else getString(R.string.float_toggle_shizuku_vlm_off)
+                    } else {
+                        if (settings.visionEnabled.value) getString(R.string.float_toggle_vlm_on)
+                        else getString(R.string.float_toggle_vlm_off)
+                    }
+                    Toast.makeText(this@FloatingWindowService, msg, Toast.LENGTH_SHORT).show()
                 }
             ),
             QuickAction(
@@ -742,6 +768,26 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 }
             )
         )
+        if (settings.shizukuMode.value) {
+            actions.add(
+                QuickAction(
+                    icon = IcVision,
+                    label = forceShotLabel,
+                    enabled = settings.shizukuForceVision.value,
+                    onClick = {
+                        settings.shizukuForceVision.value = !settings.shizukuForceVision.value
+                        AppConfig.saveShizukuForceVision(settings.shizukuForceVision.value)
+                        Toast.makeText(
+                            this@FloatingWindowService,
+                            if (settings.shizukuForceVision.value) getString(R.string.float_toggle_force_shot_on)
+                            else getString(R.string.float_toggle_force_shot_off),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
+            )
+        }
+        return actions
     }
 
     // ── Window C (Answer/Status Card) ──────────────────────────────────
@@ -830,7 +876,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         AppLog.d("FWS", "ensureWindowC: calling attachC... cView before=${windowMgr.cView != null}")
         var attachCOk = false
         try {
-            windowMgr.attachC(cComposeView, cParams)
+            windowMgr.attachC(cComposeView, cParams, applySkipScreenshot = settings.stealthMode.value)
             attachCOk = windowMgr.cView != null
             AppLog.d("FWS", "ensureWindowC: attachC done, cView after=${windowMgr.cView != null} cParams=${cParams.width}x${cParams.height} x=${cParams.x} y=${cParams.y}")
         } catch (e: Exception) {
@@ -918,7 +964,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             isStealth = settings.stealthMode.value
         )
         try {
-            windowMgr.attachD(dComposeView, dParams)
+            windowMgr.attachD(dComposeView, dParams, applySkipScreenshot = settings.stealthMode.value)
         } catch (e: Exception) {
             AppLog.e("FWS", "attachD failed", e)
             windowDView = null
@@ -973,7 +1019,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 isStealth = settings.stealthMode.value
             )
             try {
-                windowMgr.attachE(eComposeView, eParams)
+                windowMgr.attachE(eComposeView, eParams, applySkipScreenshot = settings.stealthMode.value)
                 windowEView = eComposeView
             } catch (e: Exception) {
                 AppLog.e("FWS", "attachE failed", e)
@@ -1621,6 +1667,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             windowAView = null
 
             screenCaptureManager?.releaseAll()
+            shizukuCaptureBackend?.releaseAll()
         } catch (e: Exception) {
             AppLog.e("FWS", "onDestroy cleanup failed", e)
         } finally {

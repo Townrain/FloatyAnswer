@@ -33,7 +33,14 @@ import com.hwb.aianswerer.ui.theme.*
 // Home Page
 // =============================================================================
 @Composable
-fun HomePage(t: Th, onSettingsClick: () -> Unit, onStartClick: () -> Unit, isAnswerModeActive: Boolean = false, onStopClick: () -> Unit = {}) {
+fun HomePage(
+    t: Th,
+    onSettingsClick: () -> Unit,
+    onStartClick: () -> Unit,
+    isAnswerModeActive: Boolean = false,
+    onStopClick: () -> Unit = {},
+    modeSyncVersion: Int = 0
+) {
     val bgGradient = Brush.linearGradient(
         listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
         start = Offset(0f, 0f), end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
@@ -44,13 +51,23 @@ fun HomePage(t: Th, onSettingsClick: () -> Unit, onStartClick: () -> Unit, isAns
 
     // Shared capture mode state — SettingsCard and CaptureModeCard both observe this
     val captureMode = remember { mutableStateOf(if (AppConfig.isAccessibilityCaptureMode()) "屏幕读取" else "截图模式") }
+    val shizukuMode = remember { mutableStateOf(AppConfig.isShizukuModeEnabled()) }
 
-    // 从设置页返回时强制刷新模型菜单数据
+    LaunchedEffect(modeSyncVersion) {
+        shizukuMode.value = AppConfig.isShizukuModeEnabled()
+        captureMode.value = if (AppConfig.isAccessibilityCaptureMode()) "屏幕读取" else "截图模式"
+    }
+
+    // 从设置页返回时强制刷新模型菜单数据与 Shizuku 模式状态
     var resumeVersion by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumeVersion++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeVersion++
+                shizukuMode.value = AppConfig.isShizukuModeEnabled()
+                captureMode.value = if (AppConfig.isAccessibilityCaptureMode()) "屏幕读取" else "截图模式"
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -72,9 +89,9 @@ fun HomePage(t: Th, onSettingsClick: () -> Unit, onStartClick: () -> Unit, isAns
         ) {
             Box(Modifier.zIndex(12f)) { key(resumeVersion) { MergedCard(t, expandedMenu) } }
             Spacer(Modifier.height(16.dp))
-            Box(Modifier.zIndex(1f)) { SettingsCard(t, captureMode) }
+            Box(Modifier.zIndex(1f)) { SettingsCard(t, captureMode, shizukuMode) }
             Spacer(Modifier.height(16.dp))
-            CaptureModeCard(t, scrollState, captureMode)
+            CaptureModeCard(t, scrollState, captureMode, shizukuMode)
             // CTA 按钮高度预留空间
             Spacer(Modifier.height(80.dp))
         }

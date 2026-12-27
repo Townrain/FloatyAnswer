@@ -2,9 +2,11 @@ package com.hwb.aianswerer
 
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import com.hwb.aianswerer.overlay.AntiScreenshotHelper
 import com.hwb.aianswerer.ui.components.FWDims
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CoroutineScope
@@ -20,9 +22,19 @@ import java.util.EnumMap
  * 不管 Compose 内容是什么，不管答题业务逻辑。
  * 只负责把 ComposeView 贴到屏幕上，并响应位置/大小/焦点变化。
  */
-class FloatingWindowManager(private val context: Context) {
+class FloatingWindowManager(
+    private val context: Context,
+    private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
+    private val skipScreenshotApplier: (View, Boolean) -> Unit = { view, enabled ->
+        AntiScreenshotHelper.applyTo(view, enabled)
+    }
+) {
     val windowManager: WindowManager =
         context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+
+    /** Android 12+ 优先采用 SurfaceControl.setSkipScreenshot，避免与 FLAG_SECURE 叠加出黑块 */
+    val usesSkipScreenshotForStealth: Boolean
+        get() = AntiScreenshotHelper.isSupported(sdkIntProvider())
 
     private var animJob: Job? = null
 
@@ -86,7 +98,9 @@ class FloatingWindowManager(private val context: Context) {
         isStealth: Boolean
     ): WindowManager.LayoutParams {
         val density = context.resources.displayMetrics.density
-        val secureFlag = if (isStealth) WindowManager.LayoutParams.FLAG_SECURE else 0
+        // Android 12+ 改用 setSkipScreenshot（在 attach 后施加），避免与 FLAG_SECURE 叠加出现黑块；
+        // Android 10–11 保留原有 FLAG_SECURE 降级保护。
+        val secureFlag = if (isStealth && !usesSkipScreenshotForStealth) WindowManager.LayoutParams.FLAG_SECURE else 0
 
         if (windowId == WindowId.E) {
             val eFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -153,12 +167,20 @@ class FloatingWindowManager(private val context: Context) {
 
     // ── Unified slot API ─────────────────────────────────────────────
 
-    fun attach(id: WindowId, view: View, params: WindowManager.LayoutParams) {
+    fun attach(
+        id: WindowId,
+        view: View,
+        params: WindowManager.LayoutParams,
+        applySkipScreenshot: Boolean = false
+    ) {
         // 先 addView 成功后赋值，避免 addView 失败后字段残留导致状态不一致（S4）
         windowManager.addView(view, params)
         val target = slot(id)
         target.view = view
         target.params = params
+        if (applySkipScreenshot && usesSkipScreenshotForStealth) {
+            skipScreenshotApplier(view, true)
+        }
     }
 
     fun detach(id: WindowId) {
@@ -246,15 +268,20 @@ class FloatingWindowManager(private val context: Context) {
 
     // ── Attach (per-window delegates) ────────────────────────────────
 
-    fun attachA(view: View, params: WindowManager.LayoutParams) = attach(WindowId.A, view, params)
+    fun attachA(view: View, params: WindowManager.LayoutParams, applySkipScreenshot: Boolean = false) =
+        attach(WindowId.A, view, params, applySkipScreenshot)
 
-    fun attachB(view: View, params: WindowManager.LayoutParams) = attach(WindowId.B, view, params)
+    fun attachB(view: View, params: WindowManager.LayoutParams, applySkipScreenshot: Boolean = false) =
+        attach(WindowId.B, view, params, applySkipScreenshot)
 
-    fun attachC(view: View, params: WindowManager.LayoutParams) = attach(WindowId.C, view, params)
+    fun attachC(view: View, params: WindowManager.LayoutParams, applySkipScreenshot: Boolean = false) =
+        attach(WindowId.C, view, params, applySkipScreenshot)
 
-    fun attachD(view: View, params: WindowManager.LayoutParams) = attach(WindowId.D, view, params)
+    fun attachD(view: View, params: WindowManager.LayoutParams, applySkipScreenshot: Boolean = false) =
+        attach(WindowId.D, view, params, applySkipScreenshot)
 
-    fun attachE(view: View, params: WindowManager.LayoutParams) = attach(WindowId.E, view, params)
+    fun attachE(view: View, params: WindowManager.LayoutParams, applySkipScreenshot: Boolean = false) =
+        attach(WindowId.E, view, params, applySkipScreenshot)
 
     // ── Detach (per-window delegates) ────────────────────────────────
 
@@ -324,6 +351,23 @@ class FloatingWindowManager(private val context: Context) {
             } catch (e: Exception) {
                 AppLog.e("FWM", "setAllFlagSecure failed", e)
             }
+        }
+    }
+
+    /**
+     * 统一的悬浮窗防截屏隐藏切换：
+     * - Android 12+：清除 FLAG_SECURE（防黑块）并对每个已挂载窗口调用 setSkipScreenshot(enabled)
+     * - Android 10–11：回退到 FLAG_SECURE
+     */
+    fun setAllStealthProtection(enabled: Boolean) {
+        if (usesSkipScreenshotForStealth) {
+            setAllFlagSecure(false)
+            slots.values.forEach { target ->
+                val view = target.view ?: return@forEach
+                skipScreenshotApplier(view, enabled)
+            }
+        } else {
+            setAllFlagSecure(enabled)
         }
     }
 

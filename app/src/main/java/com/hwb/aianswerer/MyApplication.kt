@@ -2,7 +2,9 @@ package com.hwb.aianswerer
 
 import android.app.Application
 import android.content.Context
+import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.overlay.AntiScreenshotHelper
 import com.hwb.aianswerer.providers.TavilyMigration
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.providers.WebSearchStorage
@@ -46,6 +48,10 @@ class MyApplication : Application() {
 
         // 初始化主题管理器（加载自定义主题）
         com.hwb.aianswerer.ui.theme.ThemeManager.init()
+
+        // 初始化 Android 12+ 防截屏隐藏 API 豁免与 Shizuku 状态监听
+        AntiScreenshotHelper.initialize()
+        ShizukuManager.init(this)
 
     }
 

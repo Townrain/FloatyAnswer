@@ -74,6 +74,7 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
     var autoSubmit by remember { mutableStateOf(AppConfig.getAutoSubmit()) }
     var autoCopy by remember { mutableStateOf(AppConfig.getAutoCopy()) }
     var stealthMode by remember { mutableStateOf(AppConfig.isStealthModeEnabled()) }
+    var autoExpandAnswer by remember { mutableStateOf(AppConfig.isAutoExpandAnswerEnabled()) }
     var parallelMode by remember { mutableStateOf(AppConfig.isParallelModeEnabled()) }
     var maxConcurrency by remember { mutableStateOf(AppConfig.getMaxConcurrency().toFloat()) }
     var debugLog by remember { mutableStateOf(AppConfig.isDebugLogEnabled()) }
@@ -119,7 +120,17 @@ fun SettingsPage(t: Th, onBack: () -> Unit, onWebSearch: () -> Unit = {}, onMode
                 Sep(t)
                 SettingSwitch(t, "自动复制", "结果自动复制到剪贴板", autoCopy) { autoCopy = it; AppConfig.saveAutoCopy(it) }
                 Sep(t)
-                SettingSwitch(t, "隐身模式", "隐藏悬浮窗和通知内容", stealthMode) { stealthMode = it; AppConfig.saveStealthMode(it) }
+                val stealthDesc = if (com.hwb.aianswerer.overlay.AntiScreenshotHelper.isSupported()) {
+                    "Android 12+ 优先在截屏/录屏中隐藏悬浮窗（无黑块），并隐藏通知内容"
+                } else {
+                    "隐藏悬浮窗和通知内容"
+                }
+                SettingSwitch(t, "隐身模式", stealthDesc, stealthMode) { stealthMode = it; AppConfig.saveStealthMode(it) }
+                Sep(t)
+                SettingSwitch(t, "自动展开答案卡", "答案到达后自动展开完整卡片（关闭后默认仅显示收起摘要）", autoExpandAnswer) {
+                    autoExpandAnswer = it
+                    AppConfig.saveAutoExpandAnswer(it)
+                }
             }
 
             // Parallel mode

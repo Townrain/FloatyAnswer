@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
+import com.hwb.aianswerer.capture.ScreenCaptureBackend
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -42,7 +43,7 @@ import kotlin.coroutines.resumeWithException
 class ScreenCaptureManager(
     private val context: Context,
     private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT }
-) {
+) : ScreenCaptureBackend {
 
     internal data class DisplaySpec(
         val width: Int,
@@ -72,7 +73,7 @@ class ScreenCaptureManager(
      * Whether MediaProjection is currently active and ready to capture.
      * 无副作用检查：绝不在只读属性中消费单次权限 Token。
      */
-    val isReady: Boolean
+    override val isReady: Boolean
         get() = mediaProjection != null
 
     // Android 13- 可在投影被系统释放后尝试重建；Android 14+ 单次消费后立即清空
@@ -253,7 +254,7 @@ class ScreenCaptureManager(
     /**
      * 执行截图
      */
-    suspend fun captureScreen(): Bitmap {
+    override suspend fun captureScreen(): Bitmap {
         val _start = System.currentTimeMillis()
         AppLog.enter("CAP", "captureScreen")
         return captureMutex.withLock {
@@ -419,7 +420,7 @@ class ScreenCaptureManager(
     /**
      * 完全清理（包括权限数据与 Token 状态）
      */
-    fun releaseAll() {
+    override fun releaseAll() {
         release()
         savedResultCode = null
         savedData = null

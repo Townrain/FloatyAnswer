@@ -1,261 +1,90 @@
-<h1 align="center">FloatyAnswer — Android Screenshot Assistant with DeepSeek Flash &amp; VLM</h1>
+<h1 align="center">FloatyAnswer</h1>
 
 <p align="center">
-<a href="https://github.com/Townrain/FloatyAnswer/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Townrain/FloatyAnswer"></a>
-<a href="https://github.com/Townrain/FloatyAnswer/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Townrain/FloatyAnswer"></a>
-<a href="https://github.com/Townrain/FloatyAnswer/actions"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/Townrain/FloatyAnswer/android_build.yml"></a>
-<a href="/LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPLv3-blue"></a>
+  Android floating-window study &amp; Q&amp;A assistant · Shizuku silent read/capture, direct VLM, web search, and in-card follow-ups
 </p>
 
 <p align="center">
-<a href="README.md">中文</a> | <a href="#english-user-guide">English</a>
+  <a href="https://github.com/Townrain/FloatyAnswer/releases"><img alt="GitHub Release" src="https://img.shields.io/github/v/release/Townrain/FloatyAnswer"></a>
+  <a href="https://github.com/Townrain/FloatyAnswer/stargazers"><img alt="GitHub Stars" src="https://img.shields.io/github/stars/Townrain/FloatyAnswer"></a>
+  <a href="https://github.com/Townrain/FloatyAnswer/actions"><img alt="Build Status" src="https://img.shields.io/github/actions/workflow/status/Townrain/FloatyAnswer/android_build.yml"></a>
+  <a href="/LICENSE"><img alt="License" src="https://img.shields.io/badge/License-AGPLv3-blue"></a>
 </p>
 
-> 📌 **Project Origin**: This project is forked and independently developed from [wb-hwang/AIAnswerer-Android](https://github.com/wb-hwang/AIAnswerer-Android) (MIT License). The upstream has been inactive since October 2025. This repository continues active development. Thanks to the original author [@wb-hwang](https://github.com/wb-hwang) for the excellent foundational work.
+<p align="center">
+  <a href="README.md">中文</a> | English
+</p>
 
-## English User Guide
+> Forked from [wb-hwang/AIAnswerer-Android](https://github.com/wb-hwang/AIAnswerer-Android) (MIT, unmaintained since Oct 2025) and actively rebuilt here.
 
-### App Introduction
+## Overview
 
-FloatyAnswer is an open-source Android screenshot assistant for screenshot question answering through a floating overlay. It recognizes questions with local OCR or a vision-language model (VLM), then sends the recognized text to a large language model for an answer. This fork adds DeepSeek Flash vision support and improves custom OpenAI-compatible API configuration for practice and self-assessment.
+FloatyAnswer is a local-first Android overlay assistant (Android 10+) for practicing and reviewing questions without leaving the current app. Tap the edge-docked pill to capture a question via local OCR, a vision-language model (VLM), Accessibility screen reading, or **Shizuku screen-read-first with automatic silent screenshot fallback**, then query your own LLM API for answers and explanations.
 
-### Feature Highlights
+All API keys are stored locally using `EncryptedSharedPreferences`. Requests go directly from your device to the providers you configure.
 
-- 🖼️ Quick Screen Capture: One-click screenshot of the current screen, automatically focusing on the question area
-- 📖 Screen Reading Mode: Directly read screen text through accessibility services without screenshots, faster speed
-- 📝 Smart Text Recognition: Supports CJK/FR/DE/ES/PT local OCR + VLM cloud recognition for RU/AR
-- 👁️ Vision Model Support: Can use vision models instead of OCR, suitable for noisy pages
-- 🔍 Web Search Enhancement: LLM Tool Calling mode (the model decides when to search and may ask follow-up rounds)
-- 🤖 AI Real-time Answering: Generate analysis based on question types and automatically copy answers
-- 📋 Batch Answering: When multiple questions are in a screenshot, search each question and return all answers
-- ⚡ Parallel Answering: Support concurrent processing in multi-question mode, significantly improving answering speed
-- 💬 Floating Window Operation: Complete screenshots, preview, and submission without switching apps
-- 🔒 Local Control: Custom API Key, start/stop network requests anytime
-- 🎨 8 Built-in Themes: Including Claude Warm coral tones + JSON import for custom themes, floating button auto-colors with theme
-- 🌐 Multilingual UI: Chinese/English interface + 11 AI output languages (CN/EN/JP/FR/DE/ES/PT/KO/RU/AR + adaptive)
+## Key Capabilities
 
-### How It Works
+- **Two Run Modes (Default / Shizuku)**
+  - **Default Mode**: standard Screenshot Mode (OCR / VLM) or Accessibility Screen Reading—works out of the box with normal permissions.
+  - **Shizuku Mode**: no repeated MediaProjection dialogs, no status-bar casting icon, and no system Accessibility switch required. Each tap first reads visible text through a short-lived `UiAutomation` session; if reading fails, yields no question, or detects content diagrams/formulas, it automatically falls back to a silent `SharedMemory` screenshot routed to **VLM** (when enabled) or **local OCR** (when off).
+- **Single-Pass Same-Model Direct VLM**: when your vision and language selections point to the same model (e.g. `deepseek-flash`, `gpt-4o`), screenshots are solved in a single multimodal round-trip (preserving web search tool calling and visual details).
+- **Five-Window Overlay & In-Card Follow-Up**:
+  - Separate A (pill), B (quick toggles), C (compact status/summary), D (detail & follow-up card), and E (bottom drag-to-dismiss hotzone) windows;
+  - Inline multi-turn follow-up Q&A inside Window D with dynamic keyboard focus (focus is acquired only while typing and immediately released afterward);
+  - Optional "Auto-expand answer card" toggle to keep results quietly collapsed in Window C;
+  - Inset-aware safe bounds and proportional position restore across rotation and foldables.
+- **Android 12+ Screenshot Exclusion**: when stealth mode is on, Android 12+ applies `SurfaceControl.Transaction.setSkipScreenshot` to overlay windows so they disappear from system screenshots/recordings without `FLAG_SECURE` black boxes (Android 10–11 keeps the existing fallback).
+- **Batch Recording & Multi-Image Collection**:
+  - **Record Mode**: capture multiple questions in sequence and solve concurrently (up to 50 parallel workers) with paginated results;
+  - **Multi-Image Mode**: collect multi-page passages, deduplicate overlapping text, and answer in one call.
+- **LLM Tool-Calling Web Search**: 10 built-in search providers (Tavily, Bocha, Zhipu, ExaMCP, etc.) invoked autonomously by function-calling models.
+- **72+ Model Providers & Per-Model Overrides**: bundled cloud-syncable `provider_data.json` catalog, multiple custom OpenAI-compatible providers, and per-model overrides for wire Model ID, alias, context/output limits, modalities, tools, reasoning effort, and temperature.
+- **Themes & Languages**: 8 built-in themes + custom JSON theme import, Chinese/English UI, and 11 AI output languages.
 
-```
-┌──────────┐   ┌──────────────────┐   ┌──────────────┐   ┌───────────────┐   ┌──────────┐
-│ Floating │──▶│ Capture: Screenshot│──▶│ OCR / VLM    │──▶│ LLM Answer    │──▶│ Answer   │
-│  Pill    │   │ / Screen Read     │   │ (Text Recog.)│   │ + Web Search  │   │ Card     │
-│ (Always) │   │ / Record / Multi  │   │              │   │               │   │(Collapse)│
-└──────────┘   └──────────────────┘   └──────────────┘   └───────────────┘   └──────────┘
-```
+## Quick Start
 
-With VLM enabled, the screenshot is uploaded to the selected vision model, which returns recognized text. The selected language model then uses that text to answer the question.
+1. **Configure a provider**: open **Settings → Model Providers**, enable a provider (e.g. DeepSeek or Custom OpenAI-compatible), enter your API key, add model(s), and save. Pick your language model (and optional VLM model) on the home screen.
+2. **Pick a run mode**:
+   - Stay on **Default Mode** for standard use;
+   - Or, if [Shizuku](https://shizuku.rikka.app/) is active on your device, switch to **Shizuku Mode**, grant permission, and choose **Fallback VLM** or **Fallback OCR**.
+3. **Start**: tap **Start Answer Mode**, grant overlay permission (plus screen-capture consent in Default Screenshot Mode), switch to your question page, and tap the pill.
 
-### Installation and Preparation
+## Gestures & Quick Panel
 
-1. Use a device with Android 10 or above and keep the network connected.
-2. Install the provided APK file; first installation requires allowing apps from unknown sources according to system prompts.
-3. On first launch, follow the on-screen prompts to grant necessary permissions such as floating window, screen recording (or accessibility), and notifications.
-4. Configure your LLM model in Settings (see "Quick Start" below).
+| Gesture | Behavior |
+|---|---|
+| Tap pill | Capture and solve (or add one frame in Record / Multi-Image mode) |
+| Long-press pill | Toggle quick panel (hold duration configurable: 300ms–3000ms) |
+| Drag pill | Move freely and snap to edge; drop onto the bottom dismiss zone to stop |
+| Quick panel | VLM, Web Search, Reasoning, Multi-Image, Record; Shizuku mode adds **Direct** (skip screen reading for canvas/inline-formula pages) |
+| Crop modes | Full screen / Per-question crop / Fixed single crop (in Shizuku mode, fixed single crop also filters screen-read node bounds) |
 
-### Quick Start
+## Practical Boundaries
 
-**Step 1 — Configure your provider and models**
+- **Shizuku Mode**: wireless-debugging Shizuku stops after a phone reboot and needs to be started again in the Shizuku app. Shizuku runs as shell (`uid 2000`) and **cannot bypass `FLAG_SECURE`** on protected screens (if screenshot capture returns black/empty while screen reading already extracted text, FloatyAnswer falls back to that text).
+- **Overlay hiding (`setSkipScreenshot`)**: this relies on an Android 12+ hidden API and is strictly best-effort. It has been verified on an Android 16 emulator and a HyperOS (Android 15) device, but behavior can vary across custom ROMs, and it does not override `setHideOverlayWindows(true)` (such as Android's Settings app).
+- **Local OCR languages**: only ML Kit Chinese/Latin recognition is bundled; enable VLM for Russian, Arabic, complex CJK, or formula-heavy pages.
+- **Privacy & Disclaimer**: recognized text and (when VLM is enabled) screenshots are sent directly to your configured AI/search endpoints. Intended for study, self-testing, and research only—follow your local exam rules and laws.
 
-1. Open **Settings → 模型厂商 (Model providers)**.
-2. Expand the **DeepSeek** or **自定义 OpenAI 兼容 (Custom OpenAI-compatible)** provider card. For the official DeepSeek API, use `https://api.deepseek.com/v1` as the **API Host**, enter your **API Key**, and enable the provider's switch. The app also accepts `https://api.deepseek.com` and appends the Chat Completions path.
-3. Tap **+ 添加模型 (Add model)**. Select `deepseek-flash` from the list. If it is missing, tap **↻** to fetch the provider's available models, then select it. Model selection uses the list loaded in this dialog.
-4. Tap **确认 (Confirm)**, then **保存配置 (Save configuration)** at the bottom of the current provider card. You can also use the card's connection test to check your credentials.
-5. Return to the home screen. Select the answering model under **语言模型 (Language model)** and the recognition model under **VLM 模型 (VLM model)**. Select `deepseek-flash` in both menus to use it for both stages.
+## Tech Stack & Local Build
 
-**Step 2 — Start answering**
+- Kotlin 2.0.21 · Jetpack Compose + Material3 · Gradle 8.9 · AGP 8.7.3 (`minSdk 29` / `targetSdk 35`)
+- OkHttp 4.12 · Gson · MMKV + EncryptedSharedPreferences · ML Kit Chinese OCR · Shizuku SDK 13.1.5 · HiddenApiBypass 4.3
 
-1. On the home screen, tap **Start Answer Mode**.
-2. Grant the requested permissions. Floating-window permission allows the floating pill and answer cards to appear over other apps. Follow the system's screen-recording permission prompts for screenshot mode, or enable the accessibility service for Screen Reading mode.
-3. When the floating pill appears, long-press it to open the quick panel and enable the **VLM** switch for vision recognition.
+```bash
+# Run unit tests
+./gradlew testDebugUnitTest
 
-**Step 3 — Answer questions**
+# Build Debug APK (arm64-v8a + x86_64)
+./gradlew assembleDebug
 
-1. Open the question page you want to capture.
-2. Tap the floating pill. With VLM enabled, the app captures a screenshot, sends it to the VLM for text recognition, and sends the resulting text to the selected language model for answering.
-3. Read the answer card and tap it to expand the full explanation. Automatic clipboard copying follows your settings.
-
-> 💡 If you need to correct the recognized text manually, edit it on the confirmation page before submitting.
-
-### Four Answering Modes
-
-#### 1. Screenshot Mode (default)
-
-Tap the floating pill → capture the current screen → local OCR or VLM text recognition → LLM answering. Suitable for most scenarios.
-
-Combine with **crop modes** (Settings → Answer Settings):
-
-| Crop Mode | Behavior |
-|-----------|----------|
-| Full Screen | Recognize the whole screen; best when the question fills most of it |
-| Per-question Crop | Select each question separately; the selection is saved for reuse |
-| Single Crop | Select a region once; every capture only recognizes that fixed region |
-
-#### 2. Screen Reading Mode (accessibility, faster)
-
-Reads the on-screen text directly through the **accessibility service** — no screenshot needed, faster, and no screen-recording permission required.
-
-How to enable: switch the capture mode card on the home screen to "Screen Reading" → jump to system settings and enable the accessibility service for FloatyAnswer → return.
-
-> Note: This mode reads text nodes, so it cannot handle image-based questions; enable the Vision Model (VLM) as a supplement in that case.
-
-#### 3. Recording Mode (batch answering)
-
-For multi-question pages / continuous practice: capture multiple screens in a row, automatically deduplicated and recognized per question, then get all answers at once when you stop.
-
-1. Long-press the floating pill to open the quick panel → tap **Record** to start;
-2. Stay on the question page; each pill tap captures one screen — capture as many questions as you like;
-3. Tap **Record** again to stop (or close the floating window) and wait for the unified analysis;
-4. All answers are displayed in order in the answer card, and the full answer set is copied to the clipboard.
-
-**Parallel answering** is automatically enabled in multi-question mode (concurrency 1–10, adjustable in Settings) for a significant speed boost.
-
-#### 4. Multi-image Mode
-
-Combine multiple screenshots into a single question: useful for cross-page questions or sending several related questions to the AI at once.
-
-1. Tap **Multi-image** in the quick panel to start;
-2. Each pill tap adds one screen; repeat until done;
-3. Tap **Multi-image** again to finish and submit — the AI merges and analyzes everything, returning all answers together.
-
-### Floating Window Guide
-
-| Gesture | Action |
-|---------|--------|
-| Tap the pill | Capture and answer (or capture one question in recording mode) |
-| Long-press the pill | Open/close the quick panel (long-press duration configurable, 300ms–3000ms) |
-| Drag the pill | Move it anywhere; snaps to the screen edge when released |
-| Quick panel | Toggles for VLM, Web Search, Deep Thinking, Record, Multi-image |
-
-Answer cards are **collapsible**: collapsed shows only the answer summary (e.g. choice letters); tap to expand the full explanation.
-
-### Supported Question Types
-
-- Multiple Choice: Identify question stem and options, mark recommended answers and provide reasons
-- Fill-in-the-blank: Generate concise answers, suitable for multi-blank questions
-- Essay Questions: Provide structured solutions or key-point analysis
-
-### Web Search
-
-Supports LLM Tool Calling web search: when enabled, the model decides whether to search on its own (for current-affairs or recent-news questions), with multi-round follow-ups. 10 search providers are built in (Tavily / Bocha / Zhipu / Exa etc.), configurable under Settings → Web Search.
-
-> If the active model does not support function calling, web search is automatically disabled and a hint is shown in Settings.
-
-### Usage Tips
-
-- Keep screenshots clear and centered, avoid complex backgrounds to improve OCR accuracy.
-- If you need to pause network requests, temporarily disconnect from the network or disable AI answers in the settings page.
-- After answer generation, you can tap the floating pill again to refresh the question for continuous practice.
-- Enable the Vision Model (VLM) for image-based or noisy questions.
-- In Settings → Appearance, you can adjust pill size, opacity, icon scale, and choose from 8 built-in themes or import a custom JSON theme.
-
-### FAQ
-
-- **Missing permissions prompt?** Go to system settings and search for "floating window", "screen recording", "accessibility", etc., and enable the relevant permissions manually.
-- **The "Start Answer Mode" button is greyed out?** Open Settings → 模型厂商 (Model providers), enable a provider, enter its API Key, select a model, and save the configuration.
-- **DeepSeek Flash is missing from the VLM list?** Add `deepseek-flash` under the DeepSeek or custom OpenAI-compatible provider, save the configuration, and select it in the home screen's VLM menu. Use **↻** in the Add model dialog to refresh an older model list. This fork includes the model's vision capability rules.
-- **Inaccurate recognition?** Manually correct the text on the confirmation page, or take a new screenshot; enable the Vision Model (VLM) for noisy images.
-- **AI not responding?** Check the network, confirm the API Key is valid, and make sure your model account has sufficient balance; use "Test Connection" in Settings to diagnose quickly.
-- **Screen Reading mode not working?** Confirm the accessibility service is enabled and not restricted by the system's battery-saving policy.
-- **Web search not working?** Check the search toggle and provider API Key in Settings; if the model doesn't support function calling, this feature is automatically disabled.
-- **The answer card is blocking the screen?** Tap it to collapse to a summary, or close it; the floating pill can be dragged anywhere.
-- **Worried about privacy?** Configuration is stored locally, and API Keys use encrypted storage. Recognized text is sent to the configured language-model service when answering. VLM recognition also uploads screenshots to the configured vision-model service.
-
-### Privacy and Disclaimer
-
-- The application sends recognized text to the selected language-model service. Enabling VLM recognition also sends screenshots to the selected vision-model service. Please consider the contents of the captured screen before submitting it.
-- API requests may incur charges (e.g., DeepSeek), please pay attention to usage frequency.
-- This application is only for learning and research purposes. Please comply with exam discipline and laws and regulations. Any consequences of illegal use are at your own risk.
-
-### Tech Stack
-
-| Category | Technology |
-|----------|------------|
-| Language | Kotlin 2.0.21 |
-| UI | Jetpack Compose + Material3 |
-| OCR | Google ML Kit (Chinese/Latin/Japanese/Korean) + VLM fallback |
-| Vision Model | OpenAI-compatible API (DeepSeek Flash / GPT-4o, etc.) |
-| Web Search | Multi-provider (Tavily/Bocha/Zhipu/ExaMCP etc., 10 providers) |
-| Network | OkHttp 4.12.0 |
-| Storage | MMKV + EncryptedSharedPreferences |
-| Build | Gradle 8.9 + Android Gradle Plugin 8.7.3 |
-
-### Project Structure
-
-```
-com.hwb.aianswerer/
-├── BaseActivity.kt            # Unified language configuration base class
-├── MyApplication.kt           # Application initialization
-├── MainActivity.kt            # Main interface (permission management, answer settings)
-├── FloatingWindowService.kt   # Floating window core service (multi-window coordination)
-├── FloatingWindowManager.kt   # Window management (A/B/C/D independent windows)
-├── FloatingWindowViewModel.kt # Floating window state management
-├── SettingsService.kt         # Centralized settings reader
-├── CaptureHandler.kt          # Screenshot → crop → recognition pipeline
-├── CapturePipeline.kt         # Core recognition pipeline (OCR→VLM→LLM)
-├── RecordingCoordinator.kt    # Recording mode coordinator
-├── ImageCollector.kt          # Image collector
-├── AnswerFetcher.kt           # Answer fetcher
-├── ImageCropActivity.kt       # Image cropping (four-corner drag)
-├── SettingsActivity.kt        # General settings
-├── AboutActivity.kt           # About page
-├── Constants.kt               # Constants · prompt assembly · i18n routing hub
-├── api/
-│   ├── OpenAIClient.kt        # OpenAI compatible API client
-│   ├── search/                 # Web search module
-│   │   ├── WebSearchProviders.kt # Multi-provider web search
-│   │   ├── WebSearchClientFactory.kt # Provider factory
-│   │   ├── WebSearchProvider.kt # Search provider base class
-│   │   └── WebSearchToolExecutor.kt # LLM tool-calling search executor
-│   └── vision/                # Vision model module
-│       ├── VisionProvider.kt
-│       ├── VisionProviderFactory.kt
-│       ├── VisionFilterResult.kt
-│       └── OpenAIVisionProvider.kt
-├── config/
-│   ├── AppConfig.kt           # Configuration facade (MMKV + encrypted storage)
-│   ├── ApiConfig.kt           # API configuration
-│   ├── UIConfig.kt            # UI configuration
-│   ├── VisionConfig.kt        # Vision model configuration
-│   └── ConfigStorage.kt       # MMKV storage key definitions
-├── models/                    # Data models (ChatMessage, ToolSpec, ToolCall, ModelCapabilityChecker etc.)
-├── providers/                 # Model provider management
-│   ├── ProviderStorage.kt
-│   ├── ProviderConfigResolver.kt
-│   └── ProviderSyncManager.kt
-├── ui/
-│   ├── components/            # Shared Compose components
-│   │   ├── PillButtonCard.kt  # Floating pill + long-press gesture
-│   │   ├── QuickToggles.kt    # Quick-toggle panel
-│   │   ├── FloatingWindowContent.kt # Window A/B/C/D Composables
-│   │   ├── FloatingAnswerCard.kt    # Answer card
-│   │   ├── RecordingResultCard.kt   # Recording result card
-│   │   ├── AnswerCard.kt      # Single answer card
-│   │   ├── CtaBar.kt          # CTA button (with model detection)
-│   │   └── ...                # Other components
-│   ├── pages/                 # Pages
-│   │   ├── HomePage.kt        # Home page
-│   │   ├── SettingsPage.kt    # Settings page
-│   │   └── WebSearchPage.kt   # Web search settings
-│   ├── dialogs/               # Dialogs
-│   ├── icons/                 # Local icon definitions
-│   └── theme/                 # Material3 theme
-└── utils/
-    ├── AppLog.kt              # Unified logging tool
-    ├── ClipboardUtil.kt       # Clipboard utility
-    ├── ImageCropUtil.kt       # Image cropping utility
-    └── LanguageUtil.kt        # Language switching utility
+# Build Release APK (arm64-v8a, R8 minified; see local.properties.template for signing)
+./gradlew assembleRelease
 ```
 
-### Contributing & Security
+## Links & License
 
-- See [CONTRIBUTING.md](CONTRIBUTING.md) for build, test, and PR guidelines.
-- See [SECURITY.md](SECURITY.md) for privacy details and responsible vulnerability disclosure.
-
-### Changelog
-
-See [CHANGELOG.md](CHANGELOG.md) or [变更日志](变更日志.md).
-
-### License
-
-This project is released under the GNU Affero General Public License v3.0. [License](LICENSE)
+- Changelog: [CHANGELOG.md](CHANGELOG.md) · [变更日志.md](变更日志.md)
+- Contributing & Security: [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
+- License: [GNU Affero General Public License v3.0](LICENSE)
