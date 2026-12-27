@@ -50,6 +50,7 @@ object AppConfig {
 
     // ── Vision ──
     fun isVisionEnabled(): Boolean = VisionConfig.isVisionEnabled()
+    fun isVisionConfigValid(): Boolean = VisionConfig.isVisionConfigValid()
     fun saveVisionEnabled(enabled: Boolean) = VisionConfig.saveVisionEnabled(enabled)
     fun getVisionProviderId(): String = VisionConfig.getVisionProviderId()
     fun saveVisionProviderId(id: String) = VisionConfig.saveVisionProviderId(id)
@@ -77,10 +78,12 @@ object AppConfig {
     fun saveCaptureMode(mode: String) = CaptureConfig.saveCaptureMode(mode)
     fun getCaptureMode(): String = CaptureConfig.getCaptureMode()
     fun isAccessibilityCaptureMode(): Boolean = CaptureConfig.isAccessibilityCaptureMode()
+    fun saveShizukuMode(enabled: Boolean) = CaptureConfig.saveShizukuMode(enabled)
+    fun isShizukuModeEnabled(): Boolean = CaptureConfig.isShizukuModeEnabled()
+    fun saveShizukuForceVision(enabled: Boolean) = CaptureConfig.saveShizukuForceVision(enabled)
+    fun isShizukuForceVisionEnabled(): Boolean = CaptureConfig.isShizukuForceVisionEnabled()
     fun saveQuestionTypes(types: Set<String>) = CaptureConfig.saveQuestionTypes(types)
     fun getQuestionTypes(): Set<String> = CaptureConfig.getQuestionTypes()
-    fun saveAutoSubmit(enabled: Boolean) = CaptureConfig.saveAutoSubmit(enabled)
-    fun getAutoSubmit(): Boolean = CaptureConfig.getAutoSubmit()
     fun saveAutoCopy(enabled: Boolean) = CaptureConfig.saveAutoCopy(enabled)
     fun getAutoCopy(): Boolean = CaptureConfig.getAutoCopy()
     fun saveShowAnswerCardQuestion(show: Boolean) = CaptureConfig.saveShowAnswerCardQuestion(show)
@@ -89,6 +92,8 @@ object AppConfig {
     fun getShowAnswerCardOptions(): Boolean = CaptureConfig.getShowAnswerCardOptions()
     fun saveStealthMode(enabled: Boolean) = UIConfig.saveStealthMode(enabled)
     fun isStealthModeEnabled(): Boolean = UIConfig.isStealthModeEnabled()
+    fun saveAutoExpandAnswer(enabled: Boolean) = UIConfig.saveAutoExpandAnswer(enabled)
+    fun isAutoExpandAnswerEnabled(): Boolean = UIConfig.isAutoExpandAnswerEnabled()
 
     // ── UI ──
     fun saveLanguage(code: String) = UIConfig.saveLanguage(code)

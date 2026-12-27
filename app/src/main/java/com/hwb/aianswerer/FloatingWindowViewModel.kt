@@ -11,10 +11,11 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.models.FollowUpTurn
+import com.hwb.aianswerer.models.buildAutoCopyText
 import com.hwb.aianswerer.models.formatAnswerWithConfig
+import com.hwb.aianswerer.models.toPureCopyAnswer
 import com.hwb.aianswerer.ui.components.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
-import com.hwb.aianswerer.utils.ClipboardUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,7 +39,7 @@ class FloatingWindowViewModel : ViewModel() {
         fun getString(id: Int): String
         fun getString(id: Int, vararg args: Any): String
         fun showErrorToUser(message: String)
-        fun copyToClipboard(text: String)
+        fun copyToClipboard(text: String): Boolean
         fun isLeftSide(): Boolean
         fun getDensity(): Float
         fun setFlagSecure(enabled: Boolean)
@@ -214,11 +215,19 @@ class FloatingWindowViewModel : ViewModel() {
                 (i + 1) to "第 ${i + 1} 题：${a.answer}"
             }
             showAnswer.value = true
-            val copyText = if (answers.size == 1) answers.first().answer
-                else answers.mapIndexed { i, a -> "第 ${i + 1} 题：${a.answer}" }.joinToString("\n")
-            if (autoCopy) ctx?.copyToClipboard(copyText)
+            val copied = if (autoCopy) {
+                // 多图模式按一道题处理：即使模型返回多条答案，也只复制首份非空纯答案。
+                val copyText = answers.asSequence()
+                    .map { it.toPureCopyAnswer() }
+                    .firstOrNull { it.isNotBlank() }
+                    .orEmpty()
+                copyText.isNotBlank() && ctx?.copyToClipboard(copyText) == true
+            } else {
+                false
+            }
+            if (autoCopy && !copied) AppLog.w("VM", "image auto-copy failed or empty answer")
             floatingStatus.value = FloatingStatus.Success
-            statusMessage.value = if (autoCopy) "答案已复制" else "答案已生成"
+            statusMessage.value = if (copied) "答案已复制" else "答案已生成"
             isProcessingImages.value = false
         }
         override fun onProgressUpdate(collected: Int, total: Int) {
@@ -292,14 +301,13 @@ class FloatingWindowViewModel : ViewModel() {
         override fun captureCurrentGeneration(): Int = captureGeneration
 
         override fun onDirectAnswersReady(answers: List<AIAnswer>, expectedGeneration: Int?) {
-            val autoCopy = AppConfig.getAutoCopy()
             val gen = expectedGeneration ?: captureGeneration
             vmScope.launch {
                 if (!isCurrentGeneration(gen)) {
                     AppLog.d("VM", "drop stale direct VLM answer (gen=$gen, current=$captureGeneration)")
                     return@launch
                 }
-                handleAnswerSuccess(answers, autoCopy)
+                handleAnswerSuccess(answers)
             }
         }
         override fun onRecordingBitmap(bitmap: Bitmap) { ctx?.onRecordingBitmap(bitmap) }
@@ -338,7 +346,6 @@ class FloatingWindowViewModel : ViewModel() {
 
     fun onTextRecognized(text: String, visionResult: VisionFilterResult?, answerFetcher: AnswerFetcher?) {
         if (answerFetcher == null) return
-        val autoCopy = AppConfig.getAutoCopy()
         // S3: 每次识别捕获当前代次；回调时若代次已过期（期间用户发起新捕获）则丢弃旧结果
         val gen = nextGeneration()
         answerFetcher.fetchAnswer(text, visionResult) { result ->
@@ -347,13 +354,14 @@ class FloatingWindowViewModel : ViewModel() {
                 return@fetchAnswer
             }
             when (result) {
-                is AnswerResult.Success -> vmScope.launch { handleAnswerSuccess(result.answers, autoCopy) }
+                is AnswerResult.Success -> vmScope.launch { handleAnswerSuccess(result.answers) }
                 is AnswerResult.Error -> ctx?.showErrorToUser(result.message)
             }
         }
     }
 
-    private suspend fun handleAnswerSuccess(aiAnswers: List<AIAnswer>, autoCopy: Boolean) {
+    private suspend fun handleAnswerSuccess(aiAnswers: List<AIAnswer>) {
+        val autoCopy = AppConfig.getAutoCopy()
         val showQuestion = AppConfig.getShowAnswerCardQuestion()
         val showOptions = AppConfig.getShowAnswerCardOptions()
         resetFollowUpState()
@@ -375,21 +383,17 @@ class FloatingWindowViewModel : ViewModel() {
             }.joinToString("\n\n")
         }
 
-        if (autoCopy) {
-            val copyText = if (aiAnswers.size == 1) {
-                aiAnswers.first().answer
-            } else {
-                aiAnswers.mapIndexed { index, ans ->
-                    "第 ${index + 1} 题：${ans.answer}"
-                }.joinToString("\n")
-            }
-            ctx?.copyToClipboard(copyText)
+        val copied = if (autoCopy) {
+            val copyText = buildAutoCopyText(aiAnswers)
+            copyText.isNotBlank() && ctx?.copyToClipboard(copyText) == true
+        } else {
+            false
         }
-
+        if (autoCopy && !copied) AppLog.w("VM", "auto-copy failed or empty answer")
         answerText.value = formattedAnswer
         showAnswer.value = true
         floatingStatus.value = FloatingStatus.Success
-        statusMessage.value = if (autoCopy) "答案已复制" else "答案已生成"
+        statusMessage.value = if (copied) "答案已复制" else "答案已生成"
         val msgAfterAnswer = statusMessage.value
         delay(2000)
         // 防呆：仅当消息未被后续流程覆盖时才清除，避免旧协程抹掉新状态
@@ -428,7 +432,7 @@ class FloatingWindowViewModel : ViewModel() {
             }
             is RecordingCoordinator.StopResult.Completed -> {
                 // P0-5: 结果由 coordinator 的异步 final 通知展示（stop() 内 ensureResultsNotified 已排队），
-                //       此处同步 showRecordingResults 会读到尚未填充的 recordingAnswers，闪现"无有效答案"错误
+                //       此处若同步展示会读到尚未填充的 recordingAnswers，闪现"无有效答案"错误
                 AppLog.d("VM", "stopRecording: completed, awaiting async final notification")
             }
             is RecordingCoordinator.StopResult.Processing -> {
@@ -438,33 +442,6 @@ class FloatingWindowViewModel : ViewModel() {
                 ctx?.showToast(ctx?.getString(R.string.recording_stop, result.captureCount) ?: "")
             }
         }
-    }
-
-    private fun showRecordingResults() {
-        val autoCopy = AppConfig.getAutoCopy()
-        val allEntries = recordingAnswers.value.sortedBy { it.first }
-        if (allEntries.isEmpty()) {
-            ctx?.showErrorToUser(ctx?.getString(R.string.recording_no_valid_answers) ?: "")
-            isProcessingRecording.value = false
-            return
-        }
-        showAnswer.value = true
-        floatingStatus.value = FloatingStatus.Success
-        val total = recordingCaptureCount.value
-        val skipped = recordingSkippedCount.value
-        val failed = recordingFailedCount.value
-        val resultSummary = buildString {
-            append(ctx?.getString(R.string.recording_all_done, total))
-            if (skipped > 0) append("，去除重复 ${skipped} 题")
-            if (failed > 0) append("，${failed} 题获取失败")
-        }
-        statusMessage.value = resultSummary
-        if (autoCopy) {
-            val copyText = recordingCopyTexts.value.sortedBy { it.first }
-                .joinToString("\n") { it.second }
-            ctx?.copyToClipboard(copyText)
-        }
-        isProcessingRecording.value = false
     }
 
     private fun showRecordingResultsFromCoordinator(
@@ -485,6 +462,7 @@ class FloatingWindowViewModel : ViewModel() {
         }
         resetFollowUpState()
         recordingAnswers.value = answers
+        // copyTexts 为 coordinator 生成的纯答案（无题号前缀），直接按题号排序后换行拼接
         recordingCopyTexts.value = copyTexts
         // P1-2b: 最终/partial 通知的 total 同样钳制卡片 header 分母
         recordingCaptureCount.value = maxOf(recordingCaptureCount.value, total)
@@ -497,14 +475,29 @@ class FloatingWindowViewModel : ViewModel() {
                 if (skipped > 0) append("，去除重复 ${skipped} 题")
                 if (failed > 0) append("，${failed} 题获取失败")
             }
-            statusMessage.value = resultSummary
+            // 仅最终结果自动复制：partial 通知只展示，不覆盖剪贴板。
+            // 复制失败时在完成摘要后追加“答案已生成”，不谎报“答案已复制”，同时保留完成统计。
+            val autoCopy = AppConfig.getAutoCopy()
+            val copied = if (autoCopy) {
+                val copyText = copyTexts.sortedBy { it.first }
+                    .map { it.second }
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
+                val success = copyText.isNotBlank() && ctx?.copyToClipboard(copyText) == true
+                if (!success) AppLog.w("VM", "recording auto-copy failed or empty answer")
+                success
+            } else {
+                true
+            }
+            statusMessage.value = if (autoCopy && !copied) {
+                if (resultSummary.isBlank()) "答案已生成" else "$resultSummary，答案已生成"
+            } else {
+                resultSummary
+            }
             isProcessingRecording.value = false
         } else {
             floatingStatus.value = FloatingStatus.GettingAnswer
             statusMessage.value = ctx?.getString(R.string.recording_processing, answers.size, total)
-        }
-        if (AppConfig.getAutoCopy()) {
-            ctx?.copyToClipboard(copyTexts.sortedBy { it.first }.joinToString("\n") { it.second })
         }
     }
 

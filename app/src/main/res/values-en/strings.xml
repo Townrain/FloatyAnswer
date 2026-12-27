@@ -17,6 +17,10 @@
     <!-- Floating Window Appearance -->
     <string name="float_toggle_vlm_on">VLM enabled</string>
     <string name="float_toggle_vlm_off">VLM disabled</string>
+    <string name="float_toggle_shizuku_vlm_on">Shizuku fallback switched to VLM</string>
+    <string name="float_toggle_shizuku_vlm_off">Shizuku fallback switched to local OCR</string>
+    <string name="float_toggle_force_shot_on">Direct capture enabled (skip Shizuku screen read)</string>
+    <string name="float_toggle_force_shot_off">Shizuku screen-read-first restored</string>
     <string name="float_toggle_search_on">Search enabled</string>
     <string name="float_toggle_search_off">Search disabled</string>
     <string name="float_toggle_reasoning_on">Reasoning enabled</string>
@@ -30,6 +34,7 @@
     <string name="float_quick_reasoning">Reason</string>
     <string name="float_quick_record">Record</string>
     <string name="float_quick_image">Image</string>
+    <string name="float_quick_force_shot">Direct</string>
     <string name="image_collecting">Collecting (%1$d/%2$d)</string>
     <string name="image_analyzing">Analyzing images…</string>
     <string name="image_collection_start">Image collection started, tap main button to capture</string>

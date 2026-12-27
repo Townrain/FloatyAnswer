@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import com.hwb.aianswerer.api.vision.VisionFilterResult
+import com.hwb.aianswerer.capture.ScreenCaptureBackend
+import com.hwb.aianswerer.capture.ScreenCropPixels
+import com.hwb.aianswerer.capture.ShizukuScreenReader
+import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
+import com.hwb.aianswerer.capture.shizuku.ShizukuScreenReadAdvisor
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
@@ -117,12 +122,14 @@ interface CaptureHandlerCallbacks {
  * feed the recognized text back via [CaptureHandlerCallbacks.onTextRecognized].
  */
 class CaptureHandler(
-    private val screenCaptureManager: ScreenCaptureManager?,
+    private val screenCaptureManager: ScreenCaptureBackend?,
     private val pipeline: CapturePipeline,
     private val recorder: RecordingCoordinator,
     private val serviceScope: CoroutineScope,
     private val callbacks: CaptureHandlerCallbacks,
-    private val context: Context
+    private val context: Context,
+    private val shizukuCaptureBackend: ScreenCaptureBackend? = null,
+    private val shizukuScreenReader: ShizukuScreenReader? = null
 ) {
     private var captureCounter = 0
 
@@ -158,14 +165,17 @@ class CaptureHandler(
             // Accessibility text mode: read screen directly when capture mode is
             // '屏幕读取' and VLM is OFF. Screen reading is same level as OCR —
             // both produce text for LLM. VLM needs screenshots (half level above).
-            val useAccessibilityText = AppConfig.isAccessibilityCaptureMode() && !callbacks.isVisionEnabled()
+            val isShizukuMode = AppConfig.isShizukuModeEnabled()
+            val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !callbacks.isVisionEnabled()
             serviceScope.launch {
                 delay(COMPOSE_DELAY_MS)
                 val idleH = callbacks.getFloatButtonSizeDp() * callbacks.getDensity() +
                         com.hwb.aianswerer.ui.components.FWDims.idleHeightPaddingDp.value * callbacks.getDensity()
                 callbacks.setCurrentWindowHeightPx(idleH)
                 callbacks.updateWindowPosition()
-                if (useAccessibilityText) {
+                if (isShizukuMode) {
+                    handleShizukuRecordingCapture()
+                } else if (useAccessibilityText) {
                     // Screen reading path — read text directly, no screenshot needed
                     val screenText = readScreenWithRetry()
                     callbacks.setCaptureInProgress(false)
@@ -280,7 +290,14 @@ class CaptureHandler(
 
                 // Accessibility text mode: read screen directly when capture mode is
                 // '屏幕读取' and VLM is OFF（与录制分支同级）
-                val useAccessibilityText = AppConfig.isAccessibilityCaptureMode() && !callbacks.isVisionEnabled()
+                val isShizukuMode = AppConfig.isShizukuModeEnabled()
+                val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !callbacks.isVisionEnabled()
+                if (isShizukuMode) {
+                    handleShizukuImageCollectCapture()
+                    callbacks.setStatus(FloatingStatus.Idle)
+                    delay(50)
+                    return@launch
+                }
                 if (useAccessibilityText) {
                     val screenText = readScreenWithRetry()
                     callbacks.setCaptureInProgress(false)
@@ -385,6 +402,12 @@ class CaptureHandler(
             try {
                 callbacks.setShowAnswer(false)
                 callbacks.setStatus(FloatingStatus.Idle)
+
+                // Shizuku smart mode: 读屏优先 → 失败或检测到图片再降级到 VLM / OCR
+                if (AppConfig.isShizukuModeEnabled()) {
+                    handleShizukuNormalCapture(wasStealth)
+                    return@launch
+                }
 
                 // Accessibility mode
                 if (AppConfig.isAccessibilityCaptureMode()) {
@@ -521,19 +544,265 @@ class CaptureHandler(
     }
 
 
+    // ── Shizuku smart capture pipeline (读屏优先 → 失败/含图自动降级 VLM/OCR) ──
+
+    private fun resolveCropPixelsForRead(): ScreenCropPixels? {
+        if (callbacks.getCropMode() != AppConfig.CROP_MODE_ONCE) return null
+        val rect = callbacks.getSavedCropRect() ?: return null
+        return ScreenCropPixels(
+            left = rect.topLeft.x.toInt(),
+            top = rect.topLeft.y.toInt(),
+            right = rect.bottomRight.x.toInt(),
+            bottom = rect.bottomRight.y.toInt()
+        ).takeIf { it.isValid }
+    }
+
+    private suspend fun captureWithBackend(backend: ScreenCaptureBackend, wasStealth: Boolean): Bitmap? {
+        callbacks.setCaptureInProgress(true)
+        delay(COMPOSE_DELAY_MS)
+        val idleH = callbacks.getFloatButtonSizeDp() * callbacks.getDensity() +
+            com.hwb.aianswerer.ui.components.FWDims.idleHeightPaddingDp.value * callbacks.getDensity()
+        callbacks.setCurrentWindowHeightPx(idleH)
+        callbacks.updateWindowPosition()
+        return try {
+            callbacks.setWindowAlpha(0f)
+            callbacks.setFlagSecure(enabled = false)
+            delay(FLAG_SECURE_DELAY_MS)
+            withTimeout(8_000L) {
+                backend.captureScreen()
+            }
+        } finally {
+            callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
+            if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
+            callbacks.setCaptureInProgress(false)
+        }
+    }
+
+    private suspend fun handleShizukuNormalCapture(wasStealth: Boolean) {
+        val backend = shizukuCaptureBackend
+        if (backend == null || !backend.isReady) {
+            callbacks.showError("Shizuku 未运行或未授权，请启动 Shizuku 或在主页切回默认模式")
+            return
+        }
+
+        val vlmEnabled = callbacks.isVisionEnabled()
+        val vlmConfigured = AppConfig.isVisionConfigValid()
+        val forceVision = AppConfig.isShizukuForceVisionEnabled()
+        val cropMode = callbacks.getCropMode() ?: AppConfig.CROP_MODE_FULL
+        val hasSavedCropRect = callbacks.getSavedCropRect() != null
+        val outputLang = AppConfig.getOutputLanguage()
+
+        val skipReason = ShizukuScreenReadAdvisor.shouldSkipScreenRead(
+            forceVision = forceVision,
+            cropMode = cropMode,
+            hasSavedCropRect = hasSavedCropRect
+        )
+
+        var fallbackScreenText: String? = null
+        val decision: ShizukuScreenReadAdvisor.Decision = if (skipReason != null) {
+            ShizukuScreenReadAdvisor.decideDirectScreenshot(
+                reason = skipReason,
+                vlmEnabled = vlmEnabled,
+                vlmConfigured = vlmConfigured,
+                outputLanguage = outputLang
+            )
+        } else {
+            callbacks.setStatus(FloatingStatus.Recognizing)
+            callbacks.setStatusMessage("Shizuku 读屏中…")
+            delay(COMPOSE_DELAY_MS)
+            val reader = shizukuScreenReader
+            val readResult = reader?.readScreen(
+                excludedPackage = context.packageName,
+                cropRectPx = resolveCropPixelsForRead()
+            ) ?: com.hwb.aianswerer.capture.ShizukuScreenReadResult(
+                status = com.hwb.aianswerer.capture.ScreenReadStatus.UNAVAILABLE
+            )
+            fallbackScreenText = readResult.text.trim().takeIf { it.isNotEmpty() }
+            ShizukuScreenReadAdvisor.decideAfterRead(
+                readResult = readResult,
+                looksLikeQuestion = { pipeline.looksLikeQuestion(it) },
+                vlmEnabled = vlmEnabled,
+                vlmConfigured = vlmConfigured,
+                outputLanguage = outputLang
+            )
+        }
+
+        when (decision) {
+            is ShizukuScreenReadAdvisor.Decision.UseScreenText -> {
+                callbacks.setHasContent(true)
+                callbacks.updateWindowHeight()
+                callbacks.setStatusMessage(decision.channelLabel)
+                callbacks.onTextRecognized(decision.text, null)
+            }
+            is ShizukuScreenReadAdvisor.Decision.FallbackToScreenshot -> {
+                decision.warningMessage?.let { callbacks.showToast(it) }
+                callbacks.setStatus(FloatingStatus.Capturing)
+                callbacks.setStatusMessage(decision.channelLabel)
+                val bitmap = try {
+                    captureWithBackend(backend, wasStealth)
+                } catch (e: ShizukuCaptureBackend.ProtectedScreenException) {
+                    val savedText = fallbackScreenText
+                    if (!savedText.isNullOrBlank() && savedText.length >= 8) {
+                        callbacks.showToast("受保护界面无法截屏，已改用读屏文本作答")
+                        callbacks.setHasContent(true)
+                        callbacks.updateWindowHeight()
+                        callbacks.setStatusMessage("受保护界面 → Shizuku 读屏")
+                        callbacks.onTextRecognized(savedText, null)
+                    } else {
+                        callbacks.showError(e.message ?: "受保护界面无法截屏")
+                    }
+                    return
+                }
+                if (bitmap == null) {
+                    callbacks.showError("Shizuku 截屏失败")
+                    return
+                }
+                callbacks.setHasContent(true)
+                callbacks.updateWindowHeight()
+                dispatchCropThenRecognize(bitmap, forceUseVlm = decision.useVlm)
+            }
+        }
+    }
+
+    private suspend fun handleShizukuRecordingCapture() {
+        val backend = shizukuCaptureBackend
+        if (backend == null || !backend.isReady) {
+            callbacks.setCaptureInProgress(false)
+            callbacks.showError("Shizuku 未运行或未授权")
+            return
+        }
+        val vlmEnabled = callbacks.isVisionEnabled()
+        val vlmConfigured = AppConfig.isVisionConfigValid()
+        val cropMode = callbacks.getCropMode() ?: AppConfig.CROP_MODE_FULL
+        val skipReason = ShizukuScreenReadAdvisor.shouldSkipScreenRead(
+            forceVision = AppConfig.isShizukuForceVisionEnabled(),
+            cropMode = cropMode,
+            hasSavedCropRect = callbacks.getSavedCropRect() != null
+        )
+
+        if (skipReason == null && shizukuScreenReader != null) {
+            val readResult = shizukuScreenReader.readScreen(
+                excludedPackage = context.packageName,
+                cropRectPx = resolveCropPixelsForRead()
+            )
+            val decision = ShizukuScreenReadAdvisor.decideAfterRead(
+                readResult = readResult,
+                looksLikeQuestion = { pipeline.looksLikeQuestion(it) },
+                vlmEnabled = vlmEnabled,
+                vlmConfigured = vlmConfigured,
+                outputLanguage = AppConfig.getOutputLanguage()
+            )
+            if (decision is ShizukuScreenReadAdvisor.Decision.UseScreenText) {
+                callbacks.setCaptureInProgress(false)
+                if (!callbacks.isRecording()) return
+                callbacks.setHasContent(true)
+                callbacks.updateWindowHeight()
+                callbacks.incRecordingCaptureCount()
+                recorder.processText(decision.text)
+                return
+            }
+        }
+
+        val wasStealth = callbacks.isStealthModeEnabled()
+        val bitmap = try {
+            captureWithBackend(backend, wasStealth)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("CaptureHandler", "Shizuku recording capture failed: ${e.message}")
+            callbacks.showError("Shizuku 截屏失败: ${e.message ?: ""}")
+            return
+        }
+        if (bitmap == null) {
+            callbacks.showError("Shizuku 截屏失败")
+            return
+        }
+        if (!callbacks.isRecording()) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
+        callbacks.setHasContent(true)
+        callbacks.updateWindowHeight()
+        callbacks.incRecordingCaptureCount()
+        dispatchCropForRecording(bitmap)
+    }
+
+    private suspend fun handleShizukuImageCollectCapture() {
+        val backend = shizukuCaptureBackend
+        if (backend == null || !backend.isReady) {
+            callbacks.setCaptureInProgress(false)
+            callbacks.showError("Shizuku 未运行或未授权")
+            return
+        }
+        val vlmEnabled = callbacks.isVisionEnabled()
+        val vlmConfigured = AppConfig.isVisionConfigValid()
+        val cropMode = callbacks.getCropMode() ?: AppConfig.CROP_MODE_FULL
+        val skipReason = ShizukuScreenReadAdvisor.shouldSkipScreenRead(
+            forceVision = AppConfig.isShizukuForceVisionEnabled(),
+            cropMode = cropMode,
+            hasSavedCropRect = callbacks.getSavedCropRect() != null
+        )
+
+        if (skipReason == null && shizukuScreenReader != null) {
+            val readResult = shizukuScreenReader.readScreen(
+                excludedPackage = context.packageName,
+                cropRectPx = resolveCropPixelsForRead()
+            )
+            val decision = ShizukuScreenReadAdvisor.decideAfterRead(
+                readResult = readResult,
+                looksLikeQuestion = { pipeline.looksLikeQuestion(it) },
+                vlmEnabled = vlmEnabled,
+                vlmConfigured = vlmConfigured,
+                outputLanguage = AppConfig.getOutputLanguage()
+            )
+            if (decision is ShizukuScreenReadAdvisor.Decision.UseScreenText) {
+                callbacks.setCaptureInProgress(false)
+                if (!callbacks.isImageCollecting()) return
+                callbacks.setHasContent(true)
+                callbacks.updateWindowHeight()
+                callbacks.onImageText(decision.text)
+                return
+            }
+        }
+
+        val wasStealth = callbacks.isStealthModeEnabled()
+        val bitmap = try {
+            captureWithBackend(backend, wasStealth)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("CaptureHandler", "Shizuku image collect capture failed: ${e.message}")
+            callbacks.showError("Shizuku 截屏失败: ${e.message ?: ""}")
+            return
+        }
+        if (bitmap == null) {
+            callbacks.showError("Shizuku 截屏失败")
+            return
+        }
+        if (!callbacks.isImageCollecting()) {
+            if (!bitmap.isRecycled) bitmap.recycle()
+            return
+        }
+        callbacks.setHasContent(true)
+        callbacks.updateWindowHeight()
+        callbacks.setStatus(FloatingStatus.Recognizing)
+        callbacks.setStatusMessage("识别中…")
+        dispatchCropForImageCollecting(bitmap)
+    }
+
     // ── Crop dispatch ─────────────────────────────────────────────────
 
     /** Dispatch cropped or full bitmap to OCR/VLM for normal mode. */
-    private suspend fun dispatchCropThenRecognize(bitmap: Bitmap) {
+    private suspend fun dispatchCropThenRecognize(bitmap: Bitmap, forceUseVlm: Boolean? = null) {
         try {
             when (callbacks.getCropMode()) {
-                AppConfig.CROP_MODE_FULL -> processBitmap(bitmap)
+                AppConfig.CROP_MODE_FULL -> processBitmap(bitmap, forceUseVlm)
                 AppConfig.CROP_MODE_EACH -> {
                     callbacks.getSavedCropRectEach()?.let { rect ->
                         val cropped = try {
                             ImageCropUtil.cropBitmap(bitmap, rect)
                         } catch (e: Exception) { bitmap.recycle(); throw e }
-                        try { processBitmap(cropped) }
+                        try { processBitmap(cropped, forceUseVlm) }
                         finally { if (!cropped.isRecycled) cropped.recycle() }
                     } ?: launchCropActivity(bitmap, null)
                 }
@@ -542,13 +811,13 @@ class CaptureHandler(
                         val cropped = try {
                             ImageCropUtil.cropBitmap(bitmap, rect)
                         } catch (e: Exception) { bitmap.recycle(); throw e }
-                        try { processBitmap(cropped) }
+                        try { processBitmap(cropped, forceUseVlm) }
                         finally { if (!cropped.isRecycled) cropped.recycle() }
                     } ?: launchCropActivity(bitmap, null)
                 }
                 else -> {
                     AppLog.d("CaptureHandler", "unknown cropMode, fallback to full")
-                    processBitmap(bitmap)
+                    processBitmap(bitmap, forceUseVlm)
                 }
             }
         } finally {
@@ -657,9 +926,10 @@ class CaptureHandler(
 
     // ── Recognition dispatch ───────────────────────────────────────────
 
-    private suspend fun processBitmap(bitmap: Bitmap) {
+    private suspend fun processBitmap(bitmap: Bitmap, forceUseVlm: Boolean? = null) {
         try {
-            if (AppConfig.isVisionEnabled()) {
+            val useVlm = forceUseVlm ?: AppConfig.isVisionEnabled()
+            if (useVlm) {
                 processBitmapWithVlm(bitmap)
             } else {
                 processBitmapWithOcr(bitmap)

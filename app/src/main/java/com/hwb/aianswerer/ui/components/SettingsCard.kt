@@ -31,7 +31,11 @@ import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ui.theme.*
 
 @Composable
-internal fun SettingsCard(t: Th, captureMode: MutableState<String>) {
+internal fun SettingsCard(
+    t: Th,
+    captureMode: MutableState<String>,
+    shizukuMode: MutableState<Boolean> = remember { mutableStateOf(false) }
+) {
     val isPreview = LocalInspectionMode.current
     val questionTypes = remember {
         (if (isPreview) setOf("单选题") else AppConfig.getQuestionTypes()).toMutableStateList()
@@ -100,12 +104,18 @@ internal fun SettingsCard(t: Th, captureMode: MutableState<String>) {
             HorizontalDivider(color = t.ac.copy(alpha = 0.15f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 16.dp))
 
             // ── Lower: Screenshot recognition mode ──
-            val isAccessMode = captureMode.value == "屏幕读取"
+            val isAccessMode = !shizukuMode.value && captureMode.value == "屏幕读取"
             Text("截图识别模式", style = DW.TitleMedium.copy(color = if (isAccessMode) t.ac.copy(alpha = 0.4f) else t.ob))
             Spacer(Modifier.height(12.dp))
             if (isAccessMode) {
                 Text("屏幕读取模式下不可用", style = DW.BodySmall.copy(color = t.ac.copy(alpha = 0.4f)),
                     modifier = Modifier.padding(bottom = 4.dp))
+            } else if (shizukuMode.value) {
+                Text(
+                    "单次裁剪同时限定读屏区域，逐题裁剪直接框选静默截屏",
+                    style = DW.BodySmall.copy(color = t.osv),
+                    modifier = Modifier.padding(bottom = 6.dp)
+                )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 cropModes.forEach { (code, label) ->

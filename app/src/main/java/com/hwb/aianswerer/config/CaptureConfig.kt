@@ -105,23 +105,38 @@ internal object CaptureConfig {
         return getCaptureMode() == ConfigStorage.CAPTURE_MODE_ACCESSIBILITY
     }
 
+    // ========== Shizuku 增强模式相关 ==========
+
+    /**
+     * 保存 Shizuku 模式开关（false=默认模式，true=Shizuku 模式）
+     */
+    fun saveShizukuMode(enabled: Boolean) {
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_SHIZUKU_MODE, enabled)
+    }
+
+    /**
+     * 是否处于 Shizuku 模式
+     */
+    fun isShizukuModeEnabled(): Boolean = try {
+        ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_SHIZUKU_MODE, false)
+    } catch (_: IllegalStateException) {
+        false
+    }
+
+    /**
+     * Shizuku 模式下是否跳过读屏直接静默截屏（兜底行内小公式/Canvas 题）
+     */
+    fun saveShizukuForceVision(enabled: Boolean) {
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_SHIZUKU_FORCE_VISION, enabled)
+    }
+
+    fun isShizukuForceVisionEnabled(): Boolean = try {
+        ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_SHIZUKU_FORCE_VISION, false)
+    } catch (_: IllegalStateException) {
+        false
+    }
+
     // ========== 应用设置相关 ==========
-
-    /**
-     * 保存自动提交设置
-     * @param enabled 是否启用自动提交（识别后直接获取答案，不显示确认对话框）
-     */
-    fun saveAutoSubmit(enabled: Boolean) {
-        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_AUTO_SUBMIT, enabled)
-    }
-
-    /**
-     * 获取自动提交设置
-     * @return 是否启用自动提交，默认为true
-     */
-    fun getAutoSubmit(): Boolean {
-        return ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_AUTO_SUBMIT, true)
-    }
 
     /**
      * 保存自动复制到剪贴板设置

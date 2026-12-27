@@ -83,9 +83,9 @@ private sealed class ConnTest {
 fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomInset: Dp = 0.dp) {
     // Compose Preview 没有 Application.onCreate（MMKV 未初始化），预览时用内置默认值。
     val isPreview = LocalInspectionMode.current
-    var autoSubmit by remember { mutableStateOf(if (isPreview) true else AppConfig.getAutoSubmit()) }
     var autoCopy by remember { mutableStateOf(if (isPreview) false else AppConfig.getAutoCopy()) }
     var stealthMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isStealthModeEnabled()) }
+    var autoExpandAnswer by remember { mutableStateOf(if (isPreview) true else AppConfig.isAutoExpandAnswerEnabled()) }
     var parallelMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isParallelModeEnabled()) }
     var maxConcurrency by remember { mutableStateOf(if (isPreview) 10f else AppConfig.getMaxConcurrency().toFloat()) }
     var debugLog by remember { mutableStateOf(if (isPreview) false else AppConfig.isDebugLogEnabled()) }
@@ -130,11 +130,19 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
             // General settings
             SectionTitle(t, "通用设置", Modifier.tabEntrance(1))
             Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(1), t) {
-                SettingSwitch(t, "自动提交", "识别后自动提交答案", autoSubmit) { autoSubmit = it; AppConfig.saveAutoSubmit(it) }
-                Sep(t)
                 SettingSwitch(t, "自动复制", "结果自动复制到剪贴板", autoCopy) { autoCopy = it; AppConfig.saveAutoCopy(it) }
                 Sep(t)
-                SettingSwitch(t, "隐身模式", "隐藏悬浮窗和通知内容", stealthMode) { stealthMode = it; AppConfig.saveStealthMode(it) }
+                val stealthDesc = if (com.hwb.aianswerer.overlay.AntiScreenshotHelper.isSupported()) {
+                    "Android 12+ 优先在截屏/录屏中隐藏悬浮窗（无黑块），并隐藏通知内容"
+                } else {
+                    "隐藏悬浮窗和通知内容"
+                }
+                SettingSwitch(t, "隐身模式", stealthDesc, stealthMode) { stealthMode = it; AppConfig.saveStealthMode(it) }
+                Sep(t)
+                SettingSwitch(t, "自动展开答案卡", "答案到达后自动展开完整卡片（关闭后默认仅显示收起摘要）", autoExpandAnswer) {
+                    autoExpandAnswer = it
+                    AppConfig.saveAutoExpandAnswer(it)
+                }
             }
 
             // Parallel mode

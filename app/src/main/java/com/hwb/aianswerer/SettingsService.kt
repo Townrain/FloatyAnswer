@@ -21,6 +21,9 @@ class SettingsService {
     // Floating-window appearance
     val floatButtonAlpha = mutableStateOf(AppConfig.getFloatButtonAlpha())
     val stealthMode = mutableStateOf(AppConfig.isStealthModeEnabled())
+    val autoExpandAnswer = mutableStateOf(AppConfig.isAutoExpandAnswerEnabled())
+    val shizukuMode = mutableStateOf(AppConfig.isShizukuModeEnabled())
+    val shizukuForceVision = mutableStateOf(AppConfig.isShizukuForceVisionEnabled())
     val floatButtonSizeDp = mutableStateOf(AppConfig.getFloatButtonSize())
     val floatCardAlpha = mutableStateOf(AppConfig.getFloatCardAlpha())
     val longPressDuration = mutableStateOf(AppConfig.getLongPressDuration())
@@ -32,6 +35,9 @@ class SettingsService {
             com.hwb.aianswerer.providers.WebSearchStorage.isSearchEnabled()
         reasoningEnabled.value = AppConfig.getReasoningEffort() != null
         stealthMode.value = AppConfig.isStealthModeEnabled()
+        autoExpandAnswer.value = AppConfig.isAutoExpandAnswerEnabled()
+        shizukuMode.value = AppConfig.isShizukuModeEnabled()
+        shizukuForceVision.value = AppConfig.isShizukuForceVisionEnabled()
         floatButtonAlpha.value = AppConfig.getFloatButtonAlpha()
         floatButtonSizeDp.value = AppConfig.getFloatButtonSize()
         floatCardAlpha.value = AppConfig.getFloatCardAlpha()

@@ -292,20 +292,6 @@ class FeatureConfigsTest {
     }
 
     @Test
-    fun `CaptureConfig默认自动提交为true`() {
-        safelyInvoke {
-            assertTrue(CaptureConfig.getAutoSubmit())
-        }
-    }
-
-    @Test
-    fun `CaptureConfig默认自动复制为false`() {
-        safelyInvoke {
-            assertFalse(CaptureConfig.getAutoCopy())
-        }
-    }
-
-    @Test
     fun `隐身模式默认为true`() {
         safelyInvoke {
             assertTrue(UIConfig.isStealthModeEnabled())
@@ -362,21 +348,6 @@ class FeatureConfigsTest {
             assertTrue(CaptureConfig.isAccessibilityCaptureMode())
             CaptureConfig.saveCaptureMode("screenshot")
             assertFalse(CaptureConfig.isAccessibilityCaptureMode())
-        }
-    }
-
-    @Test
-    fun `CaptureConfig自动提交和自动复制保存后应一致`() {
-        safelyInvoke {
-            CaptureConfig.saveAutoSubmit(false)
-            assertFalse(CaptureConfig.getAutoSubmit())
-            CaptureConfig.saveAutoSubmit(true)
-            assertTrue(CaptureConfig.getAutoSubmit())
-
-            CaptureConfig.saveAutoCopy(true)
-            assertTrue(CaptureConfig.getAutoCopy())
-            CaptureConfig.saveAutoCopy(false)
-            assertFalse(CaptureConfig.getAutoCopy())
         }
     }
 

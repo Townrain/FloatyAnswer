@@ -4,6 +4,14 @@ All notable changes to FloatyAnswer will be documented in this file.
 
 ## [Unreleased]
 
+### Removed
+- Removed the non-functional "Auto-submit" setting and its `auto_submit` config key (recognised text was always submitted automatically)
+- Removed the legacy internal answer-injection broadcasts (`ACTION_SHOW_ANSWER` / `ACTION_REQUEST_ANSWER` and their extras); the service receiver now only handles crop results and settings refresh
+
+### Changed
+- Auto-copy now copies pure answers: choice questions copy only option letters (`B. 任天堂` → `B`), fill-in/essay answers are copied as-is; multi-question results are joined one pure answer per line without question-number prefixes; multi-image copies a single pure answer; recording copies once after all questions finish (partial results no longer overwrite the clipboard); follow-up answers and manual copy buttons are unchanged
+- Auto-copy failures no longer report "copied": clipboard writes return success/failure, the status falls back to "answer ready" with a warning log (recording keeps its completion summary and appends "answer ready" on failure), and `ClipboardUtil` returns `false` when no clipboard manager is available
+
 ## [1.8.3] - 2026-12-27
 
 ### Added

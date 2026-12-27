@@ -5,6 +5,7 @@ import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
+import com.hwb.aianswerer.models.buildAutoCopyText
 import com.hwb.aianswerer.models.formatAnswerWithConfig
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.ImageCropUtil
@@ -35,6 +36,11 @@ class RecordingCoordinator(
     interface Callbacks {
         fun onError(message: String)
         fun onToast(message: String)
+        /**
+         * @param answers 展示文本（含题号/题目/答案），按题号排序
+         * @param copyTexts 与题号对齐的纯答案文本（已去题号、选择题只留选项字母；一图多题时项内以换行分隔），
+         *        供自动复制与收起摘要使用；自动复制只在 isFinal=true 时执行
+         */
         fun onResultsAvailable(
             answers: List<Pair<Int, String>>,
             copyTexts: List<Pair<Int, String>>,
@@ -491,11 +497,7 @@ class RecordingCoordinator(
                 }
             }
         }
-        val copyEntry = if (aiAnswers.size == 1) {
-            "第${captureIndex}题：${aiAnswers.first().answer}"
-        } else {
-            aiAnswers.mapIndexed { i, a -> "第${captureIndex}-${i + 1}题：${a.answer}" }.joinToString("\n")
-        }
+        val copyEntry = buildAutoCopyText(aiAnswers)
         answers.add(captureIndex to displayEntry)
         copyTexts.add(captureIndex to copyEntry)
     }

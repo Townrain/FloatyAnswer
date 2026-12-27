@@ -42,7 +42,7 @@ import com.hwb.aianswerer.ui.theme.*
 // Home Page
 // =============================================================================
 @Composable
-fun HomePage(t: Th, onStartClick: () -> Unit, isAnswerModeActive: Boolean = false, onStopClick: () -> Unit = {}, bottomInset: Dp = 0.dp) {
+fun HomePage(t: Th, onStartClick: () -> Unit, isAnswerModeActive: Boolean = false, onStopClick: () -> Unit = {}, bottomInset: Dp = 0.dp, modeSyncVersion: Int = 0) {
     val isPreview = LocalInspectionMode.current
     val bgGradient = Brush.linearGradient(
         listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
@@ -60,13 +60,23 @@ fun HomePage(t: Th, onStartClick: () -> Unit, isAnswerModeActive: Boolean = fals
     val captureMode = remember {
         mutableStateOf(if (isPreview) "截图模式" else if (AppConfig.isAccessibilityCaptureMode()) "屏幕读取" else "截图模式")
     }
+    val shizukuMode = remember { mutableStateOf(if (isPreview) false else AppConfig.isShizukuModeEnabled()) }
 
-    // 从设置页返回时强制刷新模型菜单数据
+    LaunchedEffect(modeSyncVersion) {
+        shizukuMode.value = AppConfig.isShizukuModeEnabled()
+        captureMode.value = if (AppConfig.isAccessibilityCaptureMode()) "屏幕读取" else "截图模式"
+    }
+
+    // 从设置页返回时强制刷新模型菜单数据与 Shizuku 模式状态
     var resumeVersion by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumeVersion++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                resumeVersion++
+                shizukuMode.value = AppConfig.isShizukuModeEnabled()
+                captureMode.value = if (AppConfig.isAccessibilityCaptureMode()) "屏幕读取" else "截图模式"
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -93,10 +103,10 @@ fun HomePage(t: Th, onStartClick: () -> Unit, isAnswerModeActive: Boolean = fals
             ) {
                 Box(Modifier.zIndex(12f).tabEntrance(1)) { key(resumeVersion) { MergedCard(t, expandedMenu) } }
                 Spacer(Modifier.height(16.dp))
-                Box(Modifier.zIndex(1f).tabEntrance(2)) { SettingsCard(t, captureMode) }
+                Box(Modifier.zIndex(1f).tabEntrance(2)) { SettingsCard(t, captureMode, shizukuMode) }
                 Spacer(Modifier.height(16.dp))
                 Box(Modifier.fillMaxWidth().tabEntrance(3)) {
-                    CaptureModeCard(t, scrollState, captureMode)
+                    CaptureModeCard(t, scrollState, captureMode, shizukuMode)
                 }
                 // CTA 按钮高度预留空间
                 Spacer(Modifier.height(80.dp + bottomInset))

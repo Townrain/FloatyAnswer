@@ -40,7 +40,7 @@ class ConfigStorageTest {
         val keys = listOf(
             ConfigStorage.KEY_API_URL, ConfigStorage.KEY_API_KEY,
             ConfigStorage.KEY_MODEL_NAME, ConfigStorage.KEY_LANGUAGE,
-            ConfigStorage.KEY_AUTO_SUBMIT, ConfigStorage.KEY_AUTO_COPY,
+            ConfigStorage.KEY_AUTO_COPY,
             ConfigStorage.KEY_QUESTION_TYPES, ConfigStorage.KEY_IS_FIRST_LAUNCH,
             ConfigStorage.KEY_CROP_MODE, ConfigStorage.KEY_SHOW_ANSWER_CARD_QUESTION,
             ConfigStorage.KEY_SHOW_ANSWER_CARD_OPTIONS
@@ -55,7 +55,7 @@ class ConfigStorageTest {
         val keys = listOf(
             ConfigStorage.KEY_API_URL, ConfigStorage.KEY_API_KEY,
             ConfigStorage.KEY_MODEL_NAME, ConfigStorage.KEY_LANGUAGE,
-            ConfigStorage.KEY_AUTO_SUBMIT, ConfigStorage.KEY_AUTO_COPY,
+            ConfigStorage.KEY_AUTO_COPY,
             ConfigStorage.KEY_QUESTION_TYPES, ConfigStorage.KEY_IS_FIRST_LAUNCH,
             ConfigStorage.KEY_CROP_MODE, ConfigStorage.KEY_DARK_MODE,
             ConfigStorage.KEY_PARALLEL_MODE, ConfigStorage.KEY_MAX_CONCURRENCY,

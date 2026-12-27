@@ -591,6 +591,32 @@ class RecordingCoordinatorTest {
     }
 
     @Test
+    fun storeAnswer_copyText_contains_only_pure_answers() = runBlocking {
+        coordinator.start()
+        coEvery { pipeline.recognizeOcr(any()) } returns Result.success("question")
+        coEvery { pipeline.askLlm(any(), any(), any(), any()) } returns Result.success(
+            listOf(
+                AIAnswer("Q1", "选择题", "B. 任天堂"),
+                AIAnswer("Q2", "填空题", "叶绿体；光")
+            )
+        )
+
+        val latch = CountDownLatch(1)
+        val receivedCopyTexts = mutableListOf<List<Pair<Int, String>>>()
+        every { callbacks.onResultsAvailable(any(), any(), any(), any(), any(), any()) } answers {
+            receivedCopyTexts.add(secondArg())
+            latch.countDown()
+        }
+
+        coordinator.processBitmap(mockBitmap())
+        awaitJobsIdle()
+
+        coordinator.stop()
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        assertEquals(listOf(1 to "B\n叶绿体；光"), receivedCopyTexts[0])
+    }
+
+    @Test
     fun storeAnswer_null_or_empty_list_does_not_add_to_results() = runBlocking {
         coordinator.start()
         coEvery { pipeline.recognizeOcr(any()) } returns Result.success("question")

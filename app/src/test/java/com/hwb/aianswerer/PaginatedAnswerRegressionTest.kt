@@ -20,7 +20,7 @@ class PaginatedAnswerRegressionTest {
     // 生命周期行为由 FloatingWindowViewModelTest 覆盖：
     //   - startRecording 清空 paginatedAnswers
     //   - handleAnswerSuccess 填充 paginatedAnswers
-    //   - stopRecording 通过 showRecordingResults 展示结果
+    //   - stopRecording 后由 coordinator 的异步通知展示结果
     //
     // 以下保留关键的结构性断言。
     // ═══════════════════════════════════════════════════════════════════
@@ -52,7 +52,7 @@ class PaginatedAnswerRegressionTest {
             override fun getString(id: Int) = ""
             override fun getString(id: Int, vararg args: Any) = ""
             override fun showErrorToUser(message: String) {}
-            override fun copyToClipboard(text: String) {}
+            override fun copyToClipboard(text: String): Boolean = true
             override fun isLeftSide() = true
             override fun getDensity() = 3f
             override fun setFlagSecure(enabled: Boolean) {}
