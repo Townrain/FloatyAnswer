@@ -81,6 +81,9 @@ private val TopBarTitleBlurRadius = 8.dp
 /** 预热帧的透明度：足够触发一次完整绘制（含 AGSL 模糊），肉眼不可见。 */
 private const val TopBarBandPrewarmAlpha = 0.01f
 
+/** 等整页横移（220ms）与最慢的设置页区块入场（100ms 延迟 + 366ms）结束后再预热。 */
+private const val TopBarPrewarmDelayMillis = 700L
+
 /** The page content is captured behind this backdrop, never the top bar itself. */
 internal val LocalTopBarBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
@@ -285,6 +288,7 @@ internal fun CollapsingTopAppBar(
     largeTitleContent: (@Composable () -> Unit)? = null,
     titleBlurRadius: Dp = TopBarTitleBlurRadius
 ) {
+    val pageActive = LocalTabPageActive.current
     val smallTitleVisible by remember(state) {
         derivedStateOf { state.collapsedFraction * 3f >= 1f }
     }
@@ -313,7 +317,7 @@ internal fun CollapsingTopAppBar(
     ) {
         // 顶部模糊带常驻组合：展开态由外层 alpha 隐藏。此前用 if (bandActive) 按需插入，
         // 首次上滑那一帧才首次编译 AGSL 着色器并分配离屏层，滚动启动会“顿一下”。
-        TopBarBand(t, state, backdrop)
+        TopBarBand(t, state, backdrop, active = pageActive)
         Layout(
             content = {
                 Box(
@@ -451,7 +455,8 @@ private fun TopBarTouchGuard(state: CollapsingTopBarState) {
 private fun TopBarBand(
     t: Th,
     state: CollapsingTopBarState,
-    backdrop: LayerBackdrop?
+    backdrop: LayerBackdrop?,
+    active: Boolean
 ) {
     val density = LocalDensity.current
     val bandHeight = with(density) {
@@ -469,16 +474,41 @@ private fun TopBarBand(
     }
     val blurBackdrop = backdrop?.takeIf { isRuntimeShaderSupported() }
 
-    // 首帧预热：等页面入场动画（整页横移 220ms + 区块入场最慢约 510ms）结束后，在空闲帧把
-    // 模糊带以 1% 透明度完整绘制一帧，提前完成 RuntimeShader 编译与离屏纹理分配。这样第一次
-    // 上滑时只需跟随滚动改 alpha，不会再在滚动首帧发生一次性初始化而卡顿。
+    // 首帧预热：等页面入场动画结束后，在空闲帧把模糊带以 1% 透明度完整绘制至少一帧，提前完成
+    // RuntimeShader 编译与离屏纹理分配。这样第一次上滑时只需跟随滚动改 alpha，不会再在滚动
+    // 首帧发生一次性初始化而卡顿。
+    //
+    // 只在当前页 active 且确实存在着色器后端时启动：页面常驻，切走后 effect 必须取消，不能在
+    // 屏外页触发编译；API 29–32（blurBackdrop == null）和用户已经折叠过（着色器已实际使用）
+    // 都无需预热。已预热或已折叠都记状态跳过，下次停留时不会重复。
     var prewarmBand by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        delay(700)
+    var prewarmDone by remember { mutableStateOf(false) }
+    var hasCollapsed by remember { mutableStateOf(false) }
+    LaunchedEffect(state) {
+        snapshotFlow { state.collapsedFraction > 0f }.collect { collapsed ->
+            if (collapsed) hasCollapsed = true
+        }
+    }
+    LaunchedEffect(active, blurBackdrop, prewarmDone, hasCollapsed) {
+        if (!active || blurBackdrop == null || prewarmDone || hasCollapsed) return@LaunchedEffect
+        delay(TopBarPrewarmDelayMillis)
+        if (state.collapsedFraction > 0f) {
+            prewarmDone = true
+            return@LaunchedEffect
+        }
+        // 先对齐到一个帧边界，再开启预热，避免在帧中途写入导致错过本帧的快照应用。
         withFrameNanos { }
         prewarmBand = true
-        withFrameNanos { }
-        prewarmBand = false
+        try {
+            // prewarmBand 的快照写入可能下一帧才参与组合 / 绘制；至少等两帧，确保完整经历一次
+            // Traversal + Draw 周期后再归零，避免第二个 withFrameNanos 在绘制前把预热帧合并跳过。
+            withFrameNanos { }
+            withFrameNanos { }
+        } finally {
+            // 700ms 内切走时 effect 被取消，也要把预热透明度恢复，防止后台页残留 1% alpha。
+            prewarmBand = false
+        }
+        prewarmDone = true
     }
 
     Box(
@@ -489,6 +519,14 @@ private fun TopBarBand(
                 // 展开态 collapsedFraction = 0，alpha = 0 时系统会跳过该离屏层，不产生模糊开销；
                 // 预热帧临时抬到 TopBarBandPrewarmAlpha 以触发一次真实绘制。
                 alpha = maxOf(state.collapsedFraction, if (prewarmBand) TopBarBandPrewarmAlpha else 0f)
+            }
+            .drawWithContent {
+                // 即使 alpha = 0 时外层离屏层仍被遍历，也在这里短路内层 drawBackdrop，
+                // 避免展开态页面滚动 / 重绘时反复在 UI 线程重录 AGSL 显示列表。节点保持常驻，
+                // 预热后着色器与离屏层继续复用；prewarmBand 帧和折叠态正常放行。
+                if (state.collapsedFraction > 0f || prewarmBand) {
+                    drawContent()
+                }
             }
             .then(
                 if (blurBackdrop != null) {

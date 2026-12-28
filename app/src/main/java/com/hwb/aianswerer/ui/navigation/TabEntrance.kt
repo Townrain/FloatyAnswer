@@ -3,10 +3,8 @@ package com.hwb.aianswerer.ui.navigation
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -21,28 +19,34 @@ import androidx.compose.ui.unit.dp
  *   -1 后退（导航指示向左滑，如 关于 → 设置）：区块从右侧 32dp 处向左滑入（从右往左进）
  *
  * 顺序：同一页内按 index 从小到大（页面从上到下）依次启动，相邻错峰 [STAGGER_MILLIS]，
- * 单项 [ITEM_DURATION_MILLIS]，线性缓动。
+ * 单项 [ITEM_DURATION_MILLIS]，线性缓动。index 0 保留给不参与入场的顶栏，
+ * 因此 index 1 的区块在入场时钟启动时立即开始，不再额外空等一个错峰周期。
  *
  * 性能取舍：
  * - 只动 translationX，不动 alpha：alpha < 1 会让每个区块各自走离屏合成，
  *   还会让外层 layerBackdrop 每帧重录底部/顶部条带；位移是渲染节点属性动画，不触发整页重绘；
- * - 位移轴为水平；
+ * - 方向由 [TabTransitionState] 的 State 提供，在绘制阶段读取，换向不会触发页面重组；
  * - CollapsingTopAppBar 不调用 tabEntrance。
  */
 internal class TabEntranceState(
-    direction: Int,
-    val itemCount: Int
+    val itemCount: Int,
+    initialProgress: Float,
+    private val directionState: State<Int>
 ) {
-    /** 页面常驻后每次被选中时改写：+1 导航指示右滑（从左往右进），-1 导航指示左滑（从右往左进）。 */
-    var direction: Int by mutableIntStateOf(direction)
+    val clock = Animatable(initialProgress)
 
-    val clock = Animatable(0f)
+    /** +1 导航指示右滑（从左往右进），-1 导航指示左滑（从右往左进）。 */
+    val direction: Int get() = directionState.value
 
+    private val animatedItemCount: Int
+        get() = (itemCount - 1).coerceAtLeast(0)
+
+    /** 最后一个参与入场的区块完成所需的时间；不含启动前的整页横移延迟。 */
     val totalDurationMillis: Int
-        get() = ITEM_DURATION_MILLIS + (itemCount - 1).coerceAtLeast(0) * STAGGER_MILLIS
+        get() = ITEM_DURATION_MILLIS + (animatedItemCount - 1).coerceAtLeast(0) * STAGGER_MILLIS
 
-    /** 该区块相对区块时钟起点的延迟（毫秒）：按页面从上到下的 index 依次递增。 */
-    fun delayMillisAt(index: Int): Int = index.coerceAtLeast(0) * STAGGER_MILLIS
+    /** 该区块相对区块时钟起点的延迟（毫秒）：index 1 为首个区块，延迟为 0。 */
+    fun delayMillisAt(index: Int): Int = (index - 1).coerceAtLeast(0) * STAGGER_MILLIS
 
     fun easedProgressAt(index: Int): Float {
         val elapsed = clock.value * totalDurationMillis

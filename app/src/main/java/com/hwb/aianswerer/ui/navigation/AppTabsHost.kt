@@ -21,9 +21,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
@@ -54,8 +56,7 @@ import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 private val TabBarHeight = 64.dp
 private val TabBarBottomGap = 12.dp
@@ -83,6 +84,8 @@ private val TabSlideEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
  * - 页面常驻：标签首次被选中后保持组合（存于 mountedTabs），之后切换只改各页外层
  *   graphicsLayer 的 translationX（0 = 当前页，±1 = 横移中的相邻页，±2 = 停靠屏外），
  *   不再销毁旧页 / 重组新页，消除点击瞬间的组合与首次绘制卡顿；跨多页跳转时被越过的页面留在屏外。
+ *   停靠屏外的页面保持组合与布局缓存，但由自定义 Layout 跳过 place：既避免阴影/外溢绘制渗出，
+ *   也让整棵子树（含滚动容器内的控件）退出键盘焦点搜索；横移结束旧页同样落回屏外不再 place。
  * - 切换分两步：先由新旧两页以整屏宽度同速横移（220ms，不做淡化）：前进时旧页向左退出、
  *   新页自右进场，后退镜像，底部浮岛保持不动；整页横移到 100ms（减速段）时，页面主要区块
  *   按页面从上到下的顺序依次入场（相邻错峰 22ms，仅 32dp 水平位移、不动 alpha、单项 190ms、
@@ -106,41 +109,71 @@ internal fun AppTabsHost(
     val saveableStateHolder = rememberSaveableStateHolder()
     val density = LocalDensity.current
     val inspection = LocalInspectionMode.current
-    var hasRenderedOnce by remember { mutableStateOf(false) }
-    SideEffect {
-        hasRenderedOnce = true
-    }
 
-    // 常驻页面：每个标签首次被选中后保持组合，之后切换只平移已录制的页面层，
-    // 不再在点击瞬间销毁旧页、重新组合并首次绘制整个新页（debug 包下这是切换卡顿的主因）。
+    // 仅用于判断“首次组合的当前页”：首屏不做区块入场，避免冷启动时卡片先偏 32dp 再滑入。
+    // 用普通数组而不是 State，SideEffect 标记完成时不会额外触发一次重组。
+    val renderedOnce = remember { booleanArrayOf(false) }
+    SideEffect { renderedOnce[0] = true }
+
+    // 转场状态机：所有 from/to/progress/方向写入都发生在点击回调或 LaunchedEffect 中，
+    // 组合阶段只读，不在 Composable 函数体里修改状态。
+    val transition = remember { TabTransitionState(selectedTab) }
     val mountedTabs = remember { mutableStateListOf(selectedTab) }
-    if (!inspection && selectedTab !in mountedTabs) mountedTabs.add(selectedTab)
-    // 横移两端与进度：selectedTab 变化时同步把 from → to、progress 归零，首帧即处于起点；
-    // 逐帧推进由 LaunchedEffect 里的 animate 写入 slideProgress（只在绘制阶段被读取，不触发重组）。
-    var fromTab by remember { mutableStateOf(selectedTab) }
-    var toTab by remember { mutableStateOf(selectedTab) }
-    var slideProgress by remember { mutableFloatStateOf(1f) }
-    if (selectedTab != toTab) {
-        fromTab = toTab
-        toTab = selectedTab
-        slideProgress = 0f
-    }
-    LaunchedEffect(toTab) {
-        if (fromTab == toTab) return@LaunchedEffect
-        if (inspection && !hasRenderedOnce) {
-            slideProgress = 1f
-        } else {
-            animate(
-                initialValue = 0f,
-                targetValue = 1f,
-                animationSpec = tween(TAB_SLIDE_MILLIS, easing = TabSlideEasing)
-            ) { value, _ -> slideProgress = value }
+    val onSelectTabState = rememberUpdatedState(onSelectTab)
+    val contentState = rememberUpdatedState(content)
+    val selectTab: (AppTab) -> Unit = remember {
+        { target ->
+            if (target != transition.currentTab) {
+                if (!inspection && target !in mountedTabs) mountedTabs.add(target)
+                // 点击回调里先准备好转场，父级 selectedTab 更新后的首帧就处于正确起点。
+                transition.prepare(target, immediate = inspection)
+            }
+            onSelectTabState.value(target)
         }
     }
-    // 入场方向由本次切换的起点/终点决定，并一直保持到下一次切换：
-    // 导航指示向右滑（ordinal 变大）→ +1，从左往右进；向左滑 → -1，从右往左进。
-    // 不能用 selectedTab 与“上一帧标签”比较：页面常驻后 previousTab 会在同一次组合里被刷新，方向会丢。
-    val entranceDirection = if (toTab.ordinal >= fromTab.ordinal) 1 else -1
+    // 稳定 lambda：页面不因 AppTabsHost 每次重组拿到新 content 实例而一起重组。
+    val stableContent: @Composable (AppTab, Dp) -> Unit = remember {
+        { tab, inset -> contentState.value(tab, inset) }
+    }
+
+    // 外部 selectedTab 变化（返回键、对话框跳转、状态恢复）也走同一状态机。
+    LaunchedEffect(selectedTab, inspection) {
+        if (selectedTab != transition.currentTab) {
+            if (!inspection && selectedTab !in mountedTabs) mountedTabs.add(selectedTab)
+            transition.prepare(selectedTab, immediate = inspection)
+        } else if (!inspection && selectedTab !in mountedTabs) {
+            mountedTabs.add(selectedTab)
+        }
+    }
+    LaunchedEffect(transition.plan, inspection) {
+        val plan = transition.plan ?: return@LaunchedEffect
+        if (inspection) {
+            transition.finish(plan)
+            return@LaunchedEffect
+        }
+        animate(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = tween(TAB_SLIDE_MILLIS, easing = TabSlideEasing)
+        ) { value, _ -> transition.onProgress(value, plan) }
+        transition.finish(plan)
+    }
+
+    // 仅当选中标签或已挂载集合变化时重建列表，避免每轮重组都 toList()。
+    val selectedTabState = rememberUpdatedState(selectedTab)
+    val pages by remember {
+        derivedStateOf {
+            val current = selectedTabState.value
+            if (inspection) {
+                listOf(current)
+            } else if (current in mountedTabs) {
+                mountedTabs.toList()
+            } else {
+                // 外部切页的首帧先把新页纳入组合，随后 LaunchedEffect 再补登记并启动转场。
+                mountedTabs + current
+            }
+        }
+    }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // Crop the page capture to the only strip the liquid-glass bar can sample. A full-screen
@@ -149,10 +182,14 @@ internal fun AppTabsHost(
             if (constraints.maxWidth <= 0 || constraints.maxHeight <= 0) {
                 null
             } else {
-                val barBottom = constraints.maxHeight - with(density) {
-                    (TabBarHeight + TabBarBottomGap + navBottom).roundToPx()
-                }
-                val barTop = barBottom - with(density) { TabBarHeight.roundToPx() }
+                // The bar sits above the navigation bar, with TabBarBottomGap between the
+                // bar's bottom edge and the navigation-bar inset. barBottom is that bottom edge
+                // (not the bar top), so captureBounds covers the whole bar plus the margin.
+                val barHeightPx = with(density) { TabBarHeight.roundToPx() }
+                val barGapPx = with(density) { TabBarBottomGap.roundToPx() }
+                val navBottomPx = with(density) { navBottom.roundToPx() }
+                val barBottom = constraints.maxHeight - navBottomPx - barGapPx
+                val barTop = barBottom - barHeightPx
                 val margin = with(density) { BackdropCaptureMargin.roundToPx() }
                 val top = (barTop - margin).coerceAtLeast(0)
                 val bottom = (barBottom + margin).coerceAtMost(constraints.maxHeight)
@@ -170,7 +207,7 @@ internal fun AppTabsHost(
             captureBounds = captureBounds
         )
         // The collapsing top band samples only the strip behind the compact bar plus overhang.
-        // Each tab gets its own capture layer inside AnimatedContent, so two pages overlapping
+        // Each tab gets its own capture layer inside the page list, so two pages overlapping
         // during a transition never write into the same offscreen texture.
         val topCaptureBounds = remember(
             density, statusTop, constraints.maxWidth, constraints.maxHeight
@@ -204,53 +241,43 @@ internal fun AppTabsHost(
         val stageWidthPx = constraints.maxWidth.toFloat()
         Box(Modifier.fillMaxSize()) {
             // 静态底板与内容层同属一个 layerBackdrop 节点：底部浮岛采集到的是“底板 + 当前页面”，
-            // 而底板位于 AnimatedContent 之外，不会随旧页面淡出。
+            // 而底板位于页面列表之外，不会随旧页面淡出。
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
                 Box(Modifier.fillMaxSize().background(tabBaseBrush))
                 // 页面层都用 graphicsLayer.translationX 平移，不会令外层 layerBackdrop 失效；
-                // 这里在绘制阶段读一次 slideProgress，让底部浮岛的采集条带随横移逐帧重录。
-                Box(Modifier.fillMaxSize().drawBehind { slideProgress }) {
-                    val pages = if (inspection) listOf(selectedTab) else mountedTabs.toList()
-                    pages.forEach { tab ->
-                        key(tab) {
-                            // 位置系数在绘制阶段求值：0 = 当前页，±1 = 横移中的相邻页，±2 = 停靠在屏外。
-                            val translationFactor: () -> Float = {
-                                val a = fromTab
-                                val b = toTab
-                                val p = slideProgress
-                                if (a == b) {
-                                    when {
-                                        tab == a -> 0f
-                                        tab.ordinal < a.ordinal -> -2f
-                                        else -> 2f
-                                    }
-                                } else {
-                                    val d = if (b.ordinal > a.ordinal) 1 else -1
-                                    when {
-                                        tab == b -> d * (1f - p)
-                                        tab == a -> -d * p
-                                        tab.ordinal < minOf(a.ordinal, b.ordinal) -> -2f
-                                        tab.ordinal > maxOf(a.ordinal, b.ordinal) -> 2f
-                                        // 跨多页跳转时被越过的页面停在屏外，不参与本次横移。
-                                        else -> 2f * d
-                                    }
-                                }
+                // 这里在绘制阶段订阅横移进度，让底部浮岛的采集条带随横移逐帧重录。
+                // 自定义 Layout：始终 measure 所有常驻页（复用布局缓存），只 place 当前页与
+                // 横移中可见的页面；未 place 的页面 isPlaced=false，自动退出焦点搜索并被释放 layer。
+                Layout(
+                    content = {
+                        pages.forEach { tab ->
+                            key(tab) {
+                                val active = tab == selectedTab && tab == transition.currentTab
+                                TabPage(
+                                    tab = tab,
+                                    active = active,
+                                    isTarget = tab == transition.currentTab,
+                                    initialEntranceCompleted = inspection ||
+                                        (!renderedOnce[0] && tab == selectedTab),
+                                    topCaptureBounds = topCaptureBounds,
+                                    tabBaseBrush = tabBaseBrush,
+                                    transition = transition,
+                                    widthPx = stageWidthPx,
+                                    bottomInset = bottomInset,
+                                    saveableStateHolder = saveableStateHolder,
+                                    content = stableContent
+                                )
                             }
-                            TabPage(
-                                tab = tab,
-                                active = tab == selectedTab,
-                                isTarget = tab == toTab,
-                                entranceDirection = entranceDirection,
-                                inspection = inspection,
-                                hasRenderedOnce = hasRenderedOnce,
-                                topCaptureBounds = topCaptureBounds,
-                                tabBaseBrush = tabBaseBrush,
-                                translationFactor = translationFactor,
-                                widthPx = stageWidthPx,
-                                bottomInset = bottomInset,
-                                saveableStateHolder = saveableStateHolder,
-                                content = content
-                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize().drawBehind { transition.backdropInvalidationKey() }
+                ) { measurables, constraints ->
+                    val placeables = measurables.map { it.measure(constraints) }
+                    layout(constraints.maxWidth, constraints.maxHeight) {
+                        placeables.forEachIndexed { index, placeable ->
+                            if (transition.isPagePlaced(pages[index])) {
+                                placeable.place(0, 0)
+                            }
                         }
                     }
                 }
@@ -258,7 +285,7 @@ internal fun AppTabsHost(
             LiquidGlassTabBar(
                 t = t,
                 selectedTab = selectedTab,
-                onSelectTab = onSelectTab,
+                onSelectTab = selectTab,
                 backdrop = backdrop,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -272,19 +299,17 @@ internal fun AppTabsHost(
 /**
  * 单个常驻标签页：持有按 tab 隔离的顶部采集层 / topBackdrop 与区块进场时钟。
  * 外层 [graphicsLayer] 只改 translationX 做整页横移，页面内容不参与重组、重排或重录；
- * 只有“成为当前页”（[active] 变 true）时才重启区块错峰入场时钟。
+ * 只有“成为当前页”（[active] 变 true）时才启动区块错峰入场，非活动页隔离焦点与无障碍语义。
  */
 @Composable
 private fun TabPage(
     tab: AppTab,
     active: Boolean,
     isTarget: Boolean,
-    entranceDirection: Int,
-    inspection: Boolean,
-    hasRenderedOnce: Boolean,
+    initialEntranceCompleted: Boolean,
     topCaptureBounds: IntRect?,
     tabBaseBrush: Brush,
-    translationFactor: () -> Float,
+    transition: TabTransitionState,
     widthPx: Float,
     bottomInset: Dp,
     saveableStateHolder: SaveableStateHolder,
@@ -310,39 +335,57 @@ private fun TabPage(
         captureBounds = topCaptureBounds
     )
     val entrance = remember {
+        val directionState = derivedStateOf { transition.directions[tab.ordinal] }
         TabEntranceState(
-            direction = entranceDirection,
-            itemCount = tab.entranceItemCount()
+            itemCount = tab.entranceItemCount(),
+            initialProgress = if (initialEntranceCompleted) 1f else 0f,
+            directionState = directionState
         )
     }
-    val latestDirection by rememberUpdatedState(entranceDirection)
-    // 页面常驻：首次挂载即当前页，之后每次被选中各触发一次进场。
+    val firstActivationHandled = remember { booleanArrayOf(initialEntranceCompleted) }
+    // 页面常驻：首次挂载为当前页时直接显示完成态；之后每次被选中各触发一次进场。
+    // 重入前由下面的非活动 effect 在退场结束后把时钟复位到 0，首帧不再按旧 1f 绘制。
     LaunchedEffect(active) {
         if (!active) return@LaunchedEffect
-        entrance.direction = latestDirection
-        if (inspection && !hasRenderedOnce) {
-            // 静态 Compose Preview 直接显示进场完成后的页面，避免截图错位。
-            entrance.clock.snapTo(1f)
+        if (firstActivationHandled[0]) {
+            firstActivationHandled[0] = false
+            return@LaunchedEffect
+        }
+        val current = entrance.clock.value
+        // 快速点回且尚未复位时若已完整入场，直接保持完成态，避免无意义地跳回 0。
+        if (current >= 1f) return@LaunchedEffect
+        val spec = if (current > 0f) {
+            // 快速点回且退场复位尚未发生：从当前时钟进度继续，不重新等 100ms。
+            tween<Float>(
+                durationMillis = ((1f - current) * entrance.totalDurationMillis).toInt().coerceAtLeast(1),
+                easing = LinearEasing
+            )
         } else {
-            entrance.clock.snapTo(0f)
-            // 整页横移进入减速段时启动从上到下的区块依次入场。
-            delay(TabEntranceState.START_DELAY_MILLIS.toLong())
-            entrance.clock.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = entrance.totalDurationMillis,
-                    easing = LinearEasing
-                )
+            // delayMillis 会随系统 MotionDurationScale 一起缩放；系统关闭动画时整段直接完成。
+            tween<Float>(
+                durationMillis = entrance.totalDurationMillis,
+                delayMillis = TabEntranceState.START_DELAY_MILLIS,
+                easing = LinearEasing
             )
         }
+        entrance.clock.animateTo(targetValue = 1f, animationSpec = spec)
     }
+    LaunchedEffect(active) {
+        if (active) return@LaunchedEffect
+        // 等整页横移结束、页面完全移出视口后再复位，避免退场过程中内容跳 32dp。
+        snapshotFlow { transition.isTransitioning }.first { !it }
+        entrance.clock.snapTo(0f)
+    }
+    val isolationModifier = Modifier.isolateTabPageWhenInactive(!active)
     Box(
         Modifier
             .fillMaxSize()
+            .then(isolationModifier)
             .zIndex(if (isTarget) 1f else 0f)
-            .graphicsLayer { translationX = translationFactor() * widthPx }
+            .graphicsLayer { translationX = transition.offsetOf(tab) * widthPx }
     ) {
         CompositionLocalProvider(
+            LocalTabPageActive provides active,
             LocalTabEntrance provides entrance,
             LocalTopBarBackdrop provides topBackdrop
         ) {

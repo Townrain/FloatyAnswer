@@ -1,0 +1,182 @@
+package com.hwb.aianswerer.ui.navigation
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.math.abs
+
+/**
+ * 一次整页横移的不可变计划。
+ *
+ * [start] / [end] 按 [AppTab.ordinal] 存每个页面的位移系数（0 = 当前页，±1 = 横移中的相邻页，
+ * ±2 = 停靠屏外）。计划替换后旧动画会被取消，新动画从当前屏幕位置继续，避免快速连点时闪回。
+ */
+internal class TabSlidePlan(
+    val old: AppTab,
+    val target: AppTab,
+    val direction: Int,
+    val start: FloatArray,
+    val end: FloatArray
+)
+
+/**
+ * 标签页横移状态机。
+ *
+ * 只在回调/effect 中写状态；组合阶段只读取，不产生副作用。
+ * 页面位移只在绘制阶段通过 [offsetOf] 读取 [progress]，且未参与本次横移的页面不订阅
+ * [progress]，因此逐帧动画不会触发页面重组。
+ */
+@Stable
+internal class TabTransitionState(initialTab: AppTab) {
+
+    /** 当前选中的目标页；横移过程中始终指向本次切换的目标。 */
+    var currentTab: AppTab by mutableStateOf(initialTab)
+        private set
+
+    /** 正在执行的横移计划；null 表示已停靠。 */
+    var plan: TabSlidePlan? by mutableStateOf(null)
+        private set
+
+    /** 当前计划的线性进度；只在绘制阶段被移动中的页面读取。 */
+    var progress: Float by mutableFloatStateOf(1f)
+        private set
+
+    /**
+     * 每个标签最近一次作为目标页时的入场方向。只更新本次目标页，退场页保持原方向，
+     * 避免旧页入场尚未结束就切走时，剩余区块朝新方向折返。
+     */
+    val directions = mutableStateListOf(*Array(AppTab.entries.size) { 1 })
+
+    /**
+     * 准备切到 [target]。
+     *
+     * @param immediate 预览/检查模式直接落位，不启动横移动画。
+     */
+    fun prepare(target: AppTab, immediate: Boolean = false) {
+        if (target == currentTab) return
+        val old = currentTab
+        val direction = if (target.ordinal > old.ordinal) 1 else -1
+        val previousPlan = plan
+        // 横移中途点回刚刚退场的旧页：页面滑动方向反转，但旧页区块入场可能尚未结束，
+        // 保留它原来的入场方向，避免区块在屏幕上从一侧瞬间跳到另一侧。
+        if (previousPlan?.old != target) {
+            directions[target.ordinal] = direction
+        }
+        if (immediate) {
+            currentTab = target
+            plan = null
+            progress = 1f
+            return
+        }
+
+        // 以“当前已选中的目标页”为退场页：它此刻可能停在半路（快速连点），
+        // 新计划必须从它当前的实际位移接续，而不是从 0 重新开始。
+        val oldOffset = offsetOf(old)
+        val targetOffset = offsetOf(target)
+        val start = FloatArray(AppTab.entries.size)
+        val end = FloatArray(AppTab.entries.size)
+
+        AppTab.entries.forEach { tab ->
+            end[tab.ordinal] = when {
+                tab == target -> 0f
+                tab == old -> -direction.toFloat()
+                tab.ordinal < minOf(old.ordinal, target.ordinal) -> -2f
+                tab.ordinal > maxOf(old.ordinal, target.ordinal) -> 2f
+                // 跨多页跳转时被越过的页面停在与入场方向相同的一侧，不横穿屏幕；
+                // 动画结束后再在屏外统一停靠到 ±2。
+                else -> 2f * direction
+            }
+        }
+
+        AppTab.entries.forEach { tab ->
+            val current = offsetOf(tab)
+            start[tab.ordinal] = when {
+                tab == target -> when {
+                    // 目标页本来就可见（例如切页中途点回上一页）：从当前可见位置继续。
+                    abs(targetOffset) <= 1f -> targetOffset
+                    // 目标页停在入场一侧的屏外：紧贴退场页当前边缘入场，避免中间露底。
+                    targetOffset * direction > 0f -> oldOffset + direction
+                    // 目标页停在另一侧屏外：直接换到入场侧边缘（全程屏外，无可见跳变）。
+                    else -> direction.toFloat()
+                }
+                tab == old -> current
+                // 已经在屏外的页面直接停到新的屏外位置，避免从一侧横穿到另一侧。
+                abs(current) >= 1f -> end[tab.ordinal]
+                else -> current
+            }
+        }
+
+        // 先写计划参数再挂 plan，保证读取方看到自洽的一帧。
+        currentTab = target
+        progress = 0f
+        plan = TabSlidePlan(
+            old = old,
+            target = target,
+            direction = direction,
+            start = start,
+            end = end
+        )
+    }
+
+    fun onProgress(value: Float, plan: TabSlidePlan) {
+        if (this.plan !== plan) return
+        progress = value
+    }
+
+    /** 动画完成：当前页归零，其余页面统一停靠到 ±2。 */
+    fun finish(plan: TabSlidePlan) {
+        if (this.plan !== plan) return
+        currentTab = plan.target
+        this.plan = null
+        progress = 1f
+    }
+
+    /**
+     * 页面位移系数。只在绘制阶段调用：参与本次横移的页面读取 [progress]，
+     * 其余页面直接返回常量 ±2，不会随逐帧进度失效。
+     */
+    fun offsetOf(tab: AppTab): Float {
+        val activePlan = plan ?: return settledOffset(tab)
+        val start = activePlan.start[tab.ordinal]
+        val end = activePlan.end[tab.ordinal]
+        if (start == end) return end
+        val p = progress
+        return start + (end - start) * p
+    }
+
+    /**
+     * 供底部浮岛采集层在绘制阶段读取：横移中订阅逐帧进度，停靠后只订阅 plan 变化，
+     * 让采集条带随页面移动逐帧重录。
+     */
+    fun backdropInvalidationKey(): Float {
+        val activePlan = plan ?: return 1f
+        return progress
+    }
+
+    val isTransitioning: Boolean get() = plan != null
+
+    /**
+     * 该页是否需要在布局阶段被放置。
+     *
+     * 只 place 当前页与横移中仍可见的页面；停靠在屏外（逻辑位移 ±2）的页面保持组合与布局缓存，
+     * 但不 place：Compose 的 1D/2D 焦点搜索要求 `layoutNode.isPlaced`，未放置页面的所有
+     * FocusTarget（包括内部滚动容器的 FocusTarget 屏障下的按钮、开关、输入框）会自然退出
+     * Tab/方向键遍历，同时释放离屏 layer、不再参与绘制。
+     */
+    fun isPagePlaced(tab: AppTab): Boolean {
+        val activePlan = plan ?: return tab == currentTab
+        if (tab == activePlan.old || tab == activePlan.target) return true
+        val start = activePlan.start[tab.ordinal]
+        val end = activePlan.end[tab.ordinal]
+        return abs(start) < 2f || abs(end) < 2f
+    }
+
+    private fun settledOffset(tab: AppTab): Float = when {
+        tab == currentTab -> 0f
+        tab.ordinal < currentTab.ordinal -> -2f
+        else -> 2f
+    }
+}
