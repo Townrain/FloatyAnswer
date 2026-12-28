@@ -27,12 +27,14 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.drawWithContent
@@ -65,6 +67,7 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.progressiveBlur
 import com.kyant.backdrop.isRenderEffectSupported
 import com.kyant.backdrop.isRuntimeShaderSupported
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -74,6 +77,9 @@ internal val TopBarBandOverhang = 16.dp
 internal val TopBarBackdropExtra = 12.dp
 private val TopBarTitlePadding = 24.dp
 private val TopBarTitleBlurRadius = 8.dp
+
+/** 预热帧的透明度：足够触发一次完整绘制（含 AGSL 模糊），肉眼不可见。 */
+private const val TopBarBandPrewarmAlpha = 0.01f
 
 /** The page content is captured behind this backdrop, never the top bar itself. */
 internal val LocalTopBarBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
@@ -279,9 +285,6 @@ internal fun CollapsingTopAppBar(
     largeTitleContent: (@Composable () -> Unit)? = null,
     titleBlurRadius: Dp = TopBarTitleBlurRadius
 ) {
-    val bandActive by remember(state) {
-        derivedStateOf { state.collapsedFraction > 0.001f }
-    }
     val smallTitleVisible by remember(state) {
         derivedStateOf { state.collapsedFraction * 3f >= 1f }
     }
@@ -308,9 +311,9 @@ internal fun CollapsingTopAppBar(
         modifier
             .fillMaxWidth()
     ) {
-        if (bandActive) {
-            TopBarBand(t, state, backdrop)
-        }
+        // 顶部模糊带常驻组合：展开态由外层 alpha 隐藏。此前用 if (bandActive) 按需插入，
+        // 首次上滑那一帧才首次编译 AGSL 着色器并分配离屏层，滚动启动会“顿一下”。
+        TopBarBand(t, state, backdrop)
         Layout(
             content = {
                 Box(
@@ -465,11 +468,28 @@ private fun TopBarBand(
         )
     }
     val blurBackdrop = backdrop?.takeIf { isRuntimeShaderSupported() }
+
+    // 首帧预热：等页面入场动画（整页横移 220ms + 区块入场最慢约 510ms）结束后，在空闲帧把
+    // 模糊带以 1% 透明度完整绘制一帧，提前完成 RuntimeShader 编译与离屏纹理分配。这样第一次
+    // 上滑时只需跟随滚动改 alpha，不会再在滚动首帧发生一次性初始化而卡顿。
+    var prewarmBand by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(700)
+        withFrameNanos { }
+        prewarmBand = true
+        withFrameNanos { }
+        prewarmBand = false
+    }
+
     Box(
         Modifier
             .fillMaxWidth()
             .height(bandHeight)
-            .graphicsLayer { alpha = state.collapsedFraction }
+            .graphicsLayer {
+                // 展开态 collapsedFraction = 0，alpha = 0 时系统会跳过该离屏层，不产生模糊开销；
+                // 预热帧临时抬到 TopBarBandPrewarmAlpha 以触发一次真实绘制。
+                alpha = maxOf(state.collapsedFraction, if (prewarmBand) TopBarBandPrewarmAlpha else 0f)
+            }
             .then(
                 if (blurBackdrop != null) {
                     Modifier.drawBackdrop(
