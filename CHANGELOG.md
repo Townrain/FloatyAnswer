@@ -2,6 +2,23 @@
 
 All notable changes to FloatyAnswer will be documented in this file.
 
+## [1.9.0] - 2026-12-28
+
+### Added
+- **Redesigned 4-tab Liquid Glass architecture**: restructured the bottom navigation tabs to Home / Models / Extensions / Settings and moved About into a slide-in subpage from the Settings top bar; embedded provider management, web search, and MCP server configuration directly into in-tab screens and unified full-screen slide-in detail subpages with hierarchical back-stack handling
+- **Pipeline-oriented Home screen**: replaced the static status card and floating bottom CTA with a top Hero start/stop card (with live capture/model/search summary and a compact scrolled top-bar CTA), channel-aware dynamic environment readiness checks, and expandable `01 Capture / 02 Models & Modes / 03 Extensions` pipeline cards
+- **5-level reasoning effort & Window B quick-bar customization**: upgraded global reasoning effort to 5 levels (`off / low / medium / high / max`, with automatic legacy boolean migration), exposed global LLM Temperature in Home drawer 02, and added persistent 6-item visibility customization for the long-press floating quick panel (Window B)
+- **4-segment Settings & live floating sandbox**: organized Settings into `Float / Output / Theme / Advanced` with a live floating window preview canvas (light/dark paper background toggle, 3 quick presets, and animated long-press progress ring), in-app language switching (`zh / en`), 11-language output picker, all 5 connection & concurrency diagnostics, and safe temp-cache cleanup preserving `cacheDir/logs`
+- **Direct LLM/VLM slot assignment & cross-provider disambiguation**: added inline primary (`LLM`) and vision (`VLM`) assignment buttons per model row inside `ProviderDetailPage`, persisted `llm_provider_id` and `vlm_provider_id` in `ProviderConfigResolver` to disambiguate duplicate model IDs across providers, and enabled keyless local Ollama routing
+- **Extensible generic MCP client interface**: added `com.hwb.aianswerer.mcp` (`McpClient`, `McpRegistry`, `McpServerStorage` with encrypted token storage, `McpModels`) and inline MCP server / per-tool management UI in `ExtensionsPage` and `McpServerDetailPage`
+
+### Changed
+- **Refreshed 8 built-in theme presets**: aligned theme presets with the v1.9 palette (`deep_cream` default) with automatic luminance-based foreground contrast, keeping long-press JSON export and custom JSON import
+- **Live cross-tab storage synchronization**: `ProviderStorage` and `WebSearchStorage` writes now bump `ConfigRevision` so inline subpage edits propagate immediately across Home, Models, and Extensions
+
+### Quality
+- Full unit suite: 1,125 tests (1,027 passed, 98 skipped, 0 failures); verified `lintDebug` and signed `assembleRelease`
+
 ## [1.8.4] - 2026-12-28
 
 ### Fixed
