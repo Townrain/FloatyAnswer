@@ -40,7 +40,9 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -48,6 +50,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,6 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.contrastOnColor
 
 // =============================================================================
 // Shared tonal helpers derived from Th (so every theme stays consistent)
@@ -242,6 +247,8 @@ internal fun <T> V19SegmentedBar(
     val innerShape = RoundedCornerShape(if (compact) 8.dp else 9.dp)
     val pad = if (compact) 2.5.dp else 3.dp
     val indicatorColor = if (usePrimaryContainer) t.pc else t.solidCardSurface()
+    val density = LocalDensity.current
+    var rowHeightPx by remember { mutableIntStateOf(0) }
 
     BoxWithConstraints(
         modifier
@@ -257,20 +264,26 @@ internal fun <T> V19SegmentedBar(
             animationSpec = spring(dampingRatio = 0.82f, stiffness = 500f),
             label = "v19SegOffset"
         )
-        Box(
+        if (rowHeightPx > 0) {
+            Box(
+                Modifier
+                    .offset(x = indicatorOffset)
+                    .width(segWidth)
+                    .height(with(density) { rowHeightPx.toDp() })
+                    .clip(innerShape)
+                    .background(indicatorColor)
+                    .border(
+                        width = 0.5.dp,
+                        color = if (usePrimaryContainer) t.p.copy(alpha = 0.42f) else t.hairlineBorder(),
+                        shape = innerShape
+                    )
+            )
+        }
+        Row(
             Modifier
-                .offset(x = indicatorOffset)
-                .width(segWidth)
-                .matchParentSize()
-                .clip(innerShape)
-                .background(indicatorColor)
-                .border(
-                    width = 0.5.dp,
-                    color = if (usePrimaryContainer) t.p.copy(alpha = 0.28f) else t.hairlineBorder(),
-                    shape = innerShape
-                )
-        )
-        Row(Modifier.fillMaxWidth()) {
+                .fillMaxWidth()
+                .onSizeChanged { rowHeightPx = it.height }
+        ) {
             options.forEach { opt ->
                 val isSelected = opt.value == selected
                 val labelColor by animateColorAsState(
@@ -575,7 +588,7 @@ internal fun V19ActionButton(
     }
     val fg = when {
         !enabled -> t.osv.copy(alpha = 0.5f)
-        primary -> Color.White
+        primary -> t.p.contrastOnColor()
         danger -> t.err
         else -> t.ob
     }

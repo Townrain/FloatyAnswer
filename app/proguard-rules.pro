@@ -43,11 +43,14 @@
 # 仅保护应用自身的 Gson 序列化/反序列化模型类，允许 R8 裁剪其余逻辑
 -keep class com.hwb.aianswerer.api.** { *; }
 -keep class com.hwb.aianswerer.config.** { *; }
+-keep class com.hwb.aianswerer.mcp.** { *; }
 -keep class com.hwb.aianswerer.models.** { *; }
 -keep class com.hwb.aianswerer.providers.** { *; }
 -keep class com.hwb.aianswerer.ui.theme.CustomThemeDefinition { *; }
 -keep class com.hwb.aianswerer.ui.theme.SerializableThemeColors { *; }
 
+-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
+-keep class * extends com.google.gson.reflect.TypeToken
 -keep class * implements com.google.gson.TypeAdapterFactory
 -keep class * implements com.google.gson.JsonSerializer
 -keep class * implements com.google.gson.JsonDeserializer

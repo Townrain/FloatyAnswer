@@ -124,4 +124,19 @@ class MaintenanceSecurityRegressionTest {
             buildUrl.invoke(DynamicApiClient, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini")
         )
     }
+
+    @Test
+    fun `production sources never use anonymous TypeToken subclasses fragile under R8 full mode`() {
+        val roots = listOf(File("src/main/java"), File("app/src/main/java"))
+        val srcRoot = roots.firstOrNull { it.exists() } ?: error("找不到 src/main/java")
+        val offenders = srcRoot.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .filter { it.readText().contains(Regex("""object\s*:\s*(?:com\.google\.gson\.reflect\.)?TypeToken\s*<""")) }
+            .map { it.name }
+            .toList()
+        assertTrue(
+            "禁止在生产代码中使用匿名 TypeToken<...> 子类（R8 full mode 下会丢泛型签名导致启动闪退），请改用 TypeToken.getParameterized(...)，违规文件: $offenders",
+            offenders.isEmpty()
+        )
+    }
 }

@@ -47,6 +47,7 @@ import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.contrastOnColor
 
 private val REASONING_CHOICES = listOf(
     "" to "跟随全局",
@@ -233,7 +234,7 @@ internal fun EditableModelRow(
                         style = TextStyle(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (isActiveLlm) Color.White else t.osv
+                            color = if (isActiveLlm) t.p.contrastOnColor() else t.osv
                         )
                     )
                 }

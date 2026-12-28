@@ -211,7 +211,7 @@ object ThemeManager {
 
         // 8. 先存后改 — 序列化 + 写盘成功后才 mutate 内存 map，避免半应用状态造成内存与持久化不一致
         val updatedList = customThemes.values.toList() + finalDef
-        val type = object : TypeToken<List<CustomThemeDefinition>>() {}.type
+        val type = TypeToken.getParameterized(List::class.java, CustomThemeDefinition::class.java).type
         val json = try { gson.toJson(updatedList, type) }
             catch (e: Exception) { return ImportResult.Error("主题序列化失败：${e.message}") }
         try {
@@ -310,7 +310,7 @@ object ThemeManager {
             AppConfig.saveCustomThemes("")
             return
         }
-        val type = object : TypeToken<List<CustomThemeDefinition>>() {}.type
+        val type = TypeToken.getParameterized(List::class.java, CustomThemeDefinition::class.java).type
         val json = try { gson.toJson(customThemes.values.toList(), type) } catch (_: Exception) { "" }
         AppConfig.saveCustomThemes(json)
     }
@@ -319,7 +319,7 @@ object ThemeManager {
         val json = AppConfig.getCustomThemes()
         if (json.isBlank()) return
         try {
-            val type = object : TypeToken<List<CustomThemeDefinition>>() {}.type
+            val type = TypeToken.getParameterized(List::class.java, CustomThemeDefinition::class.java).type
             val list: List<CustomThemeDefinition> = gson.fromJson(json, type) ?: emptyList()
             list.forEach { def ->
                 // 跳过老化主题记录（深层颜色字段为 0 或超 ARGB 范围）

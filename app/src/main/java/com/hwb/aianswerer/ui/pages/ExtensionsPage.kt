@@ -83,6 +83,7 @@ import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.contrastOnColor
 
 @Preview(showSystemUi = true, showBackground = true, name = "扩展 v1.9 — Light")
 @Composable private fun ExtensionsLightPreview() = Themed(LH) { t ->
@@ -307,7 +308,10 @@ fun ExtensionsPage(
                                             ) {
                                                 Text(
                                                     row.entry.name.take(1).uppercase(),
-                                                    style = DW.LabelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                                                    style = DW.LabelLarge.copy(
+                                                        color = if (row.enabled) t.p.contrastOnColor() else Color.White,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
                                                 )
                                             }
                                             Box(
@@ -444,7 +448,10 @@ fun ExtensionsPage(
                                         ) {
                                             Text(
                                                 server.name.take(1).uppercase(),
-                                                style = DW.LabelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                                                style = DW.LabelLarge.copy(
+                                                    color = if (server.enabled) t.p.contrastOnColor() else Color.White,
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             )
                                         }
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {

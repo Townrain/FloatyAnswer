@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -199,6 +200,16 @@ private fun AboutRow(t: Th, label: String, value: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, style = DW.BodySmall.copy(color = t.osv))
-        Text(value, style = DW.BodySmall.copy(color = t.ob, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium))
+        Spacer(Modifier.width(16.dp))
+        Text(
+            value,
+            style = DW.BodySmall.copy(
+                color = t.ob,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.End
+            ),
+            modifier = Modifier.weight(1f)
+        )
     }
 }

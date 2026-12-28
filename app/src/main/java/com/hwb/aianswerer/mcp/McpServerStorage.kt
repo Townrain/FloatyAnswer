@@ -19,7 +19,10 @@ object McpServerStorage {
     private const val KEY_MCP_TOKEN_PREFIX = "mcp_token_"
 
     private val gson = Gson()
-    private val serverListType = object : TypeToken<List<McpServerConfig>>() {}.type
+    private val serverListType = TypeToken.getParameterized(
+        List::class.java,
+        McpServerConfig::class.java
+    ).type
 
     fun getServers(): List<McpServerConfig> {
         return try {
