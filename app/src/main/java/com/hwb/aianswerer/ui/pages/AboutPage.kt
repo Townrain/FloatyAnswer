@@ -52,18 +52,15 @@ import com.hwb.aianswerer.ui.theme.*
 // =============================================================================
 @Composable
 fun AboutPage(t: Th, bottomInset: Dp = 0.dp) {
-    val bgGradient = Brush.linearGradient(
-        listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
-        start = Offset(0f, 0f), end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
-    )
-
     val scrollState = rememberScrollState()
     val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 46.dp)
     val topBackdrop = LocalTopBarBackdrop.current
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 16.dp
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop).background(bgGradient)) {
+        // 背景渐变由 AppTabsHost 共享静态底板常驻绘制；页面根节点保持透明，整页横移时不会出现底色接缝。
+        // 顶部采集层在 AppTabsHost 中通过 topBackdrop.onDraw 先补画同款渐变再录页面内容。
+        Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop)) {
             Column(
                 Modifier.fillMaxSize()
                     .collapsingTopBarNestedScroll(topBarState)
@@ -150,7 +147,7 @@ fun AboutPage(t: Th, bottomInset: Dp = 0.dp) {
             title = "关于",
             state = topBarState,
             backdrop = topBackdrop,
-            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f).tabEntrance(0)
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f)
         )
     }
 }
