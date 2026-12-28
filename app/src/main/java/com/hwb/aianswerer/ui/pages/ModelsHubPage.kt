@@ -30,7 +30,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -69,6 +68,8 @@ fun ModelsHubPage(
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 12.dp
     Box(Modifier.fillMaxSize()) {
+        // 独立预览（无 AppTabsHost 提供 topBackdrop）时补画同款渐变底板；真实 App 内由共享底板绘制，不重复。
+        PageBackground(topBackdrop, t)
         // 背景渐变由 AppTabsHost 共享静态底板常驻绘制；页面根节点保持透明，整页横移时不会出现底色接缝。
         // 顶部采集层在 AppTabsHost 中通过 topBackdrop.onDraw 先补画同款渐变再录页面内容。
         Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop)) {

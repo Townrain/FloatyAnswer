@@ -28,6 +28,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +48,8 @@ import com.hwb.aianswerer.ScreenReaderService
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.ConfigRevision
+import com.hwb.aianswerer.ui.navigation.LocalTabPageActive
 import com.hwb.aianswerer.ui.theme.*
 
 @Composable
@@ -59,12 +62,40 @@ internal fun CaptureModeCard(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPreview = LocalInspectionMode.current
+    val pageActive = LocalTabPageActive.current
+    // 只在主页活动时订阅配置修订号：失活期间其他页面的写入不会让屏外卡片重组。
+    val configRevision = if (pageActive) ConfigRevision.current else 0
+    // 记录本卡片自己写入后的修订号：本地选择已即时生效，跳过回读避免“降级 VLM”在配置不完整时被重置。
+    val handledRevision = remember { mutableIntStateOf(-1) }
     var isAccessibilityEnabled by remember {
         mutableStateOf(if (isPreview) false else runCatching { ScreenReaderService.isAccessibilityServiceEnabled(context) }.getOrDefault(false))
     }
     val shizukuStatus by ShizukuManager.status.collectAsState()
     var vlmFallbackEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
     var vlmConfigured by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionConfigValid()) }
+
+    fun writeConfig(block: () -> Unit) {
+        block()
+        handledRevision.intValue = ConfigRevision.current
+    }
+
+    // 切回主页时刷新系统状态与 VLM 状态（常驻页面切 Tab 不会触发 Activity ON_RESUME）。
+    LaunchedEffect(pageActive) {
+        if (isPreview || !pageActive) return@LaunchedEffect
+        isAccessibilityEnabled = ScreenReaderService.isAccessibilityServiceEnabled(context)
+        ShizukuManager.refreshStatus(context)
+        vlmFallbackEnabled = AppConfig.isVisionEnabled()
+        vlmConfigured = AppConfig.isVisionConfigValid()
+        handledRevision.intValue = ConfigRevision.current
+    }
+
+    // 主页活动期间响应外部配置写入（如悬浮窗快捷面板切换 visionEnabled）；本卡片自己的写入跳过回读。
+    LaunchedEffect(configRevision) {
+        if (isPreview || !pageActive || configRevision == handledRevision.intValue) return@LaunchedEffect
+        vlmFallbackEnabled = AppConfig.isVisionEnabled()
+        vlmConfigured = AppConfig.isVisionConfigValid()
+        handledRevision.intValue = ConfigRevision.current
+    }
 
     // Re-check accessibility status when returning from system settings
     DisposableEffect(lifecycleOwner) {
@@ -105,7 +136,7 @@ internal fun CaptureModeCard(
                             return@SelectChip
                         }
                         shizukuMode.value = false
-                        AppConfig.saveShizukuMode(false)
+                        writeConfig { AppConfig.saveShizukuMode(false) }
                     }
                 }
                 Box(Modifier.weight(1f)) {
@@ -121,7 +152,7 @@ internal fun CaptureModeCard(
                             return@SelectChip
                         }
                         shizukuMode.value = true
-                        AppConfig.saveShizukuMode(true)
+                        writeConfig { AppConfig.saveShizukuMode(true) }
                         ShizukuManager.refreshStatus(context)
                         vlmFallbackEnabled = AppConfig.isVisionEnabled()
                         vlmConfigured = AppConfig.isVisionConfigValid()
@@ -155,10 +186,12 @@ internal fun CaptureModeCard(
                                         return@SelectChip
                                     }
                                     captureMode.value = mode
-                                    AppConfig.saveCaptureMode(
-                                        if (mode == "屏幕读取") AppConfig.CAPTURE_MODE_ACCESSIBILITY
-                                        else AppConfig.CAPTURE_MODE_SCREENSHOT
-                                    )
+                                    writeConfig {
+                                        AppConfig.saveCaptureMode(
+                                            if (mode == "屏幕读取") AppConfig.CAPTURE_MODE_ACCESSIBILITY
+                                            else AppConfig.CAPTURE_MODE_SCREENSHOT
+                                        )
+                                    }
                                     isAccessibilityEnabled = ScreenReaderService.isAccessibilityServiceEnabled(context)
                                 }
                             }
@@ -248,14 +281,14 @@ internal fun CaptureModeCard(
                     Box(Modifier.weight(1f)) {
                         SelectChip("降级 VLM", selected = vlmFallbackEnabled, t) {
                             vlmFallbackEnabled = true
-                            AppConfig.saveVisionEnabled(true)
+                            writeConfig { AppConfig.saveVisionEnabled(true) }
                             vlmConfigured = AppConfig.isVisionConfigValid()
                         }
                     }
                     Box(Modifier.weight(1f)) {
                         SelectChip("降级 OCR", selected = !vlmFallbackEnabled, t) {
                             vlmFallbackEnabled = false
-                            AppConfig.saveVisionEnabled(false)
+                            writeConfig { AppConfig.saveVisionEnabled(false) }
                         }
                     }
                 }

@@ -2,6 +2,12 @@ package com.hwb.aianswerer.config
 
 import android.content.Context
 object AppConfig {
+    // 配置写入统一入口：成功写入后推进 ConfigRevision，供常驻页面观察并刷新本地快照。
+    private inline fun write(block: () -> Unit) {
+        block()
+        ConfigRevision.bump()
+    }
+
     // ── Storage init ──
     fun init(context: Context) = ConfigStorage.init(context)
     fun initSecurePrefs(context: Context) = ConfigStorage.initSecurePrefs(context)
@@ -28,102 +34,102 @@ object AppConfig {
     const val QUICK_BUTTON_LAYOUT_HORIZONTAL = ConfigStorage.QUICK_BUTTON_LAYOUT_HORIZONTAL
 
     // ── API ──
-    fun saveApiUrl(url: String) = ApiConfig.saveApiUrl(url)
+    fun saveApiUrl(url: String) = write { ApiConfig.saveApiUrl(url) }
     fun getApiUrl(): String = ApiConfig.getApiUrl()
-    fun saveApiKey(key: String) = ApiConfig.saveApiKey(key)
+    fun saveApiKey(key: String) = write { ApiConfig.saveApiKey(key) }
     fun getApiKey(): String = ApiConfig.getApiKey()
-    fun saveModelName(model: String) = ApiConfig.saveModelName(model)
+    fun saveModelName(model: String) = write { ApiConfig.saveModelName(model) }
     fun getModelName(): String = ApiConfig.getModelName()
     fun isApiConfigValid(url: String = getApiUrl(), key: String = getApiKey(), model: String = getModelName()): Boolean = ApiConfig.isApiConfigValid(url, key, model)
-    fun saveLlmTemperature(t: Double) = ApiConfig.saveLlmTemperature(t)
+    fun saveLlmTemperature(t: Double) = write { ApiConfig.saveLlmTemperature(t) }
     fun getLlmTemperature(): Double = ApiConfig.getLlmTemperature()
-    fun saveReasoningEffort(enabled: Boolean) = ApiConfig.saveReasoningEffort(enabled)
+    fun saveReasoningEffort(enabled: Boolean) = write { ApiConfig.saveReasoningEffort(enabled) }
     fun getReasoningEffort(): String? = ApiConfig.getReasoningEffort()
     fun isParallelModeEnabled(): Boolean = ApiConfig.isParallelModeEnabled()
-    fun saveParallelMode(enabled: Boolean) = ApiConfig.saveParallelMode(enabled)
+    fun saveParallelMode(enabled: Boolean) = write { ApiConfig.saveParallelMode(enabled) }
     fun getMaxConcurrency(): Int = ApiConfig.getMaxConcurrency()
-    fun saveMaxConcurrency(count: Int) = ApiConfig.saveMaxConcurrency(count)
-    fun saveCustomSystemPrompt(text: String) = ApiConfig.saveCustomSystemPrompt(text)
+    fun saveMaxConcurrency(count: Int) = write { ApiConfig.saveMaxConcurrency(count) }
+    fun saveCustomSystemPrompt(text: String) = write { ApiConfig.saveCustomSystemPrompt(text) }
     fun getCustomSystemPrompt(): String = ApiConfig.getCustomSystemPrompt()
-    fun saveCustomVLMPrompt(text: String) = ApiConfig.saveCustomVLMPrompt(text)
+    fun saveCustomVLMPrompt(text: String) = write { ApiConfig.saveCustomVLMPrompt(text) }
     fun getCustomVLMPrompt(): String = ApiConfig.getCustomVLMPrompt()
 
     // ── Vision ──
     fun isVisionEnabled(): Boolean = VisionConfig.isVisionEnabled()
     fun isVisionConfigValid(): Boolean = VisionConfig.isVisionConfigValid()
-    fun saveVisionEnabled(enabled: Boolean) = VisionConfig.saveVisionEnabled(enabled)
+    fun saveVisionEnabled(enabled: Boolean) = write { VisionConfig.saveVisionEnabled(enabled) }
     fun getVisionProviderId(): String = VisionConfig.getVisionProviderId()
-    fun saveVisionProviderId(id: String) = VisionConfig.saveVisionProviderId(id)
+    fun saveVisionProviderId(id: String) = write { VisionConfig.saveVisionProviderId(id) }
     fun getVisionBaseUrl(): String = VisionConfig.getVisionBaseUrl()
-    fun saveVisionBaseUrl(url: String) = VisionConfig.saveVisionBaseUrl(url)
+    fun saveVisionBaseUrl(url: String) = write { VisionConfig.saveVisionBaseUrl(url) }
     fun getVisionApiKey(): String = VisionConfig.getVisionApiKey()
-    fun saveVisionApiKey(key: String) = VisionConfig.saveVisionApiKey(key)
+    fun saveVisionApiKey(key: String) = write { VisionConfig.saveVisionApiKey(key) }
     fun getVisionModelName(): String = VisionConfig.getVisionModelName()
-    fun saveVisionModelName(name: String) = VisionConfig.saveVisionModelName(name)
+    fun saveVisionModelName(name: String) = write { VisionConfig.saveVisionModelName(name) }
     fun getVisionTemperature(): Double = VisionConfig.getVisionTemperature()
-    fun saveVisionTemperature(t: Double) = VisionConfig.saveVisionTemperature(t)
+    fun saveVisionTemperature(t: Double) = write { VisionConfig.saveVisionTemperature(t) }
     fun getVisionMaxTokens(): Int = VisionConfig.getVisionMaxTokens()
-    fun saveVisionMaxTokens(n: Int) = VisionConfig.saveVisionMaxTokens(n)
+    fun saveVisionMaxTokens(n: Int) = write { VisionConfig.saveVisionMaxTokens(n) }
     fun getVisionJsonMode(): Boolean = VisionConfig.getVisionJsonMode()
-    fun saveVisionJsonMode(v: Boolean) = VisionConfig.saveVisionJsonMode(v)
-    fun resetVisionToProviderDefaults() = VisionConfig.resetVisionToProviderDefaults()
+    fun saveVisionJsonMode(v: Boolean) = write { VisionConfig.saveVisionJsonMode(v) }
+    fun resetVisionToProviderDefaults() = write { VisionConfig.resetVisionToProviderDefaults() }
     fun isVlmSameAsLlm(): Boolean = VisionConfig.isSameModelAsLlm()
     // ── Search ──
-    fun saveWebSearchProvider(name: String) = SearchConfig.saveWebSearchProvider(name)
+    fun saveWebSearchProvider(name: String) = write { SearchConfig.saveWebSearchProvider(name) }
     fun getWebSearchProvider(): String = SearchConfig.getWebSearchProvider()
 
     // ── Capture ──
-    fun saveCropMode(mode: String) = CaptureConfig.saveCropMode(mode)
+    fun saveCropMode(mode: String) = write { CaptureConfig.saveCropMode(mode) }
     fun getCropMode(): String = CaptureConfig.getCropMode()
-    fun saveCaptureMode(mode: String) = CaptureConfig.saveCaptureMode(mode)
+    fun saveCaptureMode(mode: String) = write { CaptureConfig.saveCaptureMode(mode) }
     fun getCaptureMode(): String = CaptureConfig.getCaptureMode()
     fun isAccessibilityCaptureMode(): Boolean = CaptureConfig.isAccessibilityCaptureMode()
-    fun saveShizukuMode(enabled: Boolean) = CaptureConfig.saveShizukuMode(enabled)
+    fun saveShizukuMode(enabled: Boolean) = write { CaptureConfig.saveShizukuMode(enabled) }
     fun isShizukuModeEnabled(): Boolean = CaptureConfig.isShizukuModeEnabled()
-    fun saveShizukuForceVision(enabled: Boolean) = CaptureConfig.saveShizukuForceVision(enabled)
+    fun saveShizukuForceVision(enabled: Boolean) = write { CaptureConfig.saveShizukuForceVision(enabled) }
     fun isShizukuForceVisionEnabled(): Boolean = CaptureConfig.isShizukuForceVisionEnabled()
-    fun saveQuestionTypes(types: Set<String>) = CaptureConfig.saveQuestionTypes(types)
+    fun saveQuestionTypes(types: Set<String>) = write { CaptureConfig.saveQuestionTypes(types) }
     fun getQuestionTypes(): Set<String> = CaptureConfig.getQuestionTypes()
-    fun saveAutoCopy(enabled: Boolean) = CaptureConfig.saveAutoCopy(enabled)
+    fun saveAutoCopy(enabled: Boolean) = write { CaptureConfig.saveAutoCopy(enabled) }
     fun getAutoCopy(): Boolean = CaptureConfig.getAutoCopy()
-    fun saveShowAnswerCardQuestion(show: Boolean) = CaptureConfig.saveShowAnswerCardQuestion(show)
+    fun saveShowAnswerCardQuestion(show: Boolean) = write { CaptureConfig.saveShowAnswerCardQuestion(show) }
     fun getShowAnswerCardQuestion(): Boolean = CaptureConfig.getShowAnswerCardQuestion()
-    fun saveShowAnswerCardOptions(show: Boolean) = CaptureConfig.saveShowAnswerCardOptions(show)
+    fun saveShowAnswerCardOptions(show: Boolean) = write { CaptureConfig.saveShowAnswerCardOptions(show) }
     fun getShowAnswerCardOptions(): Boolean = CaptureConfig.getShowAnswerCardOptions()
-    fun saveStealthMode(enabled: Boolean) = UIConfig.saveStealthMode(enabled)
+    fun saveStealthMode(enabled: Boolean) = write { UIConfig.saveStealthMode(enabled) }
     fun isStealthModeEnabled(): Boolean = UIConfig.isStealthModeEnabled()
-    fun saveAutoExpandAnswer(enabled: Boolean) = UIConfig.saveAutoExpandAnswer(enabled)
+    fun saveAutoExpandAnswer(enabled: Boolean) = write { UIConfig.saveAutoExpandAnswer(enabled) }
     fun isAutoExpandAnswerEnabled(): Boolean = UIConfig.isAutoExpandAnswerEnabled()
 
     // ── UI ──
-    fun saveLanguage(code: String) = UIConfig.saveLanguage(code)
+    fun saveLanguage(code: String) = write { UIConfig.saveLanguage(code) }
     fun getLanguage(): String = UIConfig.getLanguage()
-    fun saveDarkMode(mode: Int) = UIConfig.saveDarkMode(mode)
+    fun saveDarkMode(mode: Int) = write { UIConfig.saveDarkMode(mode) }
     fun getDarkMode(): Int = UIConfig.getDarkMode()
-    fun saveFloatButtonSize(size: Int) = UIConfig.saveFloatButtonSize(size)
+    fun saveFloatButtonSize(size: Int) = write { UIConfig.saveFloatButtonSize(size) }
     fun getFloatButtonSize(): Int = UIConfig.getFloatButtonSize()
-    fun saveFloatButtonAlpha(alpha: Float) = UIConfig.saveFloatButtonAlpha(alpha)
+    fun saveFloatButtonAlpha(alpha: Float) = write { UIConfig.saveFloatButtonAlpha(alpha) }
     fun getFloatButtonAlpha(): Float = UIConfig.getFloatButtonAlpha()
-    fun saveFloatCardAlpha(alpha: Float) = UIConfig.saveFloatCardAlpha(alpha)
+    fun saveFloatCardAlpha(alpha: Float) = write { UIConfig.saveFloatCardAlpha(alpha) }
     fun getFloatCardAlpha(): Float = UIConfig.getFloatCardAlpha()
-    fun saveFloatIconScale(scale: Float) = UIConfig.saveFloatIconScale(scale)
+    fun saveFloatIconScale(scale: Float) = write { UIConfig.saveFloatIconScale(scale) }
     fun getFloatIconScale(): Float = UIConfig.getFloatIconScale()
-    fun saveQuickButtonLayout(mode: String) = UIConfig.saveQuickButtonLayout(mode)
+    fun saveQuickButtonLayout(mode: String) = write { UIConfig.saveQuickButtonLayout(mode) }
     fun getQuickButtonLayout(): String = UIConfig.getQuickButtonLayout()
-    fun saveLongPressDuration(ms: Int) = UIConfig.saveLongPressDuration(ms)
+    fun saveLongPressDuration(ms: Int) = write { UIConfig.saveLongPressDuration(ms) }
     fun getLongPressDuration(): Int = UIConfig.getLongPressDuration()
-    fun saveOutputLanguage(lang: String) = UIConfig.saveOutputLanguage(lang)
+    fun saveOutputLanguage(lang: String) = write { UIConfig.saveOutputLanguage(lang) }
     fun getOutputLanguage(): String = UIConfig.getOutputLanguage()
     fun isFirstLaunch(): Boolean = UIConfig.isFirstLaunch()
     fun setFirstLaunchComplete() = UIConfig.setFirstLaunchComplete()
 
     // ── Theme ──
-    fun saveThemePresetId(id: String) = UIConfig.saveThemePresetId(id)
+    fun saveThemePresetId(id: String) = write { UIConfig.saveThemePresetId(id) }
     fun getThemePresetId(): String = UIConfig.getThemePresetId()
-    fun saveCustomThemes(json: String) = UIConfig.saveCustomThemes(json)
+    fun saveCustomThemes(json: String) = write { UIConfig.saveCustomThemes(json) }
     fun getCustomThemes(): String = UIConfig.getCustomThemes()
 
     // ── Debug ──
     fun isDebugLogEnabled(): Boolean = UIConfig.isDebugLogEnabled()
-    fun saveDebugLogEnabled(enabled: Boolean) = UIConfig.saveDebugLogEnabled(enabled)
+    fun saveDebugLogEnabled(enabled: Boolean) = write { UIConfig.saveDebugLogEnabled(enabled) }
 }

@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -44,10 +43,12 @@ import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.api.vision.OpenAIVisionConfig
 import com.hwb.aianswerer.api.vision.OpenAIVisionProvider
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.AppTextField
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
+import com.hwb.aianswerer.ui.navigation.LocalTabPageActive
 import com.hwb.aianswerer.ui.navigation.LocalTopBarBackdrop
 import com.hwb.aianswerer.ui.navigation.collapsingTopBarNestedScroll
 import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
@@ -112,6 +113,48 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
     var customSystemPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomSystemPrompt()) }
     var customVLMPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomVLMPrompt()) }
     val darkMode = if (isPreview) 1 else ThemeState.darkMode
+    val pageActive = LocalTabPageActive.current
+    // 只在设置页活动时订阅配置修订号：失活期间其他页面的写入不会让屏外设置页重组。
+    val configRevision = if (pageActive) ConfigRevision.current else 0
+    // 记录最近一次已同步或由本页写入的修订号：本页写入后不回读，避免拖动滑块被取整值回弹、输入框重组。
+    val handledRevision = remember { mutableIntStateOf(-1) }
+
+    fun readConfigIntoUi() {
+        autoCopy = AppConfig.getAutoCopy()
+        stealthMode = AppConfig.isStealthModeEnabled()
+        autoExpandAnswer = AppConfig.isAutoExpandAnswerEnabled()
+        parallelMode = AppConfig.isParallelModeEnabled()
+        maxConcurrency = AppConfig.getMaxConcurrency().toFloat()
+        debugLog = AppConfig.isDebugLogEnabled()
+        showQuestion = AppConfig.getShowAnswerCardQuestion()
+        showOptions = AppConfig.getShowAnswerCardOptions()
+        floatButtonSize = AppConfig.getFloatButtonSize().toFloat()
+        floatButtonAlpha = AppConfig.getFloatButtonAlpha()
+        floatCardAlpha = AppConfig.getFloatCardAlpha()
+        floatIconScale = AppConfig.getFloatIconScale()
+        longPressDuration = AppConfig.getLongPressDuration().toFloat()
+        customSystemPrompt = AppConfig.getCustomSystemPrompt()
+        customVLMPrompt = AppConfig.getCustomVLMPrompt()
+    }
+
+    fun writeConfig(block: () -> Unit) {
+        block()
+        handledRevision.intValue = ConfigRevision.current
+    }
+
+    // 切回设置页时总是重读，覆盖失活期间其他页面 / 悬浮窗 / 系统设置页写入的配置。
+    LaunchedEffect(pageActive) {
+        if (isPreview || !pageActive) return@LaunchedEffect
+        readConfigIntoUi()
+        handledRevision.intValue = ConfigRevision.current
+    }
+
+    // 活动期间只响应外部配置写入；本页写入已即时反映在本地状态中，跳过回读以保持输入焦点与滑块手感。
+    LaunchedEffect(configRevision) {
+        if (isPreview || !pageActive || configRevision == handledRevision.intValue) return@LaunchedEffect
+        readConfigIntoUi()
+        handledRevision.intValue = ConfigRevision.current
+    }
 
     // P2-5: 设置页现在与悬浮服务同处一个 Activity；写入 AppConfig 后无需切换标签/重启，
     // 防抖 120ms 后主动通知运行中的悬浮窗重读设置（连续拖动滑块只触发最后一次）。
@@ -134,6 +177,8 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 4.dp
 
     Box(Modifier.fillMaxSize()) {
+        // 独立预览（无 AppTabsHost 提供 topBackdrop）时补画同款渐变底板；真实 App 内由共享底板绘制，不重复。
+        PageBackground(topBackdrop, t)
         // 背景渐变由 AppTabsHost 共享静态底板常驻绘制；页面根节点保持透明，整页横移时不会出现底色接缝。
         // 顶部采集层在 AppTabsHost 中通过 topBackdrop.onDraw 先补画同款渐变再录页面内容。
         Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop)) {
@@ -147,27 +192,27 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
             // General settings
             SectionTitle(t, "通用设置", Modifier.tabEntrance(1))
             Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(1), t) {
-                SettingSwitch(t, "自动复制", "结果自动复制到剪贴板", autoCopy) { autoCopy = it; AppConfig.saveAutoCopy(it) }
+                SettingSwitch(t, "自动复制", "结果自动复制到剪贴板", autoCopy) { autoCopy = it; writeConfig { AppConfig.saveAutoCopy(it) } }
                 Sep(t)
                 val stealthDesc = if (com.hwb.aianswerer.overlay.AntiScreenshotHelper.isSupported()) {
                     "Android 12+ 优先在截屏/录屏中隐藏悬浮窗（无黑块），并隐藏通知内容"
                 } else {
                     "隐藏悬浮窗和通知内容"
                 }
-                SettingSwitch(t, "隐身模式", stealthDesc, stealthMode) { stealthMode = it; AppConfig.saveStealthMode(it) }
+                SettingSwitch(t, "隐身模式", stealthDesc, stealthMode) { stealthMode = it; writeConfig { AppConfig.saveStealthMode(it) } }
                 Sep(t)
                 SettingSwitch(t, "自动展开答案卡", "答案到达后自动展开完整卡片（关闭后默认仅显示收起摘要）", autoExpandAnswer) {
                     autoExpandAnswer = it
-                    AppConfig.saveAutoExpandAnswer(it)
+                    writeConfig { AppConfig.saveAutoExpandAnswer(it) }
                 }
             }
 
             // Parallel mode
             SectionTitle(t, "并发设置", Modifier.tabEntrance(2))
             Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(2), t) {
-                SettingSwitch(t, "并发模式", "同时处理多道题目", parallelMode) { parallelMode = it; AppConfig.saveParallelMode(it) }
+                SettingSwitch(t, "并发模式", "同时处理多道题目", parallelMode) { parallelMode = it; writeConfig { AppConfig.saveParallelMode(it) } }
                 Spacer(Modifier.height(6.dp))
-                SettingSlider(t, "最大并发数", maxConcurrency, 1f..50f, "${maxConcurrency.toInt()} 题", enabled = parallelMode) { maxConcurrency = it; AppConfig.saveMaxConcurrency(it.toInt()) }
+                SettingSlider(t, "最大并发数", maxConcurrency, 1f..50f, "${maxConcurrency.toInt()} 题", enabled = parallelMode) { maxConcurrency = it; writeConfig { AppConfig.saveMaxConcurrency(it.toInt()) } }
                 if (maxConcurrency > 20) {
                     Text("并发数过高可能导致 API 限流", style = DW.BodySmall.copy(color = t.err), modifier = Modifier.padding(bottom = 4.dp))
                 }
@@ -251,19 +296,19 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
             // Display control
             SectionTitle(t, "显示控制", Modifier.tabEntrance(3))
             Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(3), t) {
-                SettingSwitch(t, "显示题目", "在答案卡片中显示题目内容", showQuestion) { showQuestion = it; AppConfig.saveShowAnswerCardQuestion(it) }
+                SettingSwitch(t, "显示题目", "在答案卡片中显示题目内容", showQuestion) { showQuestion = it; writeConfig { AppConfig.saveShowAnswerCardQuestion(it) } }
                 Sep(t)
-                SettingSwitch(t, "显示选项", "在答案卡片中显示选项列表", showOptions) { showOptions = it; AppConfig.saveShowAnswerCardOptions(it) }
+                SettingSwitch(t, "显示选项", "在答案卡片中显示选项列表", showOptions) { showOptions = it; writeConfig { AppConfig.saveShowAnswerCardOptions(it) } }
             }
 
             // Floating window
             SectionTitle(t, "悬浮窗外观", Modifier.tabEntrance(4))
             Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(4), t) {
-                SettingSlider(t, "悬浮按钮大小", floatButtonSize, 32f..80f, "${floatButtonSize.toInt()}dp") { floatButtonSize = it; AppConfig.saveFloatButtonSize(it.toInt()) }
-                SettingSlider(t, "悬浮按钮透明度", floatButtonAlpha, 0.1f..1.0f, "${(floatButtonAlpha * 100).toInt()}%") { floatButtonAlpha = it; AppConfig.saveFloatButtonAlpha(it) }
-                SettingSlider(t, "悬浮卡片透明度", floatCardAlpha, 0.1f..1.0f, "${(floatCardAlpha * 100).toInt()}%") { floatCardAlpha = it; AppConfig.saveFloatCardAlpha(it) }
-                SettingSlider(t, "图标缩放", floatIconScale, 0.5f..2.0f, "${(floatIconScale * 100).toInt()}%") { floatIconScale = it; AppConfig.saveFloatIconScale(it) }
-                SettingSlider(t, "长按触发时长", longPressDuration, 300f..3000f, "${longPressDuration.toInt()}ms") { longPressDuration = it; AppConfig.saveLongPressDuration(it.toInt()) }
+                SettingSlider(t, "悬浮按钮大小", floatButtonSize, 32f..80f, "${floatButtonSize.toInt()}dp") { floatButtonSize = it; writeConfig { AppConfig.saveFloatButtonSize(it.toInt()) } }
+                SettingSlider(t, "悬浮按钮透明度", floatButtonAlpha, 0.1f..1.0f, "${(floatButtonAlpha * 100).toInt()}%") { floatButtonAlpha = it; writeConfig { AppConfig.saveFloatButtonAlpha(it) } }
+                SettingSlider(t, "悬浮卡片透明度", floatCardAlpha, 0.1f..1.0f, "${(floatCardAlpha * 100).toInt()}%") { floatCardAlpha = it; writeConfig { AppConfig.saveFloatCardAlpha(it) } }
+                SettingSlider(t, "图标缩放", floatIconScale, 0.5f..2.0f, "${(floatIconScale * 100).toInt()}%") { floatIconScale = it; writeConfig { AppConfig.saveFloatIconScale(it) } }
+                SettingSlider(t, "长按触发时长", longPressDuration, 300f..3000f, "${longPressDuration.toInt()}ms") { longPressDuration = it; writeConfig { AppConfig.saveLongPressDuration(it.toInt()) } }
             }
 
             // Custom prompts
@@ -271,7 +316,7 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
             Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(5), t) {
                 AppTextField(
                     value = customSystemPrompt,
-                    onValueChange = { customSystemPrompt = it; AppConfig.saveCustomSystemPrompt(it) },
+                    onValueChange = { customSystemPrompt = it; writeConfig { AppConfig.saveCustomSystemPrompt(it) } },
                     label = "LLM 系统提示词",
                     placeholder = "你是答题助手。只返回合法 JSON，格式 {question, questionType, answer, options}。题型含选择题/问答题/填空题。留空使用默认。",
                     singleLine = false,
@@ -281,7 +326,7 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
                 Spacer(Modifier.height(12.dp))
                 AppTextField(
                     value = customVLMPrompt,
-                    onValueChange = { customVLMPrompt = it; AppConfig.saveCustomVLMPrompt(it) },
+                    onValueChange = { customVLMPrompt = it; writeConfig { AppConfig.saveCustomVLMPrompt(it) } },
                     label = "VLM 视觉提示词",
                     placeholder = "你是题目截图分析器。只返回 JSON，含 has_questions, question_count, questions 等字段。留空使用默认。",
                     singleLine = false,
@@ -296,9 +341,9 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
             // Dark mode
             SectionTitle(t, "外观模式", Modifier.tabEntrance(7))
             Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(7), t) {
-                SettingRadio(t, "跟随系统", darkMode == 0) { ThemeState.update(0) }
-                SettingRadio(t, "亮色", darkMode == 1) { ThemeState.update(1) }
-                SettingRadio(t, "暗色", darkMode == 2) { ThemeState.update(2) }
+                SettingRadio(t, "跟随系统", darkMode == 0) { writeConfig { ThemeState.update(0) } }
+                SettingRadio(t, "亮色", darkMode == 1) { writeConfig { ThemeState.update(1) } }
+                SettingRadio(t, "暗色", darkMode == 2) { writeConfig { ThemeState.update(2) } }
             }
 
             // Custom theme import
@@ -315,7 +360,7 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
                     debugLog
                 ) {
                     debugLog = it
-                    AppConfig.saveDebugLogEnabled(it)
+                    writeConfig { AppConfig.saveDebugLogEnabled(it) }
                     com.hwb.aianswerer.utils.AppLog.refreshDebugState()
                     if (it) {
                         com.hwb.aianswerer.utils.AppLog.i("Debug", "Debug logging enabled by user")
@@ -643,6 +688,9 @@ private fun ThemePresetCard(
     }
 
     var showMenu by remember { mutableStateOf(false) }
+    val pageActive = LocalTabPageActive.current
+    // 主题卡片菜单是独立 Popup；设置页失活时收起，避免残留在屏外页面之上。
+    LaunchedEffect(pageActive) { if (!pageActive) showMenu = false }
 
     Box {
         Column(
@@ -718,6 +766,14 @@ private fun CustomThemeSection(t: Th, toastMsg: String?, setToast: (String?) -> 
     val showImport = remember { mutableStateOf(false) }
     val importText = remember { mutableStateOf("") }
     val importResult = remember { mutableStateOf<String?>(null) }
+    val pageActive = LocalTabPageActive.current
+    // 导入对话框是独立窗口；设置页失活时关闭并清理提示，避免浮层残留在其他标签页上。
+    LaunchedEffect(pageActive) {
+        if (!pageActive) {
+            showImport.value = false
+            importResult.value = null
+        }
+    }
 
     Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
