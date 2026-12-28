@@ -394,7 +394,14 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
 @Composable
 private fun SettingSwitch(t: Th, title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val switchScale = remember { Animatable(1f) }
+    // 首次进入组合（每次切到设置页）停在静止状态，只有用户切换开关时才播放弹跳，
+    // 避免切页进场时 6 个开关同时启动弹簧动画、在转场帧上持续触发重组。
+    var isInitialSwitchState by remember { mutableStateOf(true) }
     LaunchedEffect(checked) {
+        if (isInitialSwitchState) {
+            isInitialSwitchState = false
+            return@LaunchedEffect
+        }
         switchScale.snapTo(0.82f)
         switchScale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
     }

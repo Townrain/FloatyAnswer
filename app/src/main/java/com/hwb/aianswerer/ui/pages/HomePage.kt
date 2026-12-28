@@ -85,13 +85,11 @@ fun HomePage(t: Th, onStartClick: () -> Unit, isAnswerModeActive: Boolean = fals
     // 检查是否已配置语言模型（最基础需求：有已启用且选了模型的厂商）
     // 检查是否已配置语言模型 — 同时需要 API Key 和至少一个选中模型，
     // 少一样都会让 CTA 按钮灰掉，避免“点击后才弹“请先配置模型”的两步赛男人体验
-    val modelConfigured by remember(resumeVersion) {
-        derivedStateOf {
-            if (isPreview) true
-            else ProviderStorage.getEnabledProvidersFromUserConfigs()
-                .any { it.apiKey.isNotBlank() && it.selectedModels.any { m -> m.isNotBlank() } }
-        }
+    // 模型面板与 CTA 共用同一次读取，切页首帧不再重复解密 API Key
+    val enabledProviders: List<com.hwb.aianswerer.providers.LocalProviderConfig> = remember(resumeVersion) {
+        if (isPreview) emptyList() else ProviderStorage.getEnabledProvidersFromUserConfigs()
     }
+    val modelConfigured = isPreview || enabledProviders.any { it.apiKey.isNotBlank() && it.selectedModels.any { m -> m.isNotBlank() } }
 
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop).background(bgGradient)) {
@@ -101,7 +99,7 @@ fun HomePage(t: Th, onStartClick: () -> Unit, isAnswerModeActive: Boolean = fals
                     .verticalScroll(scrollState)
                     .padding(top = contentTopPadding)
             ) {
-                Box(Modifier.zIndex(12f).tabEntrance(1)) { key(resumeVersion) { MergedCard(t, expandedMenu) } }
+                Box(Modifier.zIndex(12f).tabEntrance(1)) { key(resumeVersion) { MergedCard(t, expandedMenu, enabledProviders) } }
                 Spacer(Modifier.height(16.dp))
                 Box(Modifier.zIndex(1f).tabEntrance(2)) { SettingsCard(t, captureMode, shizukuMode) }
                 Spacer(Modifier.height(16.dp))

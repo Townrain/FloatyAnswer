@@ -178,6 +178,8 @@ internal fun buildInitialProviders(
 
     val defs = mutableListOf<Pair<ProviderDef, Boolean>>()
     val addedIds = mutableSetOf<String>()
+    // 目录厂商的模型 ID 列表只映射一次，后面组装 allModels 时直接复用（目录含 1400+ 模型）
+    val catalogModelIds = HashMap<String, List<String>>()
 
     // 1. 默认自定义兼容入口置顶
     defs.add(DEFAULT_CUSTOM_PROVIDER to false)
@@ -202,13 +204,15 @@ internal fun buildInitialProviders(
     // 3. 单一目录源 provider_data.json（已按常用优先级排序）
     for (entry in catalogData?.providers ?: emptyList()) {
         if (entry.id !in addedIds) {
+            val modelIds = entry.models.map { it.id }
+            catalogModelIds[entry.id] = modelIds
             defs.add(
                 ProviderDef(
                     id = entry.id,
                     name = entry.name,
                     type = mapProviderType(entry.type),
                     apiHost = entry.apiHost,
-                    availableModels = entry.models.map { it.id },
+                    availableModels = modelIds,
                     officialUrl = entry.websites?.official,
                     apiKeyUrl = entry.websites?.apiKey
                 ) to false
@@ -247,11 +251,13 @@ internal fun buildInitialProviders(
         val saved = allUserConfigs[def.id] ?: ProviderStorage.UserProviderConfig()
         val storedApiKey = readApiKey(def.id)
         val draft = draftOverrides[def.id]
-        val catalogModels = catalogById[def.id]?.models?.map { it.id } ?: emptyList()
+        val catalogModels = catalogModelIds[def.id] ?: catalogById[def.id]?.models?.map { it.id } ?: emptyList()
         // legacy fallback：目录/用户配置之外再补一层 legacy 元数据，确保旧用户仍能看到并编辑原 host/模型
         val legacyEntry = ProviderCatalogPolicy.legacyProvider(def.id)
         val legacyModels = legacyEntry?.models?.map { it.id } ?: emptyList()
-        val allModels = (catalogModels + legacyModels + def.availableModels + saved.availableModels + saved.selectedModels).distinct()
+        // 目录厂商的 catalogModels 与 def.availableModels 是同一份列表，不再重复拼接
+        val defModels = if (catalogModels === def.availableModels) emptyList() else def.availableModels
+        val allModels = (catalogModels + legacyModels + defModels + saved.availableModels + saved.selectedModels).distinct()
         ProviderState(
             def = def.copy(availableModels = allModels),
             apiKey = draft?.first ?: storedApiKey,
