@@ -8,6 +8,7 @@ import com.google.gson.JsonParser
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.JsonUtil
 import com.tencent.mmkv.MMKV
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 厂商数据持久化管理（单一数据源：assets/provider_data.json + 在线同步 + 用户配置）
@@ -39,6 +40,9 @@ object ProviderStorage {
     @Volatile private var cachedExactModels: Map<String, ModelEntry> = emptyMap()
     @Volatile private var cachedSuffixModels: Map<String, ModelEntry> = emptyMap()
     @Volatile private var cachedUserConfigs: Map<String, UserProviderConfig>? = null
+    // API Key 内存缓存：EncryptedSharedPreferences 每次 getString 都要解密，
+    // 模型页/主页切页时逐厂商读取会阻塞主线程；写操作同步更新或移除。
+    private val cachedApiKeys = ConcurrentHashMap<String, String>()
 
     fun init(context: Context) {
         mmkv = MMKV.defaultMMKV()
@@ -88,6 +92,7 @@ object ProviderStorage {
         cachedExactModels = emptyMap()
         cachedSuffixModels = emptyMap()
         cachedUserConfigs = null
+        cachedApiKeys.clear()
     }
 
     private fun updateCatalogCache(data: ProviderDataJson?) {
@@ -164,16 +169,28 @@ object ProviderStorage {
     fun saveUserApiKey(providerId: String, apiKey: String) {
         val key = "provider_key_$providerId"
         try {
-            securePrefs?.edit()?.putString(key, apiKey)?.apply()
+            val prefs = securePrefs
+            if (prefs != null) {
+                prefs.edit()?.putString(key, apiKey)?.apply()
+                cachedApiKeys[providerId] = apiKey
+            } else {
+                cachedApiKeys.remove(providerId)
+            }
         } catch (e: Exception) {
+            cachedApiKeys.remove(providerId)
             AppLog.e("ProviderStorage: Failed to save API key for $providerId", e)
         }
     }
 
     fun getUserApiKey(providerId: String): String {
+        cachedApiKeys[providerId]?.let { return it }
         val key = "provider_key_$providerId"
         return try {
-            securePrefs?.getString(key, "") ?: ""
+            // 加密存储尚未初始化时不写入缓存，避免把空值当成真实 Key
+            val prefs = securePrefs ?: return ""
+            val value = prefs.getString(key, "") ?: ""
+            cachedApiKeys[providerId] = value
+            value
         } catch (e: Exception) {
             AppLog.e("ProviderStorage: Failed to read API key for $providerId", e)
             ""
@@ -210,6 +227,7 @@ object ProviderStorage {
 
     fun deleteUserConfig(providerId: String) {
         try {
+            cachedApiKeys.remove(providerId)
             val configs = loadAllUserConfigs().toMutableMap()
             if (configs.remove(providerId) != null) {
                 requireMmkv().encode(KEY_USER_CONFIGS, JsonUtil.gson.toJson(configs))

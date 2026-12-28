@@ -39,14 +39,21 @@ import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.*
 
 @Composable
-internal fun MergedCard(t: Th, expandedMenu: MutableState<String?>) {
+internal fun MergedCard(
+    t: Th,
+    expandedMenu: MutableState<String?>,
+    enabledProviders: List<com.hwb.aianswerer.providers.LocalProviderConfig>? = null
+) {
     val isPreview = LocalInspectionMode.current
 
-    // 从模型厂商设置读取已启用的 LLM 模型
-    val enabledProviders: List<com.hwb.aianswerer.providers.LocalProviderConfig> =
-        if (isPreview) emptyList() else ProviderStorage.getEnabledProvidersFromUserConfigs()
+    // 从模型厂商设置读取已启用的 LLM 模型；调用方已读取时直接复用，避免切页首帧重复解密 API Key
+    val resolvedEnabledProviders: List<com.hwb.aianswerer.providers.LocalProviderConfig> = when {
+        isPreview -> emptyList()
+        enabledProviders != null -> enabledProviders
+        else -> ProviderStorage.getEnabledProvidersFromUserConfigs()
+    }
     val allModels = if (isPreview) listOf("deepseek-flash", "deepseek-v4-pro")
-        else enabledProviders.flatMap { it.selectedModels }.filter { it.isNotBlank() }
+        else resolvedEnabledProviders.flatMap { it.selectedModels }.filter { it.isNotBlank() }
 
     // 语言模型菜单 = 所有已选模型
     val textMenuModels = allModels

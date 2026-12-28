@@ -84,7 +84,16 @@ internal fun ModelProviderCard(
                 modifier = Modifier.graphicsLayer { rotationZ = chevronRot }.padding(horizontal = 6.dp))
             Spacer(Modifier.width(4.dp))
             val switchScale = remember { Animatable(1f) }
-            LaunchedEffect(ps.enabled) { switchScale.snapTo(0.82f); switchScale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f)) }
+            // 首次进入组合（切页/列表回收后重建）停在静止状态，只有用户切换开关时才播放弹跳
+            var isInitialSwitchState by remember { mutableStateOf(true) }
+            LaunchedEffect(ps.enabled) {
+                if (isInitialSwitchState) {
+                    isInitialSwitchState = false
+                    return@LaunchedEffect
+                }
+                switchScale.snapTo(0.82f)
+                switchScale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
+            }
             Box(Modifier.scale(switchScale.value).clickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onEnableToggle
             )) {
