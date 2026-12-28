@@ -15,22 +15,22 @@ class MainActivityTabRefreshTest {
     fun `leaving settings while floating window is running triggers refresh`() {
         assertTrue(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.SETTINGS, AppTab.HOME))
         assertTrue(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.SETTINGS, AppTab.MODELS))
-        assertTrue(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.SETTINGS, AppTab.ABOUT))
+        assertTrue(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.SETTINGS, AppTab.EXTENSIONS))
     }
 
     @Test
     fun `leaving settings while floating window is stopped does not refresh`() {
         assertFalse(shouldNotifyFloatingWindowOnTabSwitch(false, AppTab.SETTINGS, AppTab.HOME))
         assertFalse(shouldNotifyFloatingWindowOnTabSwitch(false, AppTab.SETTINGS, AppTab.MODELS))
-        assertFalse(shouldNotifyFloatingWindowOnTabSwitch(false, AppTab.SETTINGS, AppTab.ABOUT))
+        assertFalse(shouldNotifyFloatingWindowOnTabSwitch(false, AppTab.SETTINGS, AppTab.EXTENSIONS))
     }
 
     @Test
     fun `switching between non settings tabs does not refresh`() {
         assertFalse(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.HOME, AppTab.MODELS))
-        assertFalse(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.MODELS, AppTab.ABOUT))
-        assertFalse(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.HOME, AppTab.ABOUT))
-        assertFalse(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.ABOUT, AppTab.HOME))
+        assertFalse(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.MODELS, AppTab.EXTENSIONS))
+        assertFalse(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.HOME, AppTab.EXTENSIONS))
+        assertFalse(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.EXTENSIONS, AppTab.HOME))
         assertFalse(shouldNotifyFloatingWindowOnTabSwitch(true, AppTab.MODELS, AppTab.SETTINGS))
     }
 

@@ -73,14 +73,14 @@ internal val LocalTabEntrance = compositionLocalOf<TabEntranceState?> { null }
 
 /** 每个一级页面要错开进场的主要区块数量（最大 index + 1；index 0 保留给不再参与动画的顶栏）。 */
 internal fun AppTab.entranceItemCount(): Int = when (this) {
-    // 主页：模型与搜索(1)、悬浮窗设置(2)、截图模式(3)、开始答题(4)
-    AppTab.HOME -> 5
-    // 模型：模型厂商(1)、联网搜索(2)
-    AppTab.MODELS -> 3
-    // 设置：通用设置(1) … 调试(9)
-    AppTab.SETTINGS -> 10
-    // 关于：应用图标(1) … GitHub(5)
-    AppTab.ABOUT -> 6
+    // 首页：Hero 启停卡(1)、权限条(2)、Step 01(3)、Step 02(4)、Step 03(5)
+    AppTab.HOME -> 6
+    // 模型：生效路由卡(1)、厂商管理入口(2)、已启用厂商摘要(3)
+    AppTab.MODELS -> 4
+    // 扩展：工具总控卡(1)、搜索源区块(2)、外部 MCP 区块(3)
+    AppTab.EXTENSIONS -> 4
+    // 设置：4 分段切换条(1)、实时画布/首卡(2)、次卡(3)、末卡(4)
+    AppTab.SETTINGS -> 5
 }
 
 /**

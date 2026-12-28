@@ -15,6 +15,8 @@ internal object ConfigStorage {
     internal const val KEY_API_URL = "api_url"
     internal const val KEY_API_KEY = "api_key"
     internal const val KEY_MODEL_NAME = "model_name"
+    internal const val KEY_LLM_PROVIDER_ID = "llm_provider_id"
+    internal const val KEY_VLM_PROVIDER_ID = "vlm_provider_id"
     internal const val KEY_LANGUAGE = "language"
     internal const val KEY_AUTO_COPY = "auto_copy"
     internal const val KEY_QUESTION_TYPES = "question_types"
@@ -41,6 +43,8 @@ internal object ConfigStorage {
     internal const val KEY_MAX_CONCURRENCY = "max_concurrency"
     internal const val KEY_LLM_TEMPERATURE = "llm_temperature"
     internal const val KEY_REASONING_EFFORT = "reasoning_effort"
+    internal const val KEY_REASONING_EFFORT_LEVEL = "reasoning_effort_level"
+    internal const val KEY_QUICK_MODES = "quick_modes"
     internal const val KEY_CAPTURE_MODE = "capture_mode"
     internal const val KEY_SHIZUKU_MODE = "shizuku_mode"
     internal const val KEY_SHIZUKU_FORCE_VISION = "shizuku_force_vision"
@@ -80,6 +84,32 @@ internal object ConfigStorage {
     // 快捷按钮布局模式常量
     internal const val QUICK_BUTTON_LAYOUT_ARC = "arc"           // 半圆弧形排列
     internal const val QUICK_BUTTON_LAYOUT_HORIZONTAL = "horizontal"  // 横向排列
+
+    // 深度思考强度档位（5 档）
+    internal const val REASONING_OFF = "off"
+    internal const val REASONING_LOW = "low"
+    internal const val REASONING_MEDIUM = "medium"
+    internal const val REASONING_HIGH = "high"
+    internal const val REASONING_MAX = "max"
+    internal val REASONING_LEVELS = listOf(
+        REASONING_OFF, REASONING_LOW, REASONING_MEDIUM, REASONING_HIGH, REASONING_MAX
+    )
+
+    // 长按悬浮球快捷面板（Window B）可定制项 ID
+    internal const val QUICK_MODE_VLM = "vlm"
+    internal const val QUICK_MODE_SEARCH = "search"
+    internal const val QUICK_MODE_THINKING = "thinking"
+    internal const val QUICK_MODE_RECORD = "record"
+    internal const val QUICK_MODE_MULTI_IMAGE = "multi_image"
+    internal const val QUICK_MODE_FORCE_SHOT = "force_shot"
+    internal val DEFAULT_QUICK_MODES = linkedSetOf(
+        QUICK_MODE_VLM,
+        QUICK_MODE_SEARCH,
+        QUICK_MODE_THINKING,
+        QUICK_MODE_RECORD,
+        QUICK_MODE_MULTI_IMAGE,
+        QUICK_MODE_FORCE_SHOT
+    )
 
     private var mmkv: MMKV? = null
     private var securePrefs: SharedPreferences? = null

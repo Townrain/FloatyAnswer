@@ -17,6 +17,7 @@ class SettingsService {
     )
     val reasoningEnabled = mutableStateOf(AppConfig.getReasoningEffort() != null)
     val imageEnabled = mutableStateOf(false)  // TODO: 接入图片功能时改为从 AppConfig 读取
+    val quickModes = mutableStateOf(AppConfig.getQuickModes())
 
     // Floating-window appearance
     val floatButtonAlpha = mutableStateOf(AppConfig.getFloatButtonAlpha())
@@ -42,6 +43,7 @@ class SettingsService {
         floatButtonSizeDp.value = AppConfig.getFloatButtonSize()
         floatCardAlpha.value = AppConfig.getFloatCardAlpha()
         longPressDuration.value = AppConfig.getLongPressDuration()
+        quickModes.value = AppConfig.getQuickModes()
         AppLog.d("SettingsService", "settings refreshed from app")
     }
 }

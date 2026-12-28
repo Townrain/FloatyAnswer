@@ -154,6 +154,20 @@ internal object VisionConfig {
     }
 
     /**
+     * 保存当前视觉模型所属厂商 ID（与旧 KEY_VISION_PROVIDER_ID 独立，避免与 "openai_compat" 冲突）
+     */
+    fun saveVlmProviderId(providerId: String) {
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_VLM_PROVIDER_ID, providerId.trim())
+    }
+
+    /**
+     * 获取当前视觉模型所属厂商 ID（空字符串表示未指定，回退按视觉模型名匹配）
+     */
+    fun getVlmProviderId(): String {
+        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_VLM_PROVIDER_ID, "") ?: ""
+    }
+
+    /**
      * 获取视觉模型 Temperature
      */
     fun getVisionTemperature(): Double {

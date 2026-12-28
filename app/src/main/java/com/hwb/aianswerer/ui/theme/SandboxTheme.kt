@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -81,25 +82,15 @@ data class Th(
     val isLight: Boolean
 )
 
-val LH by lazy {
-    Th(Lc.Bg1, Lc.Bg2, Lc.Bg3, Lc.Bg2, Lc.Bg1,
-        Lc.Primary, Lc.PrimaryEnd, Lc.PrimaryDim, Lc.PrimaryContainer, Lc.OnPrimaryContainer,
-        Lc.Success, Lc.OnBg, Lc.OnBgVariant,
-        Lc.GlassTop, Lc.GlassBot, Lc.GlassBorder,
-        Lc.HdrTop, Lc.HdrBot,
-        Lc.Accent, Lc.Accent, Lc.Accent,
-        Lc.TrackOff, Lc.Error, Color.White, true)
-}
+val LH by lazy { ThemePresets.DeepCreamLight }
 
-val DH by lazy {
-    Th(Dc.Bg1, Dc.Bg2, Dc.Bg3, Dc.Bg4, Dc.Bg5,
-        Dc.UiAccent, Dc.UiAccentLight, Dc.PrimaryDim, Dc.PrimaryContainer, Dc.OnPrimaryContainer,
-        Dc.Success, Dc.OnBg, Dc.OnBgVariant,
-        Dc.GlassTop, Dc.GlassBot, Dc.GlassBorder,
-        Dc.HdrTop, Dc.HdrBot,
-        Dc.Accent, Dc.UiAccent, Dc.UiAccentLight,
-        Dc.TrackOff, Dc.Error, Color.White, false)
-}
+val DH by lazy { ThemePresets.DeepCreamDark }
+
+/** 根据背景色相对亮度自动选择高对比前景色，避免浅主色（如柔桃珊瑚暗色）上白字难以辨认。 */
+fun Color.contrastOnColor(
+    darkInk: Color = Color(0xFF26120B),
+    lightInk: Color = Color.White
+): Color = if (luminance() > 0.56f) darkInk else lightInk
 
 // ── Constants ──
 val BtnR = 32.dp; val CardR = 24.dp; val ChipR = 20.dp; val CardPad = 24.dp

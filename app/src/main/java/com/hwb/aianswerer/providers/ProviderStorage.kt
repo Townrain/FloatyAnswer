@@ -134,6 +134,7 @@ object ProviderStorage {
             encode(KEY_PROVIDER_DATA_VERSION, filtered.version)
         }
         updateCatalogCache(filtered)
+        com.hwb.aianswerer.config.ConfigRevision.bump()
         AppLog.d("ProviderStorage: Saved provider data: v${filtered.version}, ${filtered.providerCount} providers, ${filtered.modelCount} models")
     }
 
@@ -182,6 +183,7 @@ object ProviderStorage {
                 }
                 editor.putString(key, apiKey).apply()
                 cachedApiKeys[providerId] = apiKey
+                com.hwb.aianswerer.config.ConfigRevision.bump()
             } catch (e: Exception) {
                 cachedApiKeys.remove(providerId)
                 AppLog.e("ProviderStorage: Failed to save API key for $providerId", e)
@@ -228,6 +230,7 @@ object ProviderStorage {
             val json = JsonUtil.gson.toJson(configs)
             requireMmkv().encode(KEY_USER_CONFIGS, json)
             cachedUserConfigs = configs.toMap()
+            com.hwb.aianswerer.config.ConfigRevision.bump()
             AppLog.d("ProviderStorage: Saved user config for $providerId: enabled=${config.enabled}, models=${config.selectedModels.size}")
         } catch (e: Exception) {
             AppLog.e("ProviderStorage: Failed to save user config for $providerId", e)
@@ -242,6 +245,7 @@ object ProviderStorage {
                 cachedUserConfigs = configs.toMap()
             }
             removeUserApiKey(providerId)
+            com.hwb.aianswerer.config.ConfigRevision.bump()
         } catch (e: Exception) {
             AppLog.e("ProviderStorage: Failed to delete user config for $providerId", e)
         }

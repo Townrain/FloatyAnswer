@@ -661,14 +661,15 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     /** Builds the quick-toggle action list from current settings state. */
     private fun buildQuickActions(): List<QuickAction> {
+        val enabledModes = settings.quickModes.value
         val vlmLabel = getString(R.string.float_quick_vlm)
         val searchLabel = getString(R.string.float_quick_search)
         val reasoningLabel = getString(R.string.float_quick_reasoning)
         val recordLabel = getString(R.string.float_quick_record)
         val imageLabel = getString(R.string.float_quick_image)
         val forceShotLabel = getString(R.string.float_quick_force_shot)
-        val actions = mutableListOf(
-            QuickAction(
+        val allActions = mutableListOf(
+            AppConfig.QUICK_MODE_VLM to QuickAction(
                 icon = IcVision,
                 label = vlmLabel,
                 enabled = settings.visionEnabled.value,
@@ -706,7 +707,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     Toast.makeText(this@FloatingWindowService, msg, Toast.LENGTH_SHORT).show()
                 }
             ),
-            QuickAction(
+            AppConfig.QUICK_MODE_SEARCH to QuickAction(
                 icon = IcGlobe,
                 label = searchLabel,
                 enabled = settings.searchEnabled.value,
@@ -725,7 +726,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         Toast.LENGTH_SHORT).show()
                 }
             ),
-            QuickAction(
+            AppConfig.QUICK_MODE_THINKING to QuickAction(
                 icon = IcBulb,
                 label = reasoningLabel,
                 enabled = settings.reasoningEnabled.value,
@@ -737,7 +738,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         Toast.LENGTH_SHORT).show()
                 }
             ),
-            QuickAction(
+            AppConfig.QUICK_MODE_MULTI_IMAGE to QuickAction(
                 icon = IcImage,
                 label = imageLabel,
                 enabled = settings.imageEnabled.value,
@@ -774,7 +775,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     }
                 }
             ),
-            QuickAction(
+            AppConfig.QUICK_MODE_RECORD to QuickAction(
                 icon = IcRecord,
                 label = recordLabel,
                 enabled = viewModel.isRecording.value,
@@ -795,8 +796,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             )
         )
         if (settings.shizukuMode.value) {
-            actions.add(
-                QuickAction(
+            allActions.add(
+                AppConfig.QUICK_MODE_FORCE_SHOT to QuickAction(
                     icon = IcVision,
                     label = forceShotLabel,
                     enabled = settings.shizukuForceVision.value,
@@ -813,7 +814,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 )
             )
         }
-        return actions
+        val filtered = allActions.filter { (modeId, _) -> modeId in enabledModes }.map { it.second }
+        return filtered.ifEmpty { allActions.map { it.second } }
     }
 
     // ── Window C (Answer/Status Card) ──────────────────────────────────

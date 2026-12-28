@@ -67,6 +67,20 @@ internal object ApiConfig {
     }
 
     /**
+     * 保存当前主推理模型所属厂商 ID（消除多厂商启用同名模型时的路由歧义）
+     */
+    fun saveLlmProviderId(providerId: String) {
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_LLM_PROVIDER_ID, providerId.trim())
+    }
+
+    /**
+     * 获取当前主推理模型所属厂商 ID（空字符串表示未指定，回退按模型名匹配）
+     */
+    fun getLlmProviderId(): String {
+        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, "") ?: ""
+    }
+
+    /**
      * 获取模型名称
      * @return 模型名称，优先返回BuildConfig配置，其次返回用户设置值，最后返回默认值
      */
@@ -156,18 +170,58 @@ internal object ApiConfig {
     // ========== 思考模式相关 ==========
 
     /**
-     * 获取思考模式的reasoning_effort值
-     * @return "medium" 当启用，null 当禁用
+     * 规范化深度思考强度字符串到 5 档枚举值（off / low / medium / high / max）。
+     * 未知或空值一律回落为 off。
      */
-    fun getReasoningEffort(): String? {
-        return if (ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_REASONING_EFFORT, false)) "medium" else null
+    internal fun normalizeReasoningEffortLevel(raw: String?): String = when (raw?.trim()?.lowercase()) {
+        ConfigStorage.REASONING_LOW -> ConfigStorage.REASONING_LOW
+        ConfigStorage.REASONING_MEDIUM -> ConfigStorage.REASONING_MEDIUM
+        ConfigStorage.REASONING_HIGH -> ConfigStorage.REASONING_HIGH
+        ConfigStorage.REASONING_MAX -> ConfigStorage.REASONING_MAX
+        else -> ConfigStorage.REASONING_OFF
     }
 
     /**
-     * 保存思考模式启用状态
+     * 获取 5 档思考强度（off / low / medium / high / max）。
+     * 兼容历史布尔键 [ConfigStorage.KEY_REASONING_EFFORT]：若尚未写入新字符串键且旧键为 true，自动迁移为 medium。
+     */
+    fun getReasoningEffortLevel(): String {
+        val mmkv = ConfigStorage.requireMmkv()
+        if (mmkv.containsKey(ConfigStorage.KEY_REASONING_EFFORT_LEVEL)) {
+            return normalizeReasoningEffortLevel(mmkv.decodeString(ConfigStorage.KEY_REASONING_EFFORT_LEVEL, null))
+        }
+        return if (mmkv.decodeBool(ConfigStorage.KEY_REASONING_EFFORT, false)) {
+            ConfigStorage.REASONING_MEDIUM
+        } else {
+            ConfigStorage.REASONING_OFF
+        }
+    }
+
+    /**
+     * 获取思考模式的 reasoning_effort 请求参数值：
+     * - "low" / "medium" / "high" / "max" 当启用；
+     * - null 当禁用（off）。
+     */
+    fun getReasoningEffort(): String? {
+        val level = getReasoningEffortLevel()
+        return if (level == ConfigStorage.REASONING_OFF) null else level
+    }
+
+    /**
+     * 保存 5 档思考强度（off / low / medium / high / max），并同步更新旧布尔键保持兼容。
+     */
+    fun saveReasoningEffortLevel(level: String) {
+        val normalized = normalizeReasoningEffortLevel(level)
+        val mmkv = ConfigStorage.requireMmkv()
+        mmkv.encode(ConfigStorage.KEY_REASONING_EFFORT_LEVEL, normalized)
+        mmkv.encode(ConfigStorage.KEY_REASONING_EFFORT, normalized != ConfigStorage.REASONING_OFF)
+    }
+
+    /**
+     * 兼容旧布尔开关：true 启用 medium，false 关闭（off）。
      */
     fun saveReasoningEffort(enabled: Boolean) {
-        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_REASONING_EFFORT, enabled)
+        saveReasoningEffortLevel(if (enabled) ConfigStorage.REASONING_MEDIUM else ConfigStorage.REASONING_OFF)
     }
 
     // ========== 自定义提示词 ==========

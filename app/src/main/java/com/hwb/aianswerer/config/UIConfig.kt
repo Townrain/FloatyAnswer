@@ -60,6 +60,31 @@ internal object UIConfig {
         ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_QUICK_BUTTON_LAYOUT, mode)
     }
 
+    /**
+     * 获取长按悬浮球快捷面板（Window B）已启用的功能 ID 集合；未设置时默认全部开启。
+     */
+    fun getQuickModes(): Set<String> = try {
+        val mmkv = ConfigStorage.requireMmkv()
+        if (!mmkv.containsKey(ConfigStorage.KEY_QUICK_MODES)) {
+            ConfigStorage.DEFAULT_QUICK_MODES.toSet()
+        } else {
+            val stored = mmkv.decodeStringSet(ConfigStorage.KEY_QUICK_MODES, null)
+            stored?.filter { it in ConfigStorage.DEFAULT_QUICK_MODES }?.toSet()
+                ?: ConfigStorage.DEFAULT_QUICK_MODES.toSet()
+        }
+    } catch (_: IllegalStateException) {
+        ConfigStorage.DEFAULT_QUICK_MODES.toSet()
+    }
+
+    /**
+     * 保存长按悬浮球快捷面板启用项集合（过滤非法 ID，至少保留 1 项避免空面板）。
+     */
+    fun saveQuickModes(modes: Set<String>) {
+        val valid = modes.filter { it in ConfigStorage.DEFAULT_QUICK_MODES }.toSet()
+        val toSave = valid.ifEmpty { setOf(ConfigStorage.QUICK_MODE_VLM) }
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_QUICK_MODES, toSave)
+    }
+
     // ========== 悬浮窗外观相关 ==========
 
     /** 悬浮按钮大小（dp），默认 40 */
@@ -148,7 +173,7 @@ internal object UIConfig {
     }
 
     fun getThemePresetId(): String {
-        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_THEME_PRESET, ThemePresets.WARM_AUTUMN) ?: ThemePresets.WARM_AUTUMN
+        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_THEME_PRESET, ThemePresets.DEEP_CREAM) ?: ThemePresets.DEEP_CREAM
     }
 
     fun saveCustomThemes(json: String) {

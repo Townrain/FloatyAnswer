@@ -423,7 +423,7 @@ private fun TabBarSettingsSelectedPreview() {
 @Preview(name = "浮岛导航 — 关于选中（深色）", widthDp = 360, heightDp = 140, showBackground = true)
 @Composable
 private fun TabBarAboutSelectedPreview() {
-    Themed(DH) { t -> TabBarStage(t, AppTab.ABOUT) {} }
+    Themed(DH) { t -> TabBarStage(t, AppTab.SETTINGS) {} }
 }
 
 @Preview(name = "浮岛导航 — 点选交互（浅色）", widthDp = 360, heightDp = 140, showBackground = true)

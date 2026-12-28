@@ -286,6 +286,7 @@ internal fun CollapsingTopAppBar(
     backdrop: LayerBackdrop? = null,
     compactTitleContent: (@Composable () -> Unit)? = null,
     largeTitleContent: (@Composable () -> Unit)? = null,
+    trailingAction: (@Composable () -> Unit)? = null,
     titleBlurRadius: Dp = TopBarTitleBlurRadius
 ) {
     val pageActive = LocalTabPageActive.current
@@ -428,6 +429,18 @@ internal fun CollapsingTopAppBar(
             }
         }
         TopBarTouchGuard(state)
+        if (trailingAction != null) {
+            val topInsetDp = with(density) { state.topInsetPx.toDp() }
+            Box(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = topInsetDp, end = 16.dp)
+                    .height(TopBarCollapsedHeight),
+                contentAlignment = Alignment.CenterEnd
+            ) {
+                trailingAction()
+            }
+        }
     }
 }
 

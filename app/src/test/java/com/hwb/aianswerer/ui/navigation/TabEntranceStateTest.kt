@@ -19,15 +19,15 @@ class TabEntranceStateTest {
         assertEquals(0, home.delayMillisAt(0))
         assertEquals(0, home.delayMillisAt(1))
         assertEquals(22, home.delayMillisAt(2))
-        assertEquals(66, home.delayMillisAt(4))
-        // 4 animated blocks: 190ms + 3 * 22ms stagger.
-        assertEquals(256, home.totalDurationMillis)
+        assertEquals(88, home.delayMillisAt(5))
+        // 5 animated blocks: 190ms + 4 * 22ms stagger.
+        assertEquals(278, home.totalDurationMillis)
     }
 
     @Test
     fun totalDurationsMatchEachPageAnimatedBlockCount() {
-        assertEquals(212, stateFor(AppTab.MODELS).totalDurationMillis)
-        assertEquals(278, stateFor(AppTab.ABOUT).totalDurationMillis)
-        assertEquals(366, stateFor(AppTab.SETTINGS).totalDurationMillis)
+        assertEquals(234, stateFor(AppTab.MODELS).totalDurationMillis)
+        assertEquals(234, stateFor(AppTab.EXTENSIONS).totalDurationMillis)
+        assertEquals(256, stateFor(AppTab.SETTINGS).totalDurationMillis)
     }
 }

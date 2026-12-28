@@ -1,51 +1,102 @@
 package com.hwb.aianswerer.ui.pages
 
+import android.content.Context
 import android.content.Intent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import kotlinx.coroutines.launch
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.zIndex
-import com.hwb.aianswerer.MyApplication
 import com.hwb.aianswerer.Constants
 import com.hwb.aianswerer.FloatingWindowService
+import com.hwb.aianswerer.MyApplication
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.api.vision.OpenAIVisionConfig
 import com.hwb.aianswerer.api.vision.OpenAIVisionProvider
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigRevision
+import com.hwb.aianswerer.overlay.AntiScreenshotHelper
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.AppTextField
+import com.hwb.aianswerer.ui.components.BadgeTone
+import com.hwb.aianswerer.ui.components.SegmentOption
+import com.hwb.aianswerer.ui.components.V19ActionButton
+import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19MicroBadge
+import com.hwb.aianswerer.ui.components.V19SegmentedBar
+import com.hwb.aianswerer.ui.components.V19SheetDialog
+import com.hwb.aianswerer.ui.components.V19StatusDot
+import com.hwb.aianswerer.ui.components.V19Switch
+import com.hwb.aianswerer.ui.components.V19ToggleChip
+import com.hwb.aianswerer.ui.components.V19WarnBanner
+import com.hwb.aianswerer.ui.components.hairlineBorder
+import com.hwb.aianswerer.ui.components.solidCardSurface
+import com.hwb.aianswerer.ui.components.subtleSurface
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
 import com.hwb.aianswerer.ui.navigation.LocalTabPageActive
@@ -54,26 +105,47 @@ import com.hwb.aianswerer.ui.navigation.collapsingTopBarNestedScroll
 import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
 import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
 import com.hwb.aianswerer.ui.navigation.tabEntrance
-import com.hwb.aianswerer.ui.theme.*
+import com.hwb.aianswerer.ui.theme.DH
+import com.hwb.aianswerer.ui.theme.DW
+import com.hwb.aianswerer.ui.theme.LH
+import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.ThemeManager
+import com.hwb.aianswerer.ui.theme.ThemePresets
+import com.hwb.aianswerer.ui.theme.ThemeState
+import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.contrastOnColor
+import com.hwb.aianswerer.utils.AppLog
+import com.hwb.aianswerer.utils.ClipboardUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.File
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 // =============================================================================
 // Previews
 // =============================================================================
-@Preview(showSystemUi = true, showBackground = true, name = "设置 — Light")
-@Composable private fun SettingsLightPreview() { Themed { SettingsPage(it) } }
+@Preview(showSystemUi = true, showBackground = true, name = "设置 v1.9 — Light")
+@Composable private fun SettingsLightPreview() { Themed(LH) { SettingsPage(it) } }
 
-@Preview(showSystemUi = true, showBackground = true, name = "设置 — Dark")
+@Preview(showSystemUi = true, showBackground = true, name = "设置 v1.9 — Dark")
 @Composable private fun SettingsDarkPreview() { Themed(DH) { SettingsPage(it) } }
 
 // =============================================================================
-// Connection test state
+// Internal State Types & Constants
 // =============================================================================
+private enum class SettingsSegment(val label: String) {
+    FLOAT("悬浮窗"),
+    OUTPUT("呈现"),
+    THEME("外观"),
+    ADVANCED("进阶")
+}
+
 private sealed class ConnTest {
     data object Idle : ConnTest()
     data object Testing : ConnTest()
@@ -81,20 +153,62 @@ private sealed class ConnTest {
     data class Fail(val msg: String) : ConnTest()
 }
 
+private val OUTPUT_LANGUAGES = listOf(
+    "中文", "English", "Français", "Deutsch", "Español", "Português",
+    "日本語 (VLM)", "한국어 (VLM)", "Русский (VLM)", "العربية (VLM)", "其他语言 (VLM)"
+)
+
+private val QUICK_OUTPUT_LANGUAGES = listOf("中文", "English", "日本語 (VLM)", "한국어 (VLM)")
+
 // =============================================================================
-// Settings Page
+// Settings Page (v1.9 — 4 Segments + Live Floating Sandbox)
 // =============================================================================
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomInset: Dp = 0.dp) {
-    // Compose Preview 没有 Application.onCreate（MMKV 未初始化），预览时用内置默认值。
+fun SettingsPage(
+    t: Th,
+    onExportLogs: (suspend () -> Boolean)? = null,
+    onOpenAbout: () -> Unit = {},
+    onLanguageChanged: () -> Unit = {},
+    bottomInset: Dp = 0.dp
+) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
-    var autoCopy by remember { mutableStateOf(if (isPreview) false else AppConfig.getAutoCopy()) }
+    val scope = rememberCoroutineScope()
+    val pageActive = LocalTabPageActive.current
+    val configRevision = if (pageActive) ConfigRevision.current else 0
+    val handledRevision = remember { mutableIntStateOf(-1) }
+
+    // ── Segment navigation ──
+    var activeSegment by rememberSaveable { mutableStateOf(SettingsSegment.FLOAT) }
+    var sandboxDarkPaper by remember { mutableStateOf(false) }
+    var sandboxCardOpen by remember { mutableStateOf(true) }
+    var longPressDemoNonce by remember { mutableIntStateOf(0) }
+    var showLangSheet by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
+
+    // ── Config-backed states ──
+    var autoCopy by remember { mutableStateOf(if (isPreview) true else AppConfig.getAutoCopy()) }
     var stealthMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isStealthModeEnabled()) }
     var autoExpandAnswer by remember { mutableStateOf(if (isPreview) true else AppConfig.isAutoExpandAnswerEnabled()) }
     var parallelMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isParallelModeEnabled()) }
-    var maxConcurrency by remember { mutableStateOf(if (isPreview) 10f else AppConfig.getMaxConcurrency().toFloat()) }
+    var maxConcurrency by remember { mutableFloatStateOf(if (isPreview) 10f else AppConfig.getMaxConcurrency().toFloat()) }
     var debugLog by remember { mutableStateOf(if (isPreview) false else AppConfig.isDebugLogEnabled()) }
+    var showQuestion by remember { mutableStateOf(if (isPreview) true else AppConfig.getShowAnswerCardQuestion()) }
+    var showOptions by remember { mutableStateOf(if (isPreview) true else AppConfig.getShowAnswerCardOptions()) }
+    var floatButtonSize by remember { mutableFloatStateOf(if (isPreview) 40f else AppConfig.getFloatButtonSize().toFloat()) }
+    var floatButtonAlpha by remember { mutableFloatStateOf(if (isPreview) 0.9f else AppConfig.getFloatButtonAlpha()) }
+    var floatCardAlpha by remember { mutableFloatStateOf(if (isPreview) 0.85f else AppConfig.getFloatCardAlpha()) }
+    var floatIconScale by remember { mutableFloatStateOf(if (isPreview) 1.0f else AppConfig.getFloatIconScale()) }
+    var longPressDuration by remember { mutableFloatStateOf(if (isPreview) 1000f else AppConfig.getLongPressDuration().toFloat()) }
+    var customSystemPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomSystemPrompt()) }
+    var customVLMPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomVLMPrompt()) }
+    var outputLang by remember { mutableStateOf(if (isPreview) "中文" else AppConfig.getOutputLanguage()) }
+    var appLang by remember { mutableStateOf(if (isPreview) AppConfig.LANGUAGE_ZH else AppConfig.getLanguage()) }
+    var visionEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
+    val darkMode = if (isPreview) 1 else ThemeState.darkMode
+
+    // ── Diagnostics & feedback ──
     var isExporting by remember { mutableStateOf(false) }
     var llmTest by remember { mutableStateOf<ConnTest>(ConnTest.Idle) }
     var vlmTest by remember { mutableStateOf<ConnTest>(ConnTest.Idle) }
@@ -102,22 +216,6 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
     var llmConcurrencyTest by remember { mutableStateOf<ConnTest>(ConnTest.Idle) }
     var vlmConcurrencyTest by remember { mutableStateOf<ConnTest>(ConnTest.Idle) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    var showQuestion by remember { mutableStateOf(if (isPreview) true else AppConfig.getShowAnswerCardQuestion()) }
-    var showOptions by remember { mutableStateOf(if (isPreview) true else AppConfig.getShowAnswerCardOptions()) }
-    var floatButtonSize by remember { mutableStateOf(if (isPreview) 40f else AppConfig.getFloatButtonSize().toFloat()) }
-    var floatButtonAlpha by remember { mutableStateOf(if (isPreview) 0.9f else AppConfig.getFloatButtonAlpha()) }
-    var floatCardAlpha by remember { mutableStateOf(if (isPreview) 0.85f else AppConfig.getFloatCardAlpha()) }
-    var floatIconScale by remember { mutableStateOf(if (isPreview) 1.0f else AppConfig.getFloatIconScale()) }
-    var longPressDuration by remember { mutableStateOf(if (isPreview) 1000f else AppConfig.getLongPressDuration().toFloat()) }
-    var customSystemPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomSystemPrompt()) }
-    var customVLMPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomVLMPrompt()) }
-    val darkMode = if (isPreview) 1 else ThemeState.darkMode
-    val pageActive = LocalTabPageActive.current
-    // 只在设置页活动时订阅配置修订号：失活期间其他页面的写入不会让屏外设置页重组。
-    val configRevision = if (pageActive) ConfigRevision.current else 0
-    // 记录最近一次已同步或由本页写入的修订号：本页写入后不回读，避免拖动滑块被取整值回弹、输入框重组。
-    val handledRevision = remember { mutableIntStateOf(-1) }
 
     fun readConfigIntoUi() {
         autoCopy = AppConfig.getAutoCopy()
@@ -135,33 +233,39 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
         longPressDuration = AppConfig.getLongPressDuration().toFloat()
         customSystemPrompt = AppConfig.getCustomSystemPrompt()
         customVLMPrompt = AppConfig.getCustomVLMPrompt()
+        outputLang = AppConfig.getOutputLanguage()
+        appLang = AppConfig.getLanguage()
+        visionEnabled = AppConfig.isVisionEnabled()
     }
 
     fun writeConfig(block: () -> Unit) {
+        if (isPreview) return
         block()
         handledRevision.intValue = ConfigRevision.current
     }
 
-    // 切回设置页时总是重读，覆盖失活期间其他页面 / 悬浮窗 / 系统设置页写入的配置。
     LaunchedEffect(pageActive) {
-        if (isPreview || !pageActive) return@LaunchedEffect
+        if (!pageActive) {
+            showLangSheet = false
+            showImportDialog = false
+            return@LaunchedEffect
+        }
+        if (isPreview) return@LaunchedEffect
         readConfigIntoUi()
         handledRevision.intValue = ConfigRevision.current
     }
 
-    // 活动期间只响应外部配置写入；本页写入已即时反映在本地状态中，跳过回读以保持输入焦点与滑块手感。
     LaunchedEffect(configRevision) {
         if (isPreview || !pageActive || configRevision == handledRevision.intValue) return@LaunchedEffect
         readConfigIntoUi()
         handledRevision.intValue = ConfigRevision.current
     }
 
-    // P2-5: 设置页现在与悬浮服务同处一个 Activity；写入 AppConfig 后无需切换标签/重启，
-    // 防抖 120ms 后主动通知运行中的悬浮窗重读设置（连续拖动滑块只触发最后一次）。
+    // 120ms 防抖同步到正在运行的悬浮窗，拖动滑块可实时看到真机悬浮窗变化
     LaunchedEffect(
         autoCopy, stealthMode, autoExpandAnswer, parallelMode, maxConcurrency, debugLog,
         showQuestion, showOptions, floatButtonSize, floatButtonAlpha, floatCardAlpha,
-        floatIconScale, longPressDuration, customSystemPrompt, customVLMPrompt
+        floatIconScale, longPressDuration, customSystemPrompt, customVLMPrompt, outputLang
     ) {
         if (isPreview || !FloatingWindowService.isRunning) return@LaunchedEffect
         delay(120)
@@ -171,255 +275,788 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
     }
 
     val scrollState = rememberScrollState()
-    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 50.dp)
+    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 46.dp)
     val topBackdrop = LocalTopBarBackdrop.current
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 4.dp
 
+    LaunchedEffect(activeSegment) {
+        scrollState.scrollTo(0)
+    }
+
     Box(Modifier.fillMaxSize()) {
-        // 独立预览（无 AppTabsHost 提供 topBackdrop）时补画同款渐变底板；真实 App 内由共享底板绘制，不重复。
         PageBackground(topBackdrop, t)
-        // 背景渐变由 AppTabsHost 共享静态底板常驻绘制；页面根节点保持透明，整页横移时不会出现底色接缝。
-        // 顶部采集层在 AppTabsHost 中通过 topBackdrop.onDraw 先补画同款渐变再录页面内容。
         Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop)) {
             Column(
-                Modifier.fillMaxSize()
+                Modifier
+                    .fillMaxSize()
                     .collapsingTopBarNestedScroll(topBarState)
                     .verticalScroll(scrollState)
-                    .padding(top = contentTopPadding, bottom = 48.dp + bottomInset)
+                    .padding(top = contentTopPadding, start = 16.dp, end = 16.dp, bottom = 36.dp + bottomInset),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // ── 4-Segment Control ──
+                V19SegmentedBar(
+                    options = SettingsSegment.entries.map { SegmentOption(it, it.label) },
+                    selected = activeSegment,
+                    t = t,
+                    usePrimaryContainer = true,
+                    onSelect = { activeSegment = it },
+                    modifier = Modifier.tabEntrance(1)
+                )
 
-            // General settings
-            SectionTitle(t, "通用设置", Modifier.tabEntrance(1))
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(1), t) {
-                SettingSwitch(t, "自动复制", "结果自动复制到剪贴板", autoCopy) { autoCopy = it; writeConfig { AppConfig.saveAutoCopy(it) } }
-                Sep(t)
-                val stealthDesc = if (com.hwb.aianswerer.overlay.AntiScreenshotHelper.isSupported()) {
-                    "Android 12+ 优先在截屏/录屏中隐藏悬浮窗（无黑块），并隐藏通知内容"
-                } else {
-                    "隐藏悬浮窗和通知内容"
-                }
-                SettingSwitch(t, "隐身模式", stealthDesc, stealthMode) { stealthMode = it; writeConfig { AppConfig.saveStealthMode(it) } }
-                Sep(t)
-                SettingSwitch(t, "自动展开答案卡", "答案到达后自动展开完整卡片（关闭后默认仅显示收起摘要）", autoExpandAnswer) {
-                    autoExpandAnswer = it
-                    writeConfig { AppConfig.saveAutoExpandAnswer(it) }
-                }
-            }
+                when (activeSegment) {
+                    SettingsSegment.FLOAT -> {
+                        FloatingSandboxStage(
+                            t = t,
+                            floatSizeDp = floatButtonSize.roundToInt(),
+                            floatAlpha = floatButtonAlpha,
+                            cardAlpha = floatCardAlpha,
+                            iconScale = floatIconScale,
+                            longPressMs = longPressDuration.roundToInt(),
+                            darkPaper = sandboxDarkPaper,
+                            stealthMode = stealthMode,
+                            autoCopy = autoCopy,
+                            autoExpand = autoExpandAnswer,
+                            cardOpen = sandboxCardOpen,
+                            showQuestion = showQuestion,
+                            showOptions = showOptions,
+                            isEnglishOutput = outputLang == "English",
+                            longPressDemoNonce = longPressDemoNonce,
+                            onTogglePaper = { sandboxDarkPaper = !sandboxDarkPaper },
+                            onTapBall = { sandboxCardOpen = !sandboxCardOpen },
+                            modifier = Modifier.tabEntrance(2)
+                        )
 
-            // Parallel mode
-            SectionTitle(t, "并发设置", Modifier.tabEntrance(2))
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(2), t) {
-                SettingSwitch(t, "并发模式", "同时处理多道题目", parallelMode) { parallelMode = it; writeConfig { AppConfig.saveParallelMode(it) } }
-                Spacer(Modifier.height(6.dp))
-                SettingSlider(t, "最大并发数", maxConcurrency, 1f..50f, "${maxConcurrency.toInt()} 题", enabled = parallelMode) { maxConcurrency = it; writeConfig { AppConfig.saveMaxConcurrency(it.toInt()) } }
-                if (maxConcurrency > 20) {
-                    Text("并发数过高可能导致 API 限流", style = DW.BodySmall.copy(color = t.err), modifier = Modifier.padding(bottom = 4.dp))
-                }
-                Spacer(Modifier.height(4.dp))
-                Sep(t)
-                Text("并发测试（按当前并发数 ${maxConcurrency.toInt()} 同时发请求，验证服务商真实并发能力）", style = DW.LabelLarge.copy(color = t.ob), modifier = Modifier.padding(vertical = 8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TestChip("LLM", llmConcurrencyTest, t, Modifier.weight(1f)) {
-                        if (llmConcurrencyTest is ConnTest.Testing) return@TestChip
-                        val key = AppConfig.getApiKey()
-                        if (key.isBlank()) { toastMsg = "请先在模型厂商设置中配置 LLM API Key"; return@TestChip }
-                        llmConcurrencyTest = ConnTest.Testing
-                        val n = maxConcurrency.toInt()
-                        scope.launch {
-                            llmConcurrencyTest = OpenAIClient.getInstance().testConcurrency(concurrency = n).fold(
-                                { ms -> ConnTest.Ok(ms.toInt()) },
-                                { e -> ConnTest.Fail(e.message ?: "并发测试失败") }
+                        // 3 Quick Presets
+                        val curPreset = detectFloatPreset(
+                            floatButtonSize.roundToInt(),
+                            (floatButtonAlpha * 100).roundToInt(),
+                            (floatCardAlpha * 100).roundToInt()
+                        )
+                        Row(
+                            Modifier.fillMaxWidth().tabEntrance(2),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(
+                                Triple("stealth", "隐秘极简", "36dp · 55%"),
+                                Triple("balanced", "均衡推荐", "40dp · 90%"),
+                                Triple("large", "大球醒目", "58dp · 96%")
+                            ).forEach { (id, title, meta) ->
+                                val selected = curPreset == id
+                                val shape = RoundedCornerShape(14.dp)
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .clip(shape)
+                                        .background(if (selected) t.pc else t.gt)
+                                        .border(1.dp, if (selected) t.p else t.hairlineBorder(), shape)
+                                        .clickable {
+                                            when (id) {
+                                                "stealth" -> {
+                                                    floatButtonSize = 36f; floatButtonAlpha = 0.55f
+                                                    floatCardAlpha = 0.72f; floatIconScale = 0.9f
+                                                }
+                                                "balanced" -> {
+                                                    floatButtonSize = 40f; floatButtonAlpha = 0.90f
+                                                    floatCardAlpha = 0.85f; floatIconScale = 1.0f
+                                                }
+                                                "large" -> {
+                                                    floatButtonSize = 58f; floatButtonAlpha = 0.96f
+                                                    floatCardAlpha = 0.94f; floatIconScale = 1.2f
+                                                }
+                                            }
+                                            writeConfig {
+                                                AppConfig.saveFloatButtonSize(floatButtonSize.roundToInt())
+                                                AppConfig.saveFloatButtonAlpha(floatButtonAlpha)
+                                                AppConfig.saveFloatCardAlpha(floatCardAlpha)
+                                                AppConfig.saveFloatIconScale(floatIconScale)
+                                            }
+                                            toastMsg = "已应用「$title」预设"
+                                        }
+                                        .padding(horizontal = 6.dp, vertical = 9.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Text(
+                                        title,
+                                        style = DW.LabelMedium.copy(
+                                            color = if (selected) t.opc else t.ob,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 12.sp
+                                        ),
+                                        maxLines = 1
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        meta,
+                                        style = DW.LabelSmall.copy(
+                                            color = if (selected) t.opc.copy(alpha = 0.78f) else t.osv,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 9.5.sp
+                                        ),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
+                        V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+                            CardTitleRow("形态与通透度", t, trailingText = "UIConfig")
+                            SettingsSliderBlock(
+                                title = "悬浮球尺寸 (32–80dp)",
+                                valueText = "${floatButtonSize.roundToInt()}dp",
+                                value = floatButtonSize,
+                                range = 32f..80f,
+                                t = t,
+                                onValueChange = {
+                                    floatButtonSize = it
+                                    writeConfig { AppConfig.saveFloatButtonSize(it.roundToInt()) }
+                                }
+                            )
+                            Sep(t)
+                            SettingsSliderBlock(
+                                title = "悬浮球透明度 (10–100%)",
+                                valueText = "${(floatButtonAlpha * 100).roundToInt()}%",
+                                value = floatButtonAlpha,
+                                range = 0.1f..1.0f,
+                                t = t,
+                                onValueChange = {
+                                    floatButtonAlpha = it
+                                    writeConfig { AppConfig.saveFloatButtonAlpha(it) }
+                                }
+                            )
+                            Sep(t)
+                            SettingsSliderBlock(
+                                title = "答案卡片透明度 (10–100%)",
+                                valueText = "${(floatCardAlpha * 100).roundToInt()}%",
+                                value = floatCardAlpha,
+                                range = 0.1f..1.0f,
+                                t = t,
+                                onValueChange = {
+                                    floatCardAlpha = it
+                                    writeConfig { AppConfig.saveFloatCardAlpha(it) }
+                                }
+                            )
+                            Sep(t)
+                            SettingsSliderBlock(
+                                title = "图标缩放倍率 (0.5–2.0×)",
+                                valueText = String.format(Locale.US, "%.1f×", floatIconScale),
+                                value = floatIconScale,
+                                range = 0.5f..2.0f,
+                                t = t,
+                                onValueChange = {
+                                    val snapped = (it * 10f).roundToInt() / 10f
+                                    floatIconScale = snapped.coerceIn(0.5f, 2.0f)
+                                    writeConfig { AppConfig.saveFloatIconScale(floatIconScale) }
+                                }
+                            )
+                        }
+
+                        V19Card(t = t, modifier = Modifier.tabEntrance(4)) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("长按交互手感 (300–3000ms)", style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp))
+                                Text(
+                                    "演示时长 ↻",
+                                    style = DW.LabelMedium.copy(color = t.p, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    modifier = Modifier.clickable {
+                                        longPressDemoNonce++
+                                        toastMsg = "演示长按 ${longPressDuration.roundToInt()}ms 进度环"
+                                    }
+                                )
+                            }
+                            SettingsSliderBlock(
+                                title = "按住多久呼出 Window B 快捷栏",
+                                valueText = "${longPressDuration.roundToInt()}ms",
+                                value = longPressDuration,
+                                range = 300f..3000f,
+                                steps = 26,
+                                t = t,
+                                onValueChange = {
+                                    val snapped = ((it / 100f).roundToInt() * 100).coerceIn(300, 3000)
+                                    longPressDuration = snapped.toFloat()
+                                    writeConfig { AppConfig.saveLongPressDuration(snapped) }
+                                    longPressDemoNonce++
+                                }
+                            )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("300ms 灵敏", style = DW.LabelSmall.copy(color = t.osv, fontFamily = FontFamily.Monospace, fontSize = 10.sp))
+                                Text("1000ms 默认", style = DW.LabelSmall.copy(color = t.osv, fontFamily = FontFamily.Monospace, fontSize = 10.sp))
+                                Text("3000ms 防误触", style = DW.LabelSmall.copy(color = t.osv, fontFamily = FontFamily.Monospace, fontSize = 10.sp))
+                            }
+                        }
+                    }
+
+                    SettingsSegment.OUTPUT -> {
+                        V19Card(t = t, modifier = Modifier.tabEntrance(2)) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("答案输出语言", style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp))
+                                Text(
+                                    "全部 ${OUTPUT_LANGUAGES.size} 种 ›",
+                                    style = DW.LabelMedium.copy(color = t.p, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp),
+                                    modifier = Modifier.clickable { showLangSheet = true }
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                QUICK_OUTPUT_LANGUAGES.forEach { lang ->
+                                    V19ToggleChip(
+                                        label = lang,
+                                        selected = outputLang == lang,
+                                        t = t,
+                                        onClick = {
+                                            outputLang = lang
+                                            writeConfig { AppConfig.saveOutputLanguage(lang) }
+                                        }
+                                    )
+                                }
+                                if (outputLang !in QUICK_OUTPUT_LANGUAGES) {
+                                    V19ToggleChip(
+                                        label = outputLang,
+                                        selected = true,
+                                        t = t,
+                                        onClick = { showLangSheet = true }
+                                    )
+                                }
+                            }
+                            if (outputLang.contains("(VLM)") && !visionEnabled) {
+                                Spacer(Modifier.height(8.dp))
+                                V19WarnBanner(
+                                    text = "⚠ 当前所选语言标注为 (VLM)，建议在首页开启视觉模型以获得更准确的多语种识别。",
+                                    t = t
+                                )
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+                            Sep(t)
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text("应用界面语言", style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 13.sp))
+                                    Text("切换界面文案并刷新页面", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp))
+                                }
+                                Box(Modifier.width(150.dp)) {
+                                    V19SegmentedBar(
+                                        options = listOf(
+                                            SegmentOption(AppConfig.LANGUAGE_ZH, "简体中文"),
+                                            SegmentOption(AppConfig.LANGUAGE_EN, "English")
+                                        ),
+                                        selected = if (appLang == AppConfig.LANGUAGE_EN) AppConfig.LANGUAGE_EN else AppConfig.LANGUAGE_ZH,
+                                        compact = true,
+                                        t = t,
+                                        onSelect = { code ->
+                                            if (code != appLang) {
+                                                appLang = code
+                                                writeConfig { AppConfig.saveLanguage(code) }
+                                                onLanguageChanged()
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                            Sep(t)
+                            SettingsSwitchRow(
+                                title = "自动复制纯答案",
+                                subtitle = "选择题仅提取字母（如 B. 任天堂 → B）",
+                                checked = autoCopy,
+                                t = t,
+                                onCheckedChange = {
+                                    autoCopy = it
+                                    writeConfig { AppConfig.saveAutoCopy(it) }
+                                }
+                            )
+                            Sep(t)
+                            val stealthDesc = if (isPreview || AntiScreenshotHelper.isSupported()) {
+                                "Android 12+ 优先在截屏/录屏中隐藏悬浮窗（无黑块），并隐藏通知内容"
+                            } else {
+                                "隐藏悬浮窗和通知内容"
+                            }
+                            SettingsSwitchRow(
+                                title = "防截屏保护（隐身模式）",
+                                subtitle = stealthDesc,
+                                checked = stealthMode,
+                                t = t,
+                                onCheckedChange = {
+                                    stealthMode = it
+                                    writeConfig { AppConfig.saveStealthMode(it) }
+                                }
+                            )
+                        }
+
+                        V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+                            CardTitleRow("答案卡片内容", t, trailingText = "Window C / D")
+                            SettingsSwitchRow(
+                                title = "自动展开详情卡 (Window D)",
+                                subtitle = "默认开启，关闭则停留于紧凑摘要态",
+                                checked = autoExpandAnswer,
+                                t = t,
+                                onCheckedChange = {
+                                    autoExpandAnswer = it
+                                    writeConfig { AppConfig.saveAutoExpandAnswer(it) }
+                                }
+                            )
+                            Sep(t)
+                            SettingsSwitchRow(
+                                title = "显示识别题干",
+                                subtitle = "便于核对 OCR 或读屏是否准确",
+                                checked = showQuestion,
+                                t = t,
+                                onCheckedChange = {
+                                    showQuestion = it
+                                    writeConfig { AppConfig.saveShowAnswerCardQuestion(it) }
+                                }
+                            )
+                            Sep(t)
+                            SettingsSwitchRow(
+                                title = "显示选项列表",
+                                subtitle = "隐藏后卡片更紧凑，专注看答案",
+                                checked = showOptions,
+                                t = t,
+                                onCheckedChange = {
+                                    showOptions = it
+                                    writeConfig { AppConfig.saveShowAnswerCardOptions(it) }
+                                }
                             )
                         }
                     }
-                    TestChip("VLM", vlmConcurrencyTest, t, Modifier.weight(1f)) {
-                        if (vlmConcurrencyTest is ConnTest.Testing) return@TestChip
-                        val key = AppConfig.getVisionApiKey()
-                        if (key.isBlank()) { toastMsg = "请先在视觉模型设置中配置 API Key"; return@TestChip }
-                        vlmConcurrencyTest = ConnTest.Testing
-                        val n = maxConcurrency.toInt()
-                        scope.launch {
-                            vlmConcurrencyTest = OpenAIVisionProvider.testConcurrency(
-                                OpenAIVisionConfig.fromAppConfig(), concurrency = n
-                            ).fold(
-                                { ms -> ConnTest.Ok(ms.toInt()) },
-                                { e -> ConnTest.Fail(e.message ?: "并发测试失败") }
-                            )
-                        }
-                    }
-                }
-                TestResultLine("LLM", llmConcurrencyTest, t)
-                TestResultLine("VLM", vlmConcurrencyTest, t)
-                Spacer(Modifier.height(4.dp))
-                Sep(t)
-                Text("连接测试", style = DW.LabelLarge.copy(color = t.ob), modifier = Modifier.padding(vertical = 8.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TestChip("LLM", llmTest, t, Modifier.weight(1f)) {
-                        if (llmTest is ConnTest.Testing) return@TestChip
-                        val key = AppConfig.getApiKey()
-                        val url = AppConfig.getApiUrl()
-                        if (key.isBlank()) { toastMsg = "请先在模型厂商设置中配置 LLM API Key"; return@TestChip }
-                        llmTest = ConnTest.Testing
-                        scope.launch {
-                            llmTest = testConnection(url, key, "/models")
-                        }
-                    }
-                    TestChip("VLM", vlmTest, t, Modifier.weight(1f)) {
-                        if (vlmTest is ConnTest.Testing) return@TestChip
-                        val key = AppConfig.getVisionApiKey()
-                        val url = AppConfig.getVisionBaseUrl()
-                        if (key.isBlank()) { toastMsg = "请先在视觉模型设置中配置 API Key"; return@TestChip }
-                        vlmTest = ConnTest.Testing
-                        scope.launch {
-                            vlmTest = testConnection(url, key, "/models")
-                        }
-                    }
-                    TestChip("搜索", searchTest, t, Modifier.weight(1f)) {
-                        if (searchTest is ConnTest.Testing) return@TestChip
-                        val enabled = WebSearchStorage.getEnabledProviders()
-                        if (enabled.isEmpty() || enabled.all { it.apiKey.isBlank() }) {
-                            toastMsg = "请先在联网搜索设置中配置服务商 API Key"; return@TestChip
-                        }
-                        val provider = enabled.first { it.apiKey.isNotBlank() }
-                        searchTest = ConnTest.Testing
-                        scope.launch {
-                            searchTest = testConnection(provider.apiHost, provider.apiKey)
-                        }
-                    }
-                }
-                TestResultLine("LLM", llmTest, t)
-                TestResultLine("VLM", vlmTest, t)
-                TestResultLine("搜索", searchTest, t)
-            }
 
-            // Display control
-            SectionTitle(t, "显示控制", Modifier.tabEntrance(3))
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(3), t) {
-                SettingSwitch(t, "显示题目", "在答案卡片中显示题目内容", showQuestion) { showQuestion = it; writeConfig { AppConfig.saveShowAnswerCardQuestion(it) } }
-                Sep(t)
-                SettingSwitch(t, "显示选项", "在答案卡片中显示选项列表", showOptions) { showOptions = it; writeConfig { AppConfig.saveShowAnswerCardOptions(it) } }
-            }
+                    SettingsSegment.THEME -> {
+                        val currentPresetId = if (isPreview) ThemePresets.DEEP_CREAM else ThemeManager.currentPresetId
+                        val builtInEntries = remember { ThemePresets.BUILT_IN.entries.toList() }
 
-            // Floating window
-            SectionTitle(t, "悬浮窗外观", Modifier.tabEntrance(4))
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(4), t) {
-                SettingSlider(t, "悬浮按钮大小", floatButtonSize, 32f..80f, "${floatButtonSize.toInt()}dp") { floatButtonSize = it; writeConfig { AppConfig.saveFloatButtonSize(it.toInt()) } }
-                SettingSlider(t, "悬浮按钮透明度", floatButtonAlpha, 0.1f..1.0f, "${(floatButtonAlpha * 100).toInt()}%") { floatButtonAlpha = it; writeConfig { AppConfig.saveFloatButtonAlpha(it) } }
-                SettingSlider(t, "悬浮卡片透明度", floatCardAlpha, 0.1f..1.0f, "${(floatCardAlpha * 100).toInt()}%") { floatCardAlpha = it; writeConfig { AppConfig.saveFloatCardAlpha(it) } }
-                SettingSlider(t, "图标缩放", floatIconScale, 0.5f..2.0f, "${(floatIconScale * 100).toInt()}%") { floatIconScale = it; writeConfig { AppConfig.saveFloatIconScale(it) } }
-                SettingSlider(t, "长按触发时长", longPressDuration, 300f..3000f, "${longPressDuration.toInt()}ms") { longPressDuration = it; writeConfig { AppConfig.saveLongPressDuration(it.toInt()) } }
-            }
+                        V19Card(t = t, modifier = Modifier.tabEntrance(2)) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("内置主题配色 (${builtInEntries.size} 套)", style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp))
+                                V19MicroBadge("长按可导出 JSON", t)
+                            }
 
-            // Custom prompts
-            SectionTitle(t, "自定义提示词", Modifier.tabEntrance(5))
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(5), t) {
-                AppTextField(
-                    value = customSystemPrompt,
-                    onValueChange = { customSystemPrompt = it; writeConfig { AppConfig.saveCustomSystemPrompt(it) } },
-                    label = "LLM 系统提示词",
-                    placeholder = "你是答题助手。只返回合法 JSON，格式 {question, questionType, answer, options}。题型含选择题/问答题/填空题。留空使用默认。",
-                    singleLine = false,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-                AppTextField(
-                    value = customVLMPrompt,
-                    onValueChange = { customVLMPrompt = it; writeConfig { AppConfig.saveCustomVLMPrompt(it) } },
-                    label = "VLM 视觉提示词",
-                    placeholder = "你是题目截图分析器。只返回 JSON，含 has_questions, question_count, questions 等字段。留空使用默认。",
-                    singleLine = false,
-                    maxLines = 5,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            // Theme presets
-            SectionTitle(t, "主题风格", Modifier.tabEntrance(6))
-            Box(Modifier.fillMaxWidth().tabEntrance(6)) { ThemePresetGrid(t) }
-
-            // Dark mode
-            SectionTitle(t, "外观模式", Modifier.tabEntrance(7))
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(7), t) {
-                SettingRadio(t, "跟随系统", darkMode == 0) { writeConfig { ThemeState.update(0) } }
-                SettingRadio(t, "亮色", darkMode == 1) { writeConfig { ThemeState.update(1) } }
-                SettingRadio(t, "暗色", darkMode == 2) { writeConfig { ThemeState.update(2) } }
-            }
-
-            // Custom theme import
-            SectionTitle(t, "自定义主题", Modifier.tabEntrance(8))
-            Box(Modifier.fillMaxWidth().tabEntrance(8)) { CustomThemeSection(t, toastMsg) { toastMsg = it } }
-
-            // Debug tools
-            val ctx = LocalContext.current
-            SectionTitle(t, ctx.getString(com.hwb.aianswerer.R.string.debug_section_title), Modifier.tabEntrance(9))
-            Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp).tabEntrance(9), t) {
-                SettingSwitch(t,
-                    ctx.getString(com.hwb.aianswerer.R.string.debug_log_toggle),
-                    ctx.getString(com.hwb.aianswerer.R.string.debug_log_toggle_desc),
-                    debugLog
-                ) {
-                    debugLog = it
-                    writeConfig { AppConfig.saveDebugLogEnabled(it) }
-                    com.hwb.aianswerer.utils.AppLog.refreshDebugState()
-                    if (it) {
-                        com.hwb.aianswerer.utils.AppLog.i("Debug", "Debug logging enabled by user")
-                    }
-                }
-                Sep(t)
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                        Text(
-                            ctx.getString(com.hwb.aianswerer.R.string.debug_export_logs),
-                            style = DW.BodyMedium.copy(color = t.ob)
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            ctx.getString(com.hwb.aianswerer.R.string.debug_export_logs_desc),
-                            style = DW.BodySmall.copy(color = t.osv)
-                        )
-                    }
-                    Box(
-                        Modifier.clip(RoundedCornerShape(ChipR))
-                            .background(if (isExporting) t.gb.copy(alpha = 0.4f) else t.p.copy(alpha = 0.12f))
-                            .clickable(enabled = !isExporting) {
-                                if (isExporting) return@clickable
-                                isExporting = true
-                                scope.launch {
-                                    val success = onExportLogs?.invoke() ?: false
-                                    isExporting = false
-                                    toastMsg = if (success) {
-                                        ctx.getString(com.hwb.aianswerer.R.string.debug_export_success)
-                                    } else {
-                                        ctx.getString(com.hwb.aianswerer.R.string.debug_no_logs)
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                builtInEntries.chunked(2).forEach { pair ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        pair.forEach { (id, triple) ->
+                                            val (displayName, lightTh, darkTh) = triple
+                                            ThemeSwatchTile(
+                                                id = id,
+                                                name = displayName,
+                                                previewTh = if (t.isLight) lightTh else darkTh,
+                                                selected = id == currentPresetId,
+                                                t = t,
+                                                onSelect = { if (!isPreview) ThemeManager.selectPreset(id) },
+                                                onExport = {
+                                                    if (!isPreview) {
+                                                        val json = ThemeManager.exportTheme(id)
+                                                        if (json != null) {
+                                                            ClipboardUtil.copyToClipboard(MyApplication.getAppContext(), json)
+                                                            toastMsg = "已复制「$displayName」JSON 到剪贴板"
+                                                        }
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                                     }
                                 }
                             }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                    ) {
-                        if (isExporting) {
-                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp, color = t.p)
-                        } else {
-                            Text("导出", style = DW.LabelMedium.copy(color = t.p))
+
+                            Spacer(Modifier.height(12.dp))
+                            Text("深浅色外观", style = DW.LabelSmall.copy(color = t.osv), modifier = Modifier.padding(bottom = 6.dp))
+                            V19SegmentedBar(
+                                options = listOf(
+                                    SegmentOption(0, "跟随系统"),
+                                    SegmentOption(1, "☀ 亮色"),
+                                    SegmentOption(2, "🌙 暗色")
+                                ),
+                                selected = darkMode,
+                                t = t,
+                                onSelect = { mode ->
+                                    writeConfig { ThemeState.update(mode) }
+                                }
+                            )
+                        }
+
+                        V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text("自定义主题 JSON", style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 13.sp))
+                                    Text("支持导入或管理社区配色包", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp))
+                                }
+                                V19ActionButton(
+                                    text = "+ 导入 JSON",
+                                    t = t,
+                                    primary = true,
+                                    onClick = { showImportDialog = true }
+                                )
+                            }
+
+                            val customList = if (isPreview) emptyList() else ThemeManager.customThemes.values.toList()
+                            if (customList.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                    customList.forEach { def ->
+                                        val selected = currentPresetId == def.id
+                                        val dotColor = Color(def.light.primary.toULong().toInt())
+                                        Row(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (selected) t.pc else t.subtleSurface())
+                                                .border(1.dp, if (selected) t.p else t.hairlineBorder(), RoundedCornerShape(12.dp))
+                                                .clickable { ThemeManager.selectPreset(def.id) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                V19StatusDot(dotColor, size = 10.dp)
+                                                Text(
+                                                    def.name,
+                                                    style = DW.BodySmall.copy(
+                                                        color = if (selected) t.opc else t.ob,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    ),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                V19ActionButton(
+                                                    text = "导出",
+                                                    t = t,
+                                                    onClick = {
+                                                        val json = ThemeManager.exportTheme(def.id)
+                                                        if (json != null) {
+                                                            ClipboardUtil.copyToClipboard(MyApplication.getAppContext(), json)
+                                                            toastMsg = "已导出「${def.name}」JSON"
+                                                        }
+                                                    }
+                                                )
+                                                V19ActionButton(
+                                                    text = "删除",
+                                                    t = t,
+                                                    danger = true,
+                                                    onClick = {
+                                                        ThemeManager.removeCustomTheme(def.id)
+                                                        toastMsg = "已删除「${def.name}」"
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsSegment.ADVANCED -> {
+                        V19Card(t = t, modifier = Modifier.tabEntrance(2)) {
+                            SettingsSwitchRow(
+                                title = "多题并发答题",
+                                subtitle = "批量录制与一图多题时并行请求模型",
+                                checked = parallelMode,
+                                t = t,
+                                onCheckedChange = {
+                                    parallelMode = it
+                                    writeConfig { AppConfig.saveParallelMode(it) }
+                                }
+                            )
+                            Sep(t)
+                            SettingsSliderBlock(
+                                title = "最大并发请求数 (1–50)",
+                                valueText = "${maxConcurrency.roundToInt()} 题",
+                                value = maxConcurrency,
+                                range = 1f..50f,
+                                enabled = parallelMode,
+                                t = t,
+                                onValueChange = {
+                                    maxConcurrency = it
+                                    writeConfig { AppConfig.saveMaxConcurrency(it.roundToInt()) }
+                                }
+                            )
+                            if (maxConcurrency > 20f) {
+                                Spacer(Modifier.height(4.dp))
+                                V19WarnBanner(
+                                    text = "⚠ 并发数 > 20 可能触发模型厂商 API 限流 (HTTP 429)",
+                                    t = t
+                                )
+                            }
+                        }
+
+                        // Full 5 diagnostics preserved: LLM/VLM/Search connection + LLM/VLM concurrency
+                        V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+                            CardTitleRow("全局链路诊断与并发压测", t, trailingText = "${maxConcurrency.roundToInt()} 并发")
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DiagActionTile("⚡ 测试 LLM", llmTest, t, Modifier.weight(1f)) {
+                                    if (llmTest is ConnTest.Testing || isPreview) return@DiagActionTile
+                                    val key = AppConfig.getApiKey()
+                                    val url = AppConfig.getApiUrl()
+                                    if (key.isBlank()) { toastMsg = "请先在模型厂商设置中配置 LLM API Key"; return@DiagActionTile }
+                                    llmTest = ConnTest.Testing
+                                    scope.launch { llmTest = testConnection(url, key, "/models") }
+                                }
+                                DiagActionTile("⚡ 测试 VLM", vlmTest, t, Modifier.weight(1f)) {
+                                    if (vlmTest is ConnTest.Testing || isPreview) return@DiagActionTile
+                                    val key = AppConfig.getVisionApiKey()
+                                    val url = AppConfig.getVisionBaseUrl()
+                                    if (key.isBlank()) { toastMsg = "请先在视觉模型设置中配置 API Key"; return@DiagActionTile }
+                                    vlmTest = ConnTest.Testing
+                                    scope.launch { vlmTest = testConnection(url, key, "/models") }
+                                }
+                                DiagActionTile("🔍 测试搜索", searchTest, t, Modifier.weight(1f)) {
+                                    if (searchTest is ConnTest.Testing || isPreview) return@DiagActionTile
+                                    val enabled = WebSearchStorage.getEnabledProviders()
+                                    if (enabled.isEmpty() || enabled.all { it.apiKey.isBlank() && it.requiresApiKey }) {
+                                        toastMsg = "请先在扩展页启用并配置搜索服务商"; return@DiagActionTile
+                                    }
+                                    val provider = enabled.firstOrNull { it.apiKey.isNotBlank() } ?: enabled.first()
+                                    val targetHost = provider.customApiHost?.takeIf { it.isNotBlank() } ?: provider.apiHost.ifBlank { provider.url }
+                                    if (targetHost.isBlank()) { toastMsg = "${provider.name} 无需外部连接测试"; return@DiagActionTile }
+                                    searchTest = ConnTest.Testing
+                                    scope.launch { searchTest = testConnection(targetHost, provider.apiKey) }
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DiagActionTile("🚀 LLM 并发压测", llmConcurrencyTest, t, Modifier.weight(1f), primary = true) {
+                                    if (llmConcurrencyTest is ConnTest.Testing || isPreview) return@DiagActionTile
+                                    val key = AppConfig.getApiKey()
+                                    if (key.isBlank()) { toastMsg = "请先在模型厂商设置中配置 LLM API Key"; return@DiagActionTile }
+                                    llmConcurrencyTest = ConnTest.Testing
+                                    val n = maxConcurrency.roundToInt()
+                                    scope.launch {
+                                        llmConcurrencyTest = OpenAIClient.getInstance().testConcurrency(concurrency = n).fold(
+                                            { ms -> ConnTest.Ok(ms.toInt()) },
+                                            { e -> ConnTest.Fail(e.message ?: "并发测试失败") }
+                                        )
+                                    }
+                                }
+                                DiagActionTile("🚀 VLM 并发压测", vlmConcurrencyTest, t, Modifier.weight(1f), primary = true) {
+                                    if (vlmConcurrencyTest is ConnTest.Testing || isPreview) return@DiagActionTile
+                                    val key = AppConfig.getVisionApiKey()
+                                    if (key.isBlank()) { toastMsg = "请先在视觉模型设置中配置 API Key"; return@DiagActionTile }
+                                    vlmConcurrencyTest = ConnTest.Testing
+                                    val n = maxConcurrency.roundToInt()
+                                    scope.launch {
+                                        vlmConcurrencyTest = OpenAIVisionProvider.testConcurrency(
+                                            OpenAIVisionConfig.fromAppConfig(), concurrency = n
+                                        ).fold(
+                                            { ms -> ConnTest.Ok(ms.toInt()) },
+                                            { e -> ConnTest.Fail(e.message ?: "并发测试失败") }
+                                        )
+                                    }
+                                }
+                            }
+                            TestResultLine("LLM 连通", llmTest, t)
+                            TestResultLine("VLM 连通", vlmTest, t)
+                            TestResultLine("默认搜索", searchTest, t)
+                            TestResultLine("LLM 并发", llmConcurrencyTest, t)
+                            TestResultLine("VLM 并发", vlmConcurrencyTest, t)
+                        }
+
+                        V19Card(t = t, modifier = Modifier.tabEntrance(4)) {
+                            CardTitleRow("自定义提示词", t, trailingText = "留空用内置模板")
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(bottom = 10.dp)
+                            ) {
+                                listOf(
+                                    "+ 极简一行解析" to "请直接给出正确答案，并用一句话说明核心依据。",
+                                    "+ 标注易错陷阱" to "给出答案后，额外指出本题最容易选错的干扰项原因。",
+                                    "+ 严格纯答案" to "仅输出最终答案，不要附加多余解释。"
+                                ).forEach { (label, snippet) ->
+                                    V19ToggleChip(
+                                        label = label,
+                                        selected = false,
+                                        t = t,
+                                        onClick = {
+                                            customSystemPrompt = if (customSystemPrompt.isBlank()) snippet
+                                            else "$customSystemPrompt\n$snippet"
+                                            writeConfig { AppConfig.saveCustomSystemPrompt(customSystemPrompt) }
+                                            toastMsg = "已填入提示词模板"
+                                        }
+                                    )
+                                }
+                            }
+                            AppTextField(
+                                value = customSystemPrompt,
+                                onValueChange = {
+                                    customSystemPrompt = it
+                                    writeConfig { AppConfig.saveCustomSystemPrompt(it) }
+                                },
+                                label = "LLM 系统提示词",
+                                placeholder = "留空使用内置答题提示词模板...",
+                                singleLine = false,
+                                maxLines = 5,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            AppTextField(
+                                value = customVLMPrompt,
+                                onValueChange = {
+                                    customVLMPrompt = it
+                                    writeConfig { AppConfig.saveCustomVLMPrompt(it) }
+                                },
+                                label = "VLM 视觉提示词",
+                                placeholder = "留空使用内置图像提题模板...",
+                                singleLine = false,
+                                maxLines = 5,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        V19Card(t = t, modifier = Modifier.tabEntrance(4)) {
+                            SettingsSwitchRow(
+                                title = context.getString(R.string.debug_log_toggle),
+                                subtitle = context.getString(R.string.debug_log_toggle_desc),
+                                checked = debugLog,
+                                t = t,
+                                onCheckedChange = {
+                                    debugLog = it
+                                    writeConfig { AppConfig.saveDebugLogEnabled(it) }
+                                    AppLog.refreshDebugState()
+                                    if (it) AppLog.i("Debug", "Debug logging enabled by user")
+                                }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                V19ActionButton(
+                                    text = if (isExporting) "导出中..." else "导出日志 ZIP",
+                                    t = t,
+                                    enabled = !isExporting,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        if (isExporting || isPreview) return@V19ActionButton
+                                        isExporting = true
+                                        scope.launch {
+                                            val ok = onExportLogs?.invoke() ?: false
+                                            isExporting = false
+                                            toastMsg = if (ok) context.getString(R.string.debug_export_success)
+                                            else context.getString(R.string.debug_no_logs)
+                                        }
+                                    }
+                                )
+                                V19ActionButton(
+                                    text = "清理临时缓存",
+                                    t = t,
+                                    modifier = Modifier.weight(1f),
+                                    onClick = {
+                                        if (isPreview) return@V19ActionButton
+                                        scope.launch {
+                                            val freedMb = clearTempCache(context)
+                                            toastMsg = if (freedMb > 0.01) {
+                                                String.format(Locale.US, "已清理 %.2f MB 临时缓存", freedMb)
+                                            } else {
+                                                "当前暂无可清理的临时缓存"
+                                            }
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }
             }
-            }
         }
+
+        // ── Collapsing Top Bar with About (i) Action ──
         CollapsingTopAppBar(
             t = t,
             title = "设置",
             state = topBarState,
             backdrop = topBackdrop,
-            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f)
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f),
+            trailingAction = {
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(t.gt)
+                        .border(1.dp, t.hairlineBorder(), CircleShape)
+                        .clickable(onClick = onOpenAbout),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        LocalIcons.Info,
+                        contentDescription = "关于 FloatyAnswer",
+                        tint = t.ob,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         )
+
+        // ── Output Language Picker Sheet ──
+        if (showLangSheet) {
+            V19SheetDialog(
+                title = "选择答案输出语言 (${OUTPUT_LANGUAGES.size} 种)",
+                t = t,
+                onDismiss = { showLangSheet = false }
+            ) {
+                OUTPUT_LANGUAGES.forEach { lang ->
+                    SheetChoiceRow(
+                        title = lang,
+                        subtitle = if (lang.contains("(VLM)")) "建议配合视觉模型使用" else "本地 OCR 与视觉模型均支持",
+                        selected = outputLang == lang,
+                        monoTitle = false,
+                        t = t,
+                        onClick = {
+                            outputLang = lang
+                            writeConfig { AppConfig.saveOutputLanguage(lang) }
+                            showLangSheet = false
+                        }
+                    )
+                }
+            }
+        }
+
+        // ── Custom Theme JSON Import Dialog ──
+        if (showImportDialog) {
+            CustomThemeImportDialog(
+                t = t,
+                onDismiss = { showImportDialog = false },
+                onImported = { msg ->
+                    showImportDialog = false
+                    toastMsg = msg
+                }
+            )
+        }
+
+        // ── Floating Toast Pill ──
         toastMsg?.let { msg ->
-            LaunchedEffect(msg) { kotlinx.coroutines.delay(2000); toastMsg = null }
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp + bottomInset)) {
-                Box(Modifier.clip(RoundedCornerShape(20.dp)).background(t.p.copy(alpha = 0.92f))
-                    .padding(horizontal = 24.dp, vertical = 12.dp)) {
-                    Text(msg, style = DW.LabelMedium.copy(color = Color.White))
+            LaunchedEffect(msg) { delay(2200); toastMsg = null }
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 18.dp + bottomInset).zIndex(20f)) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xEB14161C))
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                ) {
+                    Text(msg, style = DW.LabelMedium.copy(color = Color.White, fontSize = 12.sp))
                 }
             }
         }
@@ -427,117 +1064,438 @@ fun SettingsPage(t: Th, onExportLogs: (suspend () -> Boolean)? = null, bottomIns
 }
 
 // =============================================================================
-// Sub-composables
+// Floating Sandbox Live Preview Stage
 // =============================================================================
 
-@Composable private fun SectionTitle(t: Th, title: String, modifier: Modifier = Modifier) {
-    Text(title, style = DW.LabelSmall.copy(color = t.osv), modifier = modifier.padding(start = 24.dp, top = 8.dp, bottom = 8.dp))
+@Composable
+private fun FloatingSandboxStage(
+    t: Th,
+    floatSizeDp: Int,
+    floatAlpha: Float,
+    cardAlpha: Float,
+    iconScale: Float,
+    longPressMs: Int,
+    darkPaper: Boolean,
+    stealthMode: Boolean,
+    autoCopy: Boolean,
+    autoExpand: Boolean,
+    cardOpen: Boolean,
+    showQuestion: Boolean,
+    showOptions: Boolean,
+    isEnglishOutput: Boolean,
+    longPressDemoNonce: Int,
+    onTogglePaper: () -> Unit,
+    onTapBall: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lpProgress = remember { Animatable(0f) }
+    LaunchedEffect(longPressDemoNonce) {
+        if (longPressDemoNonce == 0) return@LaunchedEffect
+        lpProgress.snapTo(0f)
+        lpProgress.animateTo(1f, tween(durationMillis = longPressMs.coerceIn(300, 3000), easing = LinearEasing))
+        delay(160)
+        lpProgress.snapTo(0f)
+    }
+
+    val paperBrush = if (darkPaper) {
+        Brush.linearGradient(listOf(Color(0xFF1E2026), Color(0xFF13151A)))
+    } else {
+        Brush.linearGradient(listOf(Color(0xFFFBF9F5), Color(0xFFEFE9DF)))
+    }
+    val paperLineColor = if (darkPaper) Color(0xFFE7E9EF).copy(alpha = 0.22f) else Color(0xFF2B2825).copy(alpha = 0.18f)
+    val ballDp = floatSizeDp.coerceIn(32, 62).dp
+    val showDetail = autoExpand || cardOpen
+
+    V19Card(t = t, cornerRadius = 22.dp, contentPadding = 10.dp, modifier = modifier) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("悬浮窗实时画布", style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 12.5.sp))
+                V19MicroBadge("${floatSizeDp}dp · ${(floatAlpha * 100).roundToInt()}%", t, mono = true)
+            }
+            V19ActionButton(
+                text = if (darkPaper) "🌙 深色纸" else "☀ 浅色纸",
+                t = t,
+                onClick = onTogglePaper
+            )
+        }
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(142.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(paperBrush)
+                .border(
+                    1.dp,
+                    if (darkPaper) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.07f),
+                    RoundedCornerShape(16.dp)
+                )
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        ) {
+            // Background simulated exam paper lines
+            Column(
+                Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                listOf(0.42f, 0.78f, 0.56f, 0.68f, 0.48f).forEach { frac ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth(frac)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(paperLineColor)
+                    )
+                }
+            }
+
+            if (stealthMode) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(t.ok.copy(alpha = 0.18f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        "● 防截屏保护中",
+                        style = DW.LabelSmall.copy(color = t.ok, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                    )
+                }
+            }
+
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Live answer card preview
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .alpha(cardAlpha.coerceAtLeast(0.25f))
+                        .shadow(8.dp, RoundedCornerShape(14.dp), spotColor = Color.Black.copy(alpha = 0.18f))
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(t.solidCardSurface())
+                        .border(1.dp, t.hairlineBorder(), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            V19StatusDot(t.ok, size = 6.dp)
+                            Text(
+                                text = if (isEnglishOutput) "Ans: B. Nintendo" else "【答案】B. 任天堂",
+                                style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 11.5.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (autoCopy) {
+                            V19MicroBadge("已复制 B", t, tone = BadgeTone.OK)
+                        }
+                    }
+                    if (showDetail) {
+                        if (showQuestion) {
+                            Text(
+                                text = if (isEnglishOutput) "Q: Which studio created Zelda?" else "题：以下哪家公司开发了塞尔达？",
+                                style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp, letterSpacing = 0.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (showOptions) {
+                            Text(
+                                text = if (isEnglishOutput) "A.Sony  B.Nintendo  C.Sega" else "A.索尼  B.任天堂  C.世嘉",
+                                style = DW.LabelSmall.copy(color = t.osv, fontFamily = FontFamily.Monospace, fontSize = 9.5.sp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "收起摘要态 · 点右侧悬浮球可展开",
+                            style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp, letterSpacing = 0.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                // Live floating ball preview with animated long-press ring
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(ballDp + 12.dp)) {
+                        if (lpProgress.value > 0f) {
+                            Canvas(Modifier.matchParentSize()) {
+                                drawArc(
+                                    color = t.p,
+                                    startAngle = -90f,
+                                    sweepAngle = 360f * lpProgress.value,
+                                    useCenter = false,
+                                    style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                                )
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .size(ballDp)
+                                .alpha(floatAlpha.coerceIn(0.15f, 1f))
+                                .shadow(6.dp, CircleShape, spotColor = Color.Black.copy(alpha = 0.24f))
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(t.p, t.pe)))
+                                .border(1.5.dp, Color.White.copy(alpha = 0.50f), CircleShape)
+                                .clickable(onClick = onTapBall),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                LocalIcons.Search,
+                                contentDescription = "悬浮球预览",
+                                tint = t.p.contrastOnColor(),
+                                modifier = Modifier.size(18.dp).scale(iconScale.coerceIn(0.5f, 2.0f))
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${longPressMs}ms",
+                        style = DW.LabelSmall.copy(
+                            color = if (darkPaper) Color(0xFFE7E9EF).copy(alpha = 0.72f) else Color(0xFF2B2825).copy(alpha = 0.72f),
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 9.5.sp
+                        )
+                    )
+                }
+            }
+        }
+    }
 }
 
-@Composable
-private fun SettingSwitch(t: Th, title: String, description: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    val switchScale = remember { Animatable(1f) }
-    // 首次进入组合（每次切到设置页）停在静止状态，只有用户切换开关时才播放弹跳，
-    // 避免切页进场时 6 个开关同时启动弹簧动画、在转场帧上持续触发重组。
-    var isInitialSwitchState by remember { mutableStateOf(true) }
-    LaunchedEffect(checked) {
-        if (isInitialSwitchState) {
-            isInitialSwitchState = false
-            return@LaunchedEffect
-        }
-        switchScale.snapTo(0.82f)
-        switchScale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
-    }
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = DW.BodyMedium.copy(color = t.ob))
-            Spacer(Modifier.height(2.dp))
-            Text(description, style = DW.BodySmall.copy(color = t.osv))
-        }
-        Box(Modifier.scale(switchScale.value)) {
-            Switch(checked = checked, onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = t.w, checkedTrackColor = t.p,
-                    uncheckedThumbColor = t.w, uncheckedTrackColor = t.to,
-                    checkedBorderColor = Color.Transparent, uncheckedBorderColor = Color.Transparent
-                ))
-        }
-    }
+private fun detectFloatPreset(sizeDp: Int, alphaPct: Int, cardAlphaPct: Int): String = when {
+    sizeDp <= 38 && alphaPct <= 65 -> "stealth"
+    sizeDp >= 56 && alphaPct >= 92 -> "large"
+    sizeDp == 40 && alphaPct == 90 && cardAlphaPct == 85 -> "balanced"
+    else -> "custom"
 }
 
-@Composable
-private fun SettingRadio(t: Th, title: String, selected: Boolean, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(pressed) {
-        if (pressed) scale.snapTo(0.90f)
-        else scale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
-    }
-    val dotScale by animateFloatAsState(if (selected) 1f else 0f, spring(dampingRatio = 0.5f, stiffness = 500f), label = "rdDot")
-    val ringColor by animateColorAsState(if (selected) t.p else t.osv.copy(alpha = 0.4f), tween(200), label = "rdRing")
-    val rowBg by animateColorAsState(if (selected) t.p.copy(alpha = 0.08f) else Color.Transparent, tween(250), label = "rdBg")
-    val textColor by animateColorAsState(if (selected) t.p else t.ob, tween(200), label = "rdTxt")
+// =============================================================================
+// Settings Sub-Composables
+// =============================================================================
 
+@Composable
+private fun CardTitleRow(title: String, t: Th, trailingText: String? = null) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(rowBg)
-            .scale(scale.value).clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 12.dp),
+        Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.fillMaxSize().clip(CircleShape).border(2.dp, ringColor, CircleShape))
-            if (dotScale > 0f) { Box(Modifier.fillMaxSize(fraction = 0.55f).scale(dotScale).clip(CircleShape).background(t.p)) }
+        Text(title, style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp))
+        if (!trailingText.isNullOrBlank()) {
+            Text(trailingText, style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp))
         }
-        Spacer(Modifier.width(12.dp))
-        Text(title, style = DW.BodyLarge.copy(color = textColor))
     }
 }
 
 @Composable
-private fun SettingSlider(t: Th, title: String, value: Float, range: ClosedFloatingPointRange<Float>, valueText: String, enabled: Boolean = true, onValueChange: (Float) -> Unit) {
-    Column(Modifier.padding(vertical = 6.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = DW.BodyMedium.copy(color = if (enabled) t.ob else t.osv))
-            Text(valueText, style = DW.BodySmall.copy(color = if (enabled) t.osv else t.osv.copy(alpha = 0.5f)))
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    t: Th,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 13.sp))
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.sp))
         }
-        Slider(value = value, onValueChange = onValueChange, valueRange = range, enabled = enabled,
+        V19Switch(checked = checked, t = t, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SettingsSliderBlock(
+    title: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    t: Th,
+    steps: Int = 0,
+    enabled: Boolean = true,
+    onValueChange: (Float) -> Unit
+) {
+    Column(Modifier.padding(vertical = 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title,
+                style = DW.BodySmall.copy(
+                    color = if (enabled) t.ob else t.osv.copy(alpha = 0.55f),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 12.sp
+                )
+            )
+            V19MicroBadge(valueText, t, tone = BadgeTone.ACCENT, mono = true)
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            steps = steps,
+            enabled = enabled,
             colors = SliderDefaults.colors(
-                thumbColor = if (enabled) t.w else t.w.copy(alpha = 0.5f),
+                thumbColor = if (enabled) t.p else t.osv.copy(alpha = 0.4f),
                 activeTrackColor = if (enabled) t.p else t.p.copy(alpha = 0.3f),
-                inactiveTrackColor = t.to,
-                disabledThumbColor = t.w.copy(alpha = 0.4f),
-                disabledActiveTrackColor = t.p.copy(alpha = 0.2f),
-                disabledInactiveTrackColor = t.to.copy(alpha = 0.3f)
-            ))
+                inactiveTrackColor = t.to
+            )
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ThemeSwatchTile(
+    id: String,
+    name: String,
+    previewTh: Th,
+    selected: Boolean,
+    t: Th,
+    onSelect: () -> Unit,
+    onExport: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val pageActive = LocalTabPageActive.current
+    LaunchedEffect(pageActive) { if (!pageActive) menuOpen = false }
+
+    val shape = RoundedCornerShape(15.dp)
+    Box(modifier) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(t.solidCardSurface())
+                .border(
+                    width = if (selected) 2.dp else 1.dp,
+                    color = if (selected) t.p else t.hairlineBorder(),
+                    shape = shape
+                )
+                .combinedClickable(onClick = onSelect, onLongClick = { menuOpen = true })
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Brush.linearGradient(listOf(previewTh.bg1, previewTh.bg3)))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text(
+                    id,
+                    style = DW.LabelSmall.copy(
+                        color = previewTh.ob.copy(alpha = 0.72f),
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 8.5.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(end = 4.dp)
+                )
+                Box(
+                    Modifier
+                        .size(14.dp)
+                        .clip(CircleShape)
+                        .background(previewTh.p)
+                )
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    name,
+                    style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 11.5.sp),
+                    maxLines = 1
+                )
+                if (selected) {
+                    Text("✓", style = DW.LabelSmall.copy(color = t.p, fontWeight = FontWeight.Bold))
+                }
+            }
+        }
+        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            DropdownMenuItem(
+                text = { Text("导出 JSON 到剪贴板") },
+                onClick = { menuOpen = false; onExport() }
+            )
+        }
     }
 }
 
 @Composable
-private fun TestChip(label: String, state: ConnTest, t: Th, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(pressed) {
-        if (pressed) scale.snapTo(0.85f)
-        else scale.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f))
-    }
+private fun DiagActionTile(
+    label: String,
+    state: ConnTest,
+    t: Th,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    onClick: () -> Unit
+) {
+    val shape = RoundedCornerShape(11.dp)
     val bg = when (state) {
-        is ConnTest.Ok -> t.ok.copy(alpha = 0.15f)
-        is ConnTest.Fail -> t.err.copy(alpha = 0.15f)
-        else -> t.gb.copy(alpha = if (t.isLight) 0.65f else 0.12f)
+        is ConnTest.Ok -> t.ok.copy(alpha = 0.14f)
+        is ConnTest.Fail -> t.err.copy(alpha = 0.14f)
+        else -> if (primary) t.p else t.subtleSurface()
+    }
+    val fg = when (state) {
+        is ConnTest.Ok -> t.ok
+        is ConnTest.Fail -> t.err
+        else -> if (primary) t.p.contrastOnColor() else t.ob
+    }
+    val border = when (state) {
+        is ConnTest.Ok -> t.ok.copy(alpha = 0.35f)
+        is ConnTest.Fail -> t.err.copy(alpha = 0.35f)
+        else -> if (primary) t.p else t.hairlineBorder()
     }
     Box(
-        modifier = modifier.scale(scale.value).clip(RoundedCornerShape(ChipR)).background(bg)
-            .border(1.dp, t.ac.copy(alpha = if (t.isLight) 0.45f else 0.2f), RoundedCornerShape(ChipR))
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, border, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         if (state is ConnTest.Testing) {
-            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.5.dp, color = t.p)
+            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.8.dp, color = fg)
         } else {
-            Text(label, style = DW.LabelSmall.copy(color = t.ob, textAlign = TextAlign.Center))
+            Text(
+                text = when (state) {
+                    is ConnTest.Ok -> "✓ ${state.ms}ms"
+                    is ConnTest.Fail -> "✕ 失败"
+                    else -> label
+                },
+                style = DW.LabelMedium.copy(color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -545,12 +1503,66 @@ private fun TestChip(label: String, state: ConnTest, t: Th, modifier: Modifier =
 @Composable
 private fun TestResultLine(name: String, state: ConnTest, t: Th) {
     when (state) {
-        is ConnTest.Ok -> Text("$name 连接成功 (${state.ms}ms)",
-            style = DW.BodySmall.copy(color = t.ok), modifier = Modifier.padding(top = 4.dp))
-        is ConnTest.Fail -> Text("$name 连接失败: ${state.msg}",
-            style = DW.BodySmall.copy(color = t.err), modifier = Modifier.padding(top = 4.dp))
-        else -> {}
+        is ConnTest.Ok -> Text(
+            "✓ $name 成功 (${state.ms}ms)",
+            style = DW.BodySmall.copy(color = t.ok, fontSize = 11.5.sp),
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        is ConnTest.Fail -> Text(
+            "✕ $name 失败：${state.msg}",
+            style = DW.BodySmall.copy(color = t.err, fontSize = 11.5.sp),
+            modifier = Modifier.padding(top = 6.dp)
+        )
+        else -> Unit
     }
+}
+
+@Composable
+private fun CustomThemeImportDialog(
+    t: Th,
+    onDismiss: () -> Unit,
+    onImported: (String) -> Unit
+) {
+    var importText by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("导入自定义主题 JSON", style = DW.TitleMedium.copy(color = t.ob, fontWeight = FontWeight.Bold)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("粘贴自定义主题 JSON（支持 // 与 /* */ 注释）", style = DW.BodySmall.copy(color = t.osv))
+                OutlinedTextField(
+                    value = importText,
+                    onValueChange = { importText = it; importError = null },
+                    placeholder = { Text("{\"id\":\"my_theme\",\"name\":\"我的主题\",...}") },
+                    maxLines = 8,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                importError?.let { err ->
+                    Text(err, style = DW.BodySmall.copy(color = t.err))
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when (val res = ThemeManager.importCustomTheme(importText)) {
+                    is ThemeManager.ImportResult.Success -> {
+                        ThemeManager.selectPreset(res.themeId)
+                        onImported("已导入并应用自定义主题")
+                    }
+                    is ThemeManager.ImportResult.Error -> {
+                        importError = res.message
+                    }
+                }
+            }) {
+                Text("导入", color = t.p, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("取消", color = t.osv) }
+        }
+    )
 }
 
 private suspend fun testConnection(apiUrl: String, apiKey: String, path: String = ""): ConnTest {
@@ -558,12 +1570,9 @@ private suspend fun testConnection(apiUrl: String, apiKey: String, path: String 
         try {
             val url = if (path.isNotEmpty()) {
                 val base = apiUrl.trimEnd('/')
-                // Strip endpoint paths to get the API base URL, handling any /vN version
                 val apiBase = if (base.matches(Regex(".*/v\\d+\\w*/.*"))) {
-                    val match = Regex("(.*/v\\d+\\w*)/.*").find(base)
-                    match?.groupValues?.get(1) ?: base
+                    Regex("(.*/v\\d+\\w*)/.*").find(base)?.groupValues?.get(1) ?: base
                 } else if (base.matches(Regex(".*/v\\d+\\w*$"))) {
-                    // URL ends with version path like /v4 — use as-is
                     base
                 } else {
                     base.substringBeforeLast("/")
@@ -573,10 +1582,10 @@ private suspend fun testConnection(apiUrl: String, apiKey: String, path: String 
             val client = OkHttpClient.Builder()
                 .connectTimeout(10, TimeUnit.SECONDS)
                 .readTimeout(10, TimeUnit.SECONDS).build()
-            val req = Request.Builder().url(url)
-                .addHeader("Authorization", "Bearer $apiKey").get().build()
+            val reqBuilder = Request.Builder().url(url).get()
+            if (apiKey.isNotBlank()) reqBuilder.addHeader("Authorization", "Bearer $apiKey")
             val start = System.currentTimeMillis()
-            client.newCall(req).execute().use { resp ->
+            client.newCall(reqBuilder.build()).execute().use { resp ->
                 val ms = (System.currentTimeMillis() - start).toInt()
                 if (resp.isSuccessful) ConnTest.Ok(ms)
                 else ConnTest.Fail("HTTP ${resp.code}")
@@ -587,271 +1596,32 @@ private suspend fun testConnection(apiUrl: String, apiKey: String, path: String 
     }
 }
 
-@Composable internal fun Sep(t: Th) { HorizontalDivider(color = t.ac.copy(alpha = 0.12f), thickness = 0.5.dp, modifier = Modifier.padding(vertical = 2.dp)) }
-
-@Composable
-private fun Chip(label: String, selected: Boolean, t: Th, onClick: () -> Unit) {
-    val bg by animateColorAsState(
-        if (selected) (if (t.isLight) t.p.copy(alpha = 0.40f) else t.ua.copy(alpha = 0.4f))
-        else t.gb.copy(alpha = if (t.isLight) 0.65f else 0.06f),
-        tween(250, easing = FastOutSlowInEasing), label = "chipBg"
-    )
-    val fg by animateColorAsState(
-        if (selected) (if (t.isLight) t.p else t.ual) else t.osv,
-        tween(250, easing = FastOutSlowInEasing), label = "chipFg"
-    )
-    val bord by animateColorAsState(
-        if (selected) (if (t.isLight) t.p.copy(alpha = 0.7f) else t.ua.copy(alpha = 0.65f))
-        else t.ac.copy(alpha = if (t.isLight) 0.48f else 0.08f),
-        tween(250, easing = FastOutSlowInEasing), label = "chipBord"
-    )
-    val selScale by animateFloatAsState(if (selected) 1.02f else 1f, spring(dampingRatio = 0.6f, stiffness = 400f), label = "chipScale")
-
-    val pressAnim = remember { Animatable(1f) }
-    val scope = rememberCoroutineScope()
-    Box(
-        Modifier.fillMaxWidth().scale(pressAnim.value).pointerInput(Unit) {
-            detectTapGestures(onPress = {
-                pressAnim.snapTo(0.85f); val released = tryAwaitRelease()
-                scope.launch { pressAnim.animateTo(1f, spring(dampingRatio = 0.15f, stiffness = 500f)) }
-                if (released) onClick()
-            })
-        }
-    ) {
-        Box(
-            Modifier.fillMaxWidth().scale(selScale).clip(RoundedCornerShape(ChipR)).background(bg)
-                .border(1.dp, bord, RoundedCornerShape(ChipR)).padding(horizontal = 16.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center
-        ) { Text(label, style = DW.LabelLarge.copy(color = fg, textAlign = TextAlign.Center)) }
-    }
-}
-
-// =============================================================================
-// Theme Preset Grid — card-based selector
-// =============================================================================
-
-@Composable
-private fun ThemePresetGrid(t: Th) {
-    val currentId = ThemeManager.currentPresetId
-    // 不缓存列表，确保删除自定义主题后 UI 即时刷新
-    val themes = ThemeManager.getAllThemes()
-
-    Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t, p = 12.dp) {
-        androidx.compose.foundation.lazy.LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            items(themes.size) { index ->
-                val (id, name) = themes[index]
-                ThemePresetCard(t, id, name, isSelected = id == currentId,
-                    isBuiltIn = ThemeManager.isBuiltIn(id),
-                    onSelect = { ThemeManager.selectPreset(id) }
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ThemePresetCard(
-    t: Th, id: String, name: String, isSelected: Boolean,
-    isBuiltIn: Boolean, onSelect: () -> Unit,
-) {
-    val bgColor: androidx.compose.ui.graphics.Color
-    val accentColor: androidx.compose.ui.graphics.Color
-    if (isBuiltIn) {
-        // 内置主题直接从 BUILT_IN 取 Th 对象，颜色天然有效
-        val entry = ThemePresets.BUILT_IN[id]
-        if (entry != null) {
-            val light = entry.second
-            bgColor = light.bg1
-            accentColor = light.p
+private suspend fun clearTempCache(context: Context): Double = withContext(Dispatchers.IO) {
+    val cacheDir = context.cacheDir ?: return@withContext 0.0
+    var freedBytes = 0L
+    fun deleteSafely(file: File) {
+        if (!file.exists()) return
+        if (file.isDirectory) {
+            file.listFiles()?.forEach { deleteSafely(it) }
+            if (file != cacheDir) file.delete()
         } else {
-            bgColor = t.bg2; accentColor = t.p
-        }
-    } else {
-        val pair = ThemeManager.getPreviewColors(id)
-        if (pair != null) {
-            bgColor = Color(pair.first.toULong().toInt())
-            accentColor = Color(pair.second.toULong().toInt())
-        } else {
-            bgColor = t.bg2; accentColor = t.p
+            val len = file.length()
+            if (file.delete()) freedBytes += len
         }
     }
-
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale = remember { Animatable(1f) }
-    LaunchedEffect(pressed) {
-        if (pressed) scale.snapTo(0.90f)
-        else scale.animateTo(1f, spring(dampingRatio = 0.3f, stiffness = 400f))
+    cacheDir.listFiles()?.forEach { child ->
+        // 保留调试日志目录，避免误删待导出日志
+        if (child.isDirectory && child.name == "logs") return@forEach
+        deleteSafely(child)
     }
-
-    var showMenu by remember { mutableStateOf(false) }
-    val pageActive = LocalTabPageActive.current
-    // 主题卡片菜单是独立 Popup；设置页失活时收起，避免残留在屏外页面之上。
-    LaunchedEffect(pageActive) { if (!pageActive) showMenu = false }
-
-    Box {
-        Column(
-            Modifier.width(100.dp).scale(scale.value)
-                .clip(RoundedCornerShape(CardR))
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    onClick = onSelect,
-                    onLongClick = { showMenu = true }
-                )
-        ) {
-            // Color preview area
-            Box(
-                Modifier.fillMaxWidth().height(72.dp)
-                    .background(Brush.verticalGradient(
-                        listOf(bgColor, bgColor.copy(alpha = 0.7f)),
-                        endY = Float.POSITIVE_INFINITY
-                    ))
-                    .then(
-                        if (isSelected) Modifier.border(2.5.dp, accentColor,
-                            RoundedCornerShape(topStart = CardR, topEnd = CardR))
-                        else Modifier
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(Modifier.size(20.dp).clip(CircleShape).background(accentColor))
-                if (isSelected) {
-                    Box(
-                        Modifier.align(Alignment.TopEnd).padding(6.dp).size(20.dp)
-                            .clip(CircleShape).background(accentColor),
-                        contentAlignment = Alignment.Center
-                    ) { Text("✓", style = DW.LabelSmall.copy(color = Color.White)) }
-                }
-            }
-            // Name
-            Box(
-                Modifier.fillMaxWidth().background(t.gt)
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                contentAlignment = Alignment.Center
-            ) { Text(name, style = DW.LabelSmall.copy(color = t.ob), maxLines = 1, textAlign = TextAlign.Center) }
-        }
-
-        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-            DropdownMenuItem(
-                text = { Text("导出 JSON") },
-                onClick = {
-                    showMenu = false
-                        val json = ThemeManager.exportTheme(id)
-                        if (json != null) {
-                            com.hwb.aianswerer.utils.ClipboardUtil.copyToClipboard(
-                                MyApplication.getAppContext(), json
-                            )
-                        }
-                },
-            )
-            if (!isBuiltIn) {
-                DropdownMenuItem(
-                    text = { Text("删除", color = t.err) },
-                    onClick = { showMenu = false; ThemeManager.removeCustomTheme(id) },
-                )
-            }
-        }
-    }
+    freedBytes / (1024.0 * 1024.0)
 }
 
-// =============================================================================
-// Custom Theme Section
-// =============================================================================
-
 @Composable
-private fun CustomThemeSection(t: Th, toastMsg: String?, setToast: (String?) -> Unit) {
-    val showImport = remember { mutableStateOf(false) }
-    val importText = remember { mutableStateOf("") }
-    val importResult = remember { mutableStateOf<String?>(null) }
-    val pageActive = LocalTabPageActive.current
-    // 导入对话框是独立窗口；设置页失活时关闭并清理提示，避免浮层残留在其他标签页上。
-    LaunchedEffect(pageActive) {
-        if (!pageActive) {
-            showImport.value = false
-            importResult.value = null
-        }
-    }
-
-    Glass(Modifier.padding(horizontal = 20.dp).padding(bottom = 12.dp), t) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("从 JSON 导入", style = DW.BodyMedium.copy(color = t.ob))
-                Text("支持自定义配色方案", style = DW.BodySmall.copy(color = t.osv))
-            }
-            Box(
-                Modifier.clip(RoundedCornerShape(ChipR)).background(t.p.copy(alpha = 0.12f))
-                    .clickable {
-                        importResult.value = null
-                        importText.value = ""
-                        showImport.value = true
-                    }
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Text("导入", style = DW.LabelMedium.copy(color = t.p))
-            }
-        }
-
-        if (showImport.value) {
-            AlertDialog(
-                onDismissRequest = { showImport.value = false; importResult.value = null },
-                title = { Text("导入自定义主题", style = DW.TitleLarge.copy(color = t.ob)) },
-                text = {
-                    Column {
-                        Text("粘贴主题 JSON（可从内置主题导出后修改）：",
-                            style = DW.BodySmall.copy(color = t.osv),
-                            modifier = Modifier.padding(bottom = 8.dp))
-                        if (importResult.value != null) {
-                            val ok = importResult.value!!.contains("成功")
-                            Text(importResult.value!!,
-                                style = DW.BodySmall.copy(color = if (ok) t.ok else t.err),
-                                modifier = Modifier.padding(bottom = 8.dp))
-                        }
-                        OutlinedTextField(
-                            value = importText.value,
-                            onValueChange = { importText.value = it },
-                            modifier = Modifier.fillMaxWidth().height(140.dp),
-                            placeholder = { Text("粘贴 JSON...", style = DW.BodySmall.copy(color = t.osv)) },
-                            textStyle = DW.BodySmall.copy(color = t.ob),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = t.p,
-                                unfocusedBorderColor = t.gb.copy(alpha = 0.5f),
-                            ),
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        TextButton(onClick = {
-                            val json = ThemeManager.exportTheme(ThemeManager.currentPresetId)
-                            if (json != null) {
-                                importText.value = json
-                                importResult.value = "已导出当前主题 JSON，可修改后重新导入"
-                            }
-                        }) {
-                            Text("导出当前主题 JSON", color = t.ac)
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        when (val result = ThemeManager.importCustomTheme(importText.value)) {
-                            is ThemeManager.ImportResult.Success -> {
-                                ThemeManager.selectPreset(result.themeId)
-                                importResult.value = "导入成功！主题已自动选中"
-                            }
-                            is ThemeManager.ImportResult.Error -> {
-                                importResult.value = "导入失败：${result.message}"
-                            }
-                        }
-                    }) { Text("导入", color = t.p) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showImport.value = false; importResult.value = null }) {
-                        Text("取消", color = t.osv)
-                    }
-                },
-                containerColor = t.bg1,
-            )
-        }
-    }
+internal fun Sep(t: Th) {
+    HorizontalDivider(
+        color = t.hairlineBorder().copy(alpha = 0.75f),
+        thickness = 0.5.dp,
+        modifier = Modifier.padding(vertical = 2.dp)
+    )
 }

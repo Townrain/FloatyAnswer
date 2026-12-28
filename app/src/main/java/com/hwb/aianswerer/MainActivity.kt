@@ -27,18 +27,24 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
-import com.hwb.aianswerer.providers.ProviderSettingsActivity
-import com.hwb.aianswerer.providers.WebSearchSettingsActivity
 import com.hwb.aianswerer.ui.components.PremiumDialog
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.ui.dialogs.LanguageSelectionDialog
 import com.hwb.aianswerer.ui.dialogs.ModelSetupReminderDialog
 import com.hwb.aianswerer.ui.navigation.AppTab
 import com.hwb.aianswerer.ui.navigation.AppTabsHost
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.remember
 import com.hwb.aianswerer.ui.pages.AboutPage
+import com.hwb.aianswerer.ui.pages.ExtensionsPage
 import com.hwb.aianswerer.ui.pages.HomePage
-import com.hwb.aianswerer.ui.pages.ModelsHubPage
+import com.hwb.aianswerer.ui.pages.McpServerDetailPage
+import com.hwb.aianswerer.ui.pages.SearchProviderDetailPage
 import com.hwb.aianswerer.ui.pages.SettingsPage
+import com.hwb.aianswerer.ui.pages.models.ModelsTabPage
+import com.hwb.aianswerer.ui.pages.models.ProviderDetailPage
 import com.hwb.aianswerer.ui.theme.sandboxTheme
 import com.hwb.aianswerer.ui.theme.*
 import kotlinx.coroutines.Dispatchers
@@ -56,6 +62,13 @@ internal fun shouldNotifyFloatingWindowOnTabSwitch(
     toTab: AppTab
 ): Boolean = floatingWindowRunning && fromTab == AppTab.SETTINGS && toTab != AppTab.SETTINGS
 
+private sealed interface MainSubpage {
+    data object About : MainSubpage
+    data class ProviderDetail(val providerId: String) : MainSubpage
+    data class SearchDetail(val searchProviderId: String) : MainSubpage
+    data class McpDetail(val mcpServerId: String) : MainSubpage
+}
+
 class MainActivity : BaseActivity() {
 
     private var isAnswerModeActive by mutableStateOf(false)
@@ -68,6 +81,7 @@ class MainActivity : BaseActivity() {
     private var selectedQuestionTypes by mutableStateOf<Set<String>>(emptySet())
     private var cropMode by mutableStateOf(AppConfig.CROP_MODE_FULL)
     private var appTab by mutableStateOf(AppTab.HOME)
+    private var activeSubpage by mutableStateOf<MainSubpage?>(null)
 
     // Dialog state
     private var showLanguageDialog by mutableStateOf(false)
@@ -84,6 +98,7 @@ class MainActivity : BaseActivity() {
             finish()
         },
         navigateToSettings = {
+            activeSubpage = null
             appTab = AppTab.MODELS
         }
     )
@@ -133,7 +148,13 @@ class MainActivity : BaseActivity() {
 
         setContent {
             val t = sandboxTheme()
-            BackHandler(enabled = appTab != AppTab.HOME) { onAppTabSelected(AppTab.HOME) }
+            var lastSubpage by remember { mutableStateOf<MainSubpage?>(null) }
+            if (activeSubpage != null) lastSubpage = activeSubpage
+
+            BackHandler(enabled = activeSubpage != null || appTab != AppTab.HOME) {
+                if (activeSubpage != null) activeSubpage = null
+                else onAppTabSelected(AppTab.HOME)
+            }
             Box(Modifier.fillMaxSize()) {
                 AppTabsHost(t, appTab, { onAppTabSelected(it) }) { tab, bottomInset ->
                     when (tab) {
@@ -142,25 +163,64 @@ class MainActivity : BaseActivity() {
                             onStartClick = { checkAndRequestPermissions() },
                             isAnswerModeActive = isAnswerModeActive,
                             onStopClick = { showStopConfirmDialog = true },
+                            onNavigateTab = { onAppTabSelected(it) },
                             bottomInset = bottomInset,
                             modeSyncVersion = modeSyncVersion
                         )
-                        AppTab.MODELS -> ModelsHubPage(
+                        AppTab.MODELS -> ModelsTabPage(
                             t = t,
-                            onModelsClick = {
-                                startActivity(Intent(this@MainActivity, ProviderSettingsActivity::class.java))
+                            onOpenProviderDetail = { id ->
+                                activeSubpage = MainSubpage.ProviderDetail(id)
                             },
-                            onWebSearchClick = {
-                                startActivity(Intent(this@MainActivity, WebSearchSettingsActivity::class.java))
+                            bottomInset = bottomInset
+                        )
+                        AppTab.EXTENSIONS -> ExtensionsPage(
+                            t = t,
+                            onOpenSearchDetail = { id ->
+                                activeSubpage = MainSubpage.SearchDetail(id)
+                            },
+                            onOpenMcpDetail = { id ->
+                                activeSubpage = MainSubpage.McpDetail(id)
                             },
                             bottomInset = bottomInset
                         )
                         AppTab.SETTINGS -> SettingsPage(
                             t = t,
                             onExportLogs = { exportLogsForShare() },
+                            onOpenAbout = { activeSubpage = MainSubpage.About },
+                            onLanguageChanged = { recreate() },
                             bottomInset = bottomInset
                         )
-                        AppTab.ABOUT -> AboutPage(t = t, bottomInset = bottomInset)
+                    }
+                }
+
+                // Unified full-screen slide-in subpage stack (covers bottom liquid glass tab bar cleanly)
+                AnimatedVisibility(
+                    visible = activeSubpage != null,
+                    enter = slideInHorizontally(initialOffsetX = { it }),
+                    exit = slideOutHorizontally(targetOffsetX = { it })
+                ) {
+                    when (val page = activeSubpage ?: lastSubpage) {
+                        is MainSubpage.About -> AboutPage(
+                            t = t,
+                            onBack = { activeSubpage = null }
+                        )
+                        is MainSubpage.ProviderDetail -> ProviderDetailPage(
+                            t = t,
+                            providerId = page.providerId,
+                            onBack = { activeSubpage = null }
+                        )
+                        is MainSubpage.SearchDetail -> SearchProviderDetailPage(
+                            t = t,
+                            searchProviderId = page.searchProviderId,
+                            onBack = { activeSubpage = null }
+                        )
+                        is MainSubpage.McpDetail -> McpServerDetailPage(
+                            t = t,
+                            mcpServerId = page.mcpServerId,
+                            onBack = { activeSubpage = null }
+                        )
+                        null -> Unit
                     }
                 }
 
@@ -429,6 +489,7 @@ class MainActivity : BaseActivity() {
 
     /** 底部标签切换：从「设置」离开时，让运行中的悬浮窗读取刚修改的新设置。 */
     private fun onAppTabSelected(newTab: AppTab) {
+        activeSubpage = null
         val previousTab = appTab
         appTab = newTab
         if (shouldNotifyFloatingWindowOnTabSwitch(FloatingWindowService.isRunning, previousTab, newTab)) {

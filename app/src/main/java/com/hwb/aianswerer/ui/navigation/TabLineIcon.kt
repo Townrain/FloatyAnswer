@@ -90,6 +90,38 @@ internal fun buildTabGlyphPaths(glyph: TabGlyph): List<Path> = when (glyph) {
             lineTo(20.4f, 15.6f)
         }
     )
+    TabGlyph.EXTENSIONS -> listOf(
+        // 左上圆角方块
+        Path().apply {
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    left = 3.6f, top = 3.6f, right = 10.6f, bottom = 10.6f,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.8f, 1.8f)
+                )
+            )
+        },
+        // 左下圆角方块
+        Path().apply {
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    left = 3.6f, top = 13.4f, right = 10.6f, bottom = 20.4f,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.8f, 1.8f)
+                )
+            )
+        },
+        // 右下圆角方块
+        Path().apply {
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    left = 13.4f, top = 13.4f, right = 20.4f, bottom = 20.4f,
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.8f, 1.8f)
+                )
+            )
+        },
+        // 右上加号竖线与横线
+        Path().apply { moveTo(16.9f, 3.8f); lineTo(16.9f, 10.4f) },
+        Path().apply { moveTo(13.6f, 7.1f); lineTo(20.2f, 7.1f) }
+    )
     TabGlyph.SETTINGS -> listOf(
         Path().apply { moveTo(4.0f, 6.2f); lineTo(20.0f, 6.2f) },
         Path().apply { moveTo(4.0f, 12.0f); lineTo(20.0f, 12.0f) },
@@ -97,27 +129,6 @@ internal fun buildTabGlyphPaths(glyph: TabGlyph): List<Path> = when (glyph) {
         Path().apply { addOval(Rect(13.05f, 4.05f, 17.35f, 8.35f)) },
         Path().apply { addOval(Rect(6.55f, 9.85f, 10.85f, 14.15f)) },
         Path().apply { addOval(Rect(11.55f, 15.65f, 15.85f, 19.95f)) }
-    )
-    TabGlyph.ABOUT -> listOf(
-        // 带尾巴的对话气泡
-        Path().apply {
-            moveTo(8.0f, 4.1f)
-            lineTo(16.0f, 4.1f)
-            quadraticBezierTo(20.6f, 4.1f, 20.6f, 8.7f)
-            lineTo(20.6f, 12.3f)
-            quadraticBezierTo(20.6f, 16.9f, 16.0f, 16.9f)
-            lineTo(12.1f, 16.9f)
-            lineTo(7.0f, 20.3f)
-            lineTo(8.9f, 16.9f)
-            lineTo(8.0f, 16.9f)
-            quadraticBezierTo(3.4f, 16.9f, 3.4f, 12.3f)
-            lineTo(3.4f, 8.7f)
-            quadraticBezierTo(3.4f, 4.1f, 8.0f, 4.1f)
-        },
-        // i 的点
-        Path().apply { addOval(Rect(11.05f, 7.25f, 12.95f, 9.15f)) },
-        // i 的竖线
-        Path().apply { moveTo(12.0f, 11.1f); lineTo(12.0f, 14.3f) }
     )
 }
 

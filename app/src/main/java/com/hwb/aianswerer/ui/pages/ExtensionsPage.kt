@@ -1,0 +1,623 @@
+package com.hwb.aianswerer.ui.pages
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import com.hwb.aianswerer.BuildConfig
+import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.ConfigRevision
+import com.hwb.aianswerer.mcp.McpRegistry
+import com.hwb.aianswerer.mcp.McpServerConfig
+import com.hwb.aianswerer.mcp.McpServerStorage
+import com.hwb.aianswerer.mcp.McpToolPolicy
+import com.hwb.aianswerer.mcp.McpTransport
+import com.hwb.aianswerer.models.ModelCapabilityChecker
+import com.hwb.aianswerer.providers.WebSearchProviderEntry
+import com.hwb.aianswerer.providers.WebSearchProviders
+import com.hwb.aianswerer.providers.WebSearchStorage
+import com.hwb.aianswerer.ui.components.BadgeTone
+import com.hwb.aianswerer.ui.components.SegmentOption
+import com.hwb.aianswerer.ui.components.V19ActionButton
+import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19MicroBadge
+import com.hwb.aianswerer.ui.components.V19SegmentedBar
+import com.hwb.aianswerer.ui.components.V19SheetDialog
+import com.hwb.aianswerer.ui.components.V19Switch
+import com.hwb.aianswerer.ui.components.V19VersionPill
+import com.hwb.aianswerer.ui.components.V19WarnBanner
+import com.hwb.aianswerer.ui.components.hairlineBorder
+import com.hwb.aianswerer.ui.components.subtleSurface
+import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
+import com.hwb.aianswerer.ui.navigation.LocalTabPageActive
+import com.hwb.aianswerer.ui.navigation.LocalTopBarBackdrop
+import com.hwb.aianswerer.ui.navigation.collapsingTopBarNestedScroll
+import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
+import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
+import com.hwb.aianswerer.ui.navigation.tabEntrance
+import com.hwb.aianswerer.ui.theme.DH
+import com.hwb.aianswerer.ui.theme.DW
+import com.hwb.aianswerer.ui.theme.LH
+import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.Themed
+
+@Preview(showSystemUi = true, showBackground = true, name = "扩展 v1.9 — Light")
+@Composable private fun ExtensionsLightPreview() = Themed(LH) { t ->
+    ExtensionsPage(t, onOpenSearchDetail = {}, onOpenMcpDetail = {})
+}
+
+@Preview(showSystemUi = true, showBackground = true, name = "扩展 v1.9 — Dark")
+@Composable private fun ExtensionsDarkPreview() = Themed(DH) { t ->
+    ExtensionsPage(t, onOpenSearchDetail = {}, onOpenMcpDetail = {})
+}
+
+private enum class ExtScope { ENABLED, ALL }
+
+private data class SearchRowModel(
+    val entry: WebSearchProviderEntry,
+    val enabled: Boolean,
+    val hasCredential: Boolean
+)
+
+/**
+ * 「扩展」一级页面（Tab 3 · 阶段 2 完整内嵌版）：
+ * - 统一管理 10 家内置联网搜索服务（点击直入内嵌 [SearchProviderDetailPage]）
+ * - 统一管理外部 MCP Server（点击直入内嵌 [McpServerDetailPage]，底层走 [McpServerStorage] / [McpRegistry] 预留接口）
+ */
+@Composable
+fun ExtensionsPage(
+    t: Th,
+    onOpenSearchDetail: (searchProviderId: String) -> Unit,
+    onOpenMcpDetail: (mcpServerId: String) -> Unit,
+    bottomInset: Dp = 0.dp
+) {
+    val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val pageActive = LocalTabPageActive.current
+    val configRevision = if (pageActive) ConfigRevision.current else 0
+
+    var resumeVersion by remember { mutableIntStateOf(0) }
+    var searchGlobalEnabled by remember { mutableStateOf(if (isPreview) true else WebSearchStorage.isSearchEnabled()) }
+    var defaultSearchName by remember { mutableStateOf(if (isPreview) "Tavily" else AppConfig.getWebSearchProvider()) }
+    var toolPolicy by remember { mutableStateOf(if (isPreview) McpToolPolicy.AUTO else McpServerStorage.getToolPolicy()) }
+    var currentModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getModelName()) }
+    var searchRows by remember { mutableStateOf<List<SearchRowModel>>(emptyList()) }
+    var mcpServers by remember { mutableStateOf<List<McpServerConfig>>(emptyList()) }
+    var scopeFilter by rememberSaveable { mutableStateOf(ExtScope.ALL) }
+    var showAddMcpSheet by remember { mutableStateOf(false) }
+
+    fun reloadAll() {
+        if (isPreview) {
+            searchRows = WebSearchProviders.PROVIDERS.mapIndexed { idx, entry ->
+                SearchRowModel(entry, enabled = idx == 0 || entry.id == "exa-mcp", hasCredential = true)
+            }
+            return
+        }
+        searchGlobalEnabled = WebSearchStorage.isSearchEnabled()
+        defaultSearchName = AppConfig.getWebSearchProvider()
+        toolPolicy = McpServerStorage.getToolPolicy()
+        currentModel = AppConfig.getModelName()
+        searchRows = WebSearchProviders.PROVIDERS.map { entry ->
+            val cfg = WebSearchStorage.getUserConfig(entry.id)
+            val credOk = when {
+                entry.requiresApiKey -> cfg.apiKey.isNotBlank()
+                entry.requiresHost -> !cfg.customApiHost.isNullOrBlank()
+                else -> true
+            }
+            SearchRowModel(entry = entry, enabled = cfg.enabled, hasCredential = credOk)
+        }
+        mcpServers = McpServerStorage.getServers()
+    }
+
+    LaunchedEffect(pageActive, configRevision, resumeVersion) {
+        if (!pageActive) {
+            showAddMcpSheet = false
+            return@LaunchedEffect
+        }
+        reloadAll()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumeVersion++
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val scrollState = rememberScrollState()
+    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 62.dp)
+    val topBackdrop = LocalTopBarBackdrop.current
+    val density = LocalDensity.current
+    val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 6.dp
+
+    val enabledSearchCount = searchRows.count { it.enabled }
+    val enabledMcpCount = mcpServers.count { it.enabled }
+    val totalEnabled = enabledSearchCount + enabledMcpCount
+    val totalAll = searchRows.size + mcpServers.size
+
+    val visibleSearch = if (scopeFilter == ExtScope.ENABLED) searchRows.filter { it.enabled } else searchRows
+    val visibleMcp = if (scopeFilter == ExtScope.ENABLED) mcpServers.filter { it.enabled } else mcpServers
+
+    val modelSupportsTools = currentModel.isBlank() || ModelCapabilityChecker.isFunctionCallingModel(currentModel)
+    val mcpClientReady = McpRegistry.isClientReady()
+
+    Box(Modifier.fillMaxSize()) {
+        PageBackground(topBackdrop, t)
+        Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop)) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .collapsingTopBarNestedScroll(topBarState)
+                    .verticalScroll(scrollState)
+                    .padding(top = contentTopPadding, start = 16.dp, end = 16.dp, bottom = 32.dp + bottomInset),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // ── 1. Global Tools Master Control ──
+                V19Card(t = t, modifier = Modifier.tabEntrance(1)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text("扩展工具总控 (搜索 & MCP)", style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp))
+                            Spacer(Modifier.height(2.dp))
+                            Text("${WebSearchProviders.PROVIDERS.size} 家内置搜索 + 外部 MCP Server 统一调度", style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp))
+                        }
+                        V19Switch(
+                            checked = searchGlobalEnabled,
+                            t = t,
+                            onCheckedChange = { enabled ->
+                                searchGlobalEnabled = enabled
+                                if (!isPreview) WebSearchStorage.saveSearchEnabled(enabled)
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    V19SegmentedBar(
+                        options = listOf(
+                            SegmentOption(McpToolPolicy.AUTO, "按需自动调用"),
+                            SegmentOption(McpToolPolicy.UNCERTAIN, "仅不确定时调用")
+                        ),
+                        selected = toolPolicy,
+                        compact = true,
+                        t = t,
+                        onSelect = { policy ->
+                            toolPolicy = policy
+                            if (!isPreview) McpServerStorage.saveToolPolicy(policy)
+                        }
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (modelSupportsTools) {
+                        V19WarnBanner(
+                            text = "● 主模型 ${currentModel.ifBlank { "默认" }} 支持 Function Calling，扩展已就绪",
+                            tone = BadgeTone.OK,
+                            t = t
+                        )
+                    } else {
+                        V19WarnBanner(
+                            text = "⚠ 当前主模型 $currentModel 不支持 Tools，联网搜索与 MCP 扩展将被自动旁路",
+                            tone = BadgeTone.WARN,
+                            t = t
+                        )
+                    }
+                }
+
+                // ── 2. Scope Switcher ──
+                V19SegmentedBar(
+                    options = listOf(
+                        SegmentOption(ExtScope.ENABLED, "已挂载 ($totalEnabled)"),
+                        SegmentOption(ExtScope.ALL, "全部扩展 ($totalAll)")
+                    ),
+                    selected = scopeFilter,
+                    t = t,
+                    onSelect = { scopeFilter = it },
+                    modifier = Modifier.tabEntrance(2)
+                )
+
+                // ── 3. Built-in Web Search Section ──
+                Column(
+                    Modifier.fillMaxWidth().tabEntrance(2),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "联网搜索（内置 · ${visibleSearch.size}）",
+                        style = DW.LabelSmall.copy(color = t.osv, fontWeight = FontWeight.Bold, fontSize = 11.5.sp),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+
+                    if (visibleSearch.isEmpty()) {
+                        V19Card(t = t, contentPadding = 14.dp) {
+                            Text("暂未启用任何联网搜索服务，请切换至「全部扩展」点击进入配置。", style = DW.BodySmall.copy(color = t.osv))
+                        }
+                    } else {
+                        visibleSearch.forEach { row ->
+                            val isDefault = row.enabled && (defaultSearchName == row.entry.name || (defaultSearchName.isBlank() && row == visibleSearch.firstOrNull { it.enabled }))
+                            val badgeLabel = when {
+                                row.entry.id == "exa-mcp" -> "MCP · 免 Key"
+                                row.entry.requiresApiKey -> "API"
+                                row.entry.requiresHost -> "LOCAL"
+                                else -> "FREE"
+                            }
+                            V19Card(t = t, cornerRadius = 17.dp, contentPadding = 12.dp) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        Modifier
+                                            .weight(1f)
+                                            .clickable { onOpenSearchDetail(row.entry.id) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(Modifier.size(36.dp)) {
+                                            Box(
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(if (row.enabled) t.p else t.osv.copy(alpha = 0.42f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    row.entry.name.take(1).uppercase(),
+                                                    style = DW.LabelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                                                )
+                                            }
+                                            Box(
+                                                Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .size(10.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        when {
+                                                            row.enabled && row.hasCredential -> t.ok
+                                                            row.enabled -> t.ac
+                                                            else -> t.to
+                                                        }
+                                                    )
+                                                    .border(1.5.dp, t.bg1, CircleShape)
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(
+                                                    row.entry.name,
+                                                    style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                V19MicroBadge(badgeLabel, t)
+                                                if (isDefault) V19MicroBadge("默认", t, tone = BadgeTone.OK)
+                                            }
+                                            Text(
+                                                text = when {
+                                                    !row.hasCredential -> "点击配置 API Key / Host"
+                                                    row.enabled -> "1/1 Tool · 已就绪"
+                                                    else -> "点击进入详情配置"
+                                                },
+                                                style = DW.LabelSmall.copy(
+                                                    color = if (!row.hasCredential && row.enabled) t.ac else t.osv,
+                                                    fontFamily = FontFamily.Monospace,
+                                                    fontSize = 10.sp
+                                                ),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    V19Switch(
+                                        checked = row.enabled,
+                                        t = t,
+                                        onCheckedChange = { enable ->
+                                            if (isPreview) return@V19Switch
+                                            if (enable && !row.hasCredential) {
+                                                Toast.makeText(context, "请先为 ${row.entry.name} 填写 API Key 或 Host", Toast.LENGTH_SHORT).show()
+                                                onOpenSearchDetail(row.entry.id)
+                                                return@V19Switch
+                                            }
+                                            val saved = WebSearchStorage.getUserConfig(row.entry.id)
+                                            WebSearchStorage.saveUserConfig(row.entry.id, saved.copy(enabled = enable))
+                                            if (enable && defaultSearchName.isBlank()) {
+                                                AppConfig.saveWebSearchProvider(row.entry.name)
+                                            }
+                                            reloadAll()
+                                        }
+                                    )
+                                    Box(
+                                        Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(t.subtleSurface())
+                                            .border(1.dp, t.hairlineBorder(), RoundedCornerShape(8.dp))
+                                            .clickable { onOpenSearchDetail(row.entry.id) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("›", style = DW.LabelLarge.copy(color = t.osv))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── 4. External MCP Servers (Extensible Interface) ──
+                Column(
+                    Modifier.fillMaxWidth().tabEntrance(3),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "外部 MCP Server (${visibleMcp.size})",
+                            style = DW.LabelSmall.copy(color = t.osv, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        )
+                        V19MicroBadge(
+                            text = if (mcpClientReady) "协议已接入" else "已留接口 · 待接入协议",
+                            t = t,
+                            tone = if (mcpClientReady) BadgeTone.OK else BadgeTone.NEUTRAL
+                        )
+                    }
+
+                    if (visibleMcp.isEmpty()) {
+                        V19Card(t = t, contentPadding = 14.dp) {
+                            Text(
+                                text = "已预留 McpClient / McpServerStorage / McpRegistry 扩展接口。可提前登记 MCP Server，接入协议客户端后点击条目即可拉取并按需开关每个 Tool。",
+                                style = DW.BodySmall.copy(color = t.osv, fontSize = 11.5.sp, lineHeight = 17.sp)
+                            )
+                        }
+                    } else {
+                        visibleMcp.forEach { server ->
+                            val activeTools = server.tools.count { it.enabled }
+                            val totalTools = server.tools.size
+                            V19Card(t = t, cornerRadius = 17.dp, contentPadding = 12.dp) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        Modifier
+                                            .weight(1f)
+                                            .clickable { onOpenMcpDetail(server.id) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(if (server.enabled) t.p else t.osv.copy(alpha = 0.42f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                server.name.take(1).uppercase(),
+                                                style = DW.LabelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(
+                                                    server.name,
+                                                    style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                V19MicroBadge(server.transport.displayName, t)
+                                            }
+                                            Text(
+                                                text = buildString {
+                                                    append("$activeTools/$totalTools Tools")
+                                                    server.lastLatencyMs?.let { append(" · ${it}ms") }
+                                                        ?: append(" · 点击配置")
+                                                },
+                                                style = DW.LabelSmall.copy(color = t.osv, fontFamily = FontFamily.Monospace, fontSize = 10.sp),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    V19Switch(
+                                        checked = server.enabled,
+                                        t = t,
+                                        onCheckedChange = { enable ->
+                                            if (!isPreview) {
+                                                McpServerStorage.setServerEnabled(server.id, enable)
+                                                reloadAll()
+                                            }
+                                        }
+                                    )
+                                    Box(
+                                        Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(t.subtleSurface())
+                                            .border(1.dp, t.hairlineBorder(), RoundedCornerShape(8.dp))
+                                            .clickable { onOpenMcpDetail(server.id) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("›", style = DW.LabelLarge.copy(color = t.osv))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(t.p.copy(alpha = 0.08f))
+                            .border(1.dp, t.p.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .clickable { showAddMcpSheet = true }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("+ 添加自定义 MCP Server", style = DW.LabelMedium.copy(color = t.p, fontWeight = FontWeight.Bold))
+                    }
+                }
+            }
+        }
+
+        CollapsingTopAppBar(
+            t = t,
+            title = "扩展",
+            subtitle = "管理联网搜索源与通用 MCP 扩展能力",
+            state = topBarState,
+            backdrop = topBackdrop,
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f),
+            trailingAction = { V19VersionPill("v${BuildConfig.VERSION_NAME}", t) }
+        )
+
+        if (showAddMcpSheet) {
+            AddMcpServerSheet(
+                t = t,
+                onDismiss = { showAddMcpSheet = false },
+                onSave = { name, transport, endpoint, token ->
+                    val newId = "mcp_${System.currentTimeMillis()}"
+                    if (!isPreview) {
+                        McpServerStorage.saveServer(
+                            McpServerConfig(
+                                id = newId,
+                                name = name,
+                                transport = transport,
+                                endpoint = endpoint,
+                                authToken = token,
+                                enabled = true
+                            )
+                        )
+                        reloadAll()
+                        Toast.makeText(context, "已保存 MCP 配置：$name", Toast.LENGTH_SHORT).show()
+                    }
+                    showAddMcpSheet = false
+                    onOpenMcpDetail(newId)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddMcpServerSheet(
+    t: Th,
+    onDismiss: () -> Unit,
+    onSave: (name: String, transport: McpTransport, endpoint: String, token: String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var transport by remember { mutableStateOf(McpTransport.STREAMABLE_HTTP) }
+    var endpoint by remember { mutableStateOf("http://127.0.0.1:3005/mcp") }
+    var token by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    V19SheetDialog(
+        title = "添加自定义 MCP Server",
+        t = t,
+        onDismiss = onDismiss
+    ) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it; errorText = null },
+            label = { Text("服务名称") },
+            placeholder = { Text("如：本地题库 MCP") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        V19SegmentedBar(
+            options = McpTransport.entries.map { SegmentOption(it, it.displayName) },
+            selected = transport,
+            compact = true,
+            t = t,
+            onSelect = { transport = it }
+        )
+        OutlinedTextField(
+            value = endpoint,
+            onValueChange = { endpoint = it; errorText = null },
+            label = { Text("Endpoint URL") },
+            placeholder = { Text("https://.../mcp 或 http://127.0.0.1:3001/sse") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it },
+            label = { Text("鉴权 Token（可选，将加密存储）") },
+            placeholder = { Text("Bearer ...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        errorText?.let { err ->
+            Text(err, style = DW.BodySmall.copy(color = t.err))
+        }
+        Spacer(Modifier.height(4.dp))
+        V19ActionButton(
+            text = "保存配置并进入详情",
+            t = t,
+            primary = true,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                val trimmedEndpoint = endpoint.trim()
+                if (!trimmedEndpoint.startsWith("http://") && !trimmedEndpoint.startsWith("https://")) {
+                    errorText = "Endpoint 必须以 http:// 或 https:// 开头"
+                    return@V19ActionButton
+                }
+                val finalName = name.trim().ifBlank { "自定义 MCP" }
+                onSave(finalName, transport, trimmedEndpoint, token.trim())
+            }
+        )
+    }
+}

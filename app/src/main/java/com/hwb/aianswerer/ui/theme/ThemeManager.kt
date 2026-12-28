@@ -31,7 +31,7 @@ import com.hwb.aianswerer.config.AppConfig
  * 全局主题管理器 — 单例，管理主题选择、自定义主题导入/导出。
  *
  * 使用方式：
- * - 选择主题：`ThemeManager.selectPreset("premium_indigo")`
+ * - 选择主题：`ThemeManager.selectPreset("deep_cream")`
  * - 获取当前 Th：`val t = ThemeManager.getCurrentTheme()` (在 Composable 中使用)
  * - 导入自定义主题：`ThemeManager.importCustomTheme(json)` 返回 [ImportResult]
  * - 导出为 JSON：`ThemeManager.exportTheme(id)` 返回 JSON 字符串
@@ -66,7 +66,7 @@ object ThemeManager {
 
     /**
      * 选择内置主题预设
-     * @param presetId 主题 ID (ThemePresets.WARM_AUTUMN 等)
+     * @param presetId 主题 ID (ThemePresets.DEEP_CREAM 等)
      */
     fun selectPreset(presetId: String) {
         currentPresetId = presetId
@@ -79,7 +79,7 @@ object ThemeManager {
     fun getCurrentThemeName(): String {
         ThemePresets.BUILT_IN[currentPresetId]?.let { return it.first }
         customThemes[currentPresetId]?.let { return it.name }
-        return "暖秋" // fallback
+        return "深层奶白" // fallback
     }
 
     /**
@@ -146,8 +146,8 @@ object ThemeManager {
             return if (isDark) dark else light
         }
 
-        // Fallback: 返回暖秋主题
-        return if (isDark) ThemePresets.WarmAutumnDark else ThemePresets.WarmAutumnLight
+        // Fallback: 返回深层奶白主题
+        return if (isDark) ThemePresets.DeepCreamDark else ThemePresets.DeepCreamLight
     }
 
     // ═══════════════════════════════════════════════
@@ -281,7 +281,7 @@ object ThemeManager {
         if (removed) {
             // 如果正在使用被删除的主题，回退到默认
             if (currentPresetId == presetId) {
-                selectPreset(ThemePresets.WARM_AUTUMN)
+                selectPreset(ThemePresets.DEEP_CREAM)
             }
             saveCustomThemes()
         }

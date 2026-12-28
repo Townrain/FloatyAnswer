@@ -56,7 +56,7 @@ class FloatingWindowServiceTest {
             every { AppConfig.init(any()) } just runs
             every { AppConfig.initSecurePrefs(any()) } just runs
             every { AppConfig.getLanguage() } returns AppConfig.LANGUAGE_ZH
-            every { AppConfig.getThemePresetId() } returns "warm_autumn"
+            every { AppConfig.getThemePresetId() } returns "deep_cream"
             every { AppConfig.getCustomThemes() } returns ""
             every { AppConfig.saveThemePresetId(any()) } just runs
 
@@ -119,6 +119,8 @@ class FloatingWindowServiceTest {
         // ── AppConfig stubs needed by SettingsService & showFloatingWindow ──
         every { AppConfig.isVisionEnabled() } returns false
         every { AppConfig.getReasoningEffort() } returns null
+        every { AppConfig.getReasoningEffortLevel() } returns AppConfig.REASONING_OFF
+        every { AppConfig.getQuickModes() } returns AppConfig.DEFAULT_QUICK_MODES
         every { AppConfig.getFloatButtonAlpha() } returns 0.9f
         every { AppConfig.getFloatButtonSize() } returns 40
         every { AppConfig.getFloatCardAlpha() } returns 0.85f

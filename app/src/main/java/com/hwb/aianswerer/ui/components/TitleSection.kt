@@ -29,19 +29,34 @@ fun TitleSection(t: Th) {
 /** Reusable FloatyAnswer wordmark for the old static title and the new collapsing top bar. */
 @Composable
 internal fun HomeBrandTitle(t: Th, compact: Boolean, modifier: Modifier = Modifier) {
-    val titleBrush = if (t.isLight) Brush.linearGradient(listOf(t.p, t.pe), Offset.Zero, Offset.Infinite)
-        else Brush.linearGradient(listOf(Dc.TitleBg1, Dc.TitleBg2, Dc.TitleBg3, Dc.TitleBg4, Dc.TitleBg5), start = Offset(0f, 0f), end = Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY))
-    val floatySize = if (compact) 24.sp else 56.sp
-    val floatyLineHeight = if (compact) 28.sp else 62.sp
-    val answerSize = if (compact) 16.sp else 34.sp
-    val answerLineHeight = if (compact) 20.sp else 40.sp
+    val serifBrush = Brush.linearGradient(listOf(t.ob, t.p), Offset.Zero, Offset(240f, 120f))
+    val floatySize = if (compact) 22.sp else 40.sp
+    val floatyLineHeight = if (compact) 26.sp else 46.sp
+    val answerSize = if (compact) 17.sp else 28.sp
+    val answerLineHeight = if (compact) 22.sp else 34.sp
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row {
-            Text("Floaty", style = DW.DisplayLarge.copy(brush = titleBrush, fontSize = floatySize, lineHeight = floatyLineHeight), modifier = Modifier.alignByBaseline())
-            Text("Answer", style = DW.HeadlineMedium.copy(brush = titleBrush, fontSize = answerSize, lineHeight = answerLineHeight), modifier = Modifier.alignByBaseline())
+            Text(
+                "Floaty",
+                style = DW.DisplayLarge.copy(
+                    brush = serifBrush,
+                    fontSize = floatySize,
+                    lineHeight = floatyLineHeight
+                ),
+                modifier = Modifier.alignByBaseline()
+            )
+            Text(
+                "Answer",
+                style = DW.TitleMedium.copy(
+                    color = t.p,
+                    fontSize = answerSize,
+                    lineHeight = answerLineHeight
+                ),
+                modifier = Modifier.alignByBaseline()
+            )
         }
     }
 }

@@ -108,6 +108,7 @@ object WebSearchStorage {
         // 注意：不记录完整 JSON，仅记录 key 与掩码
         AppLog.d("WebSearchStorage", "saveUserConfig: providerId=$providerId, hasApiKey=${config.apiKey.isNotBlank()}")
         mmkv().encode(KEY_USER_CONFIGS, json)
+        com.hwb.aianswerer.config.ConfigRevision.bump()
         val verify = mmkv().decodeString(KEY_USER_CONFIGS)
         AppLog.d("WebSearchStorage", "verify readback: length=${verify?.length ?: 0}")
     }
@@ -151,6 +152,7 @@ object WebSearchStorage {
 
     fun saveSearchEnabled(enabled: Boolean) {
         mmkv().encode(KEY_SEARCH_ENABLED, enabled)
+        com.hwb.aianswerer.config.ConfigRevision.bump()
     }
 
     /**

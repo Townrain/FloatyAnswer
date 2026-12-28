@@ -52,7 +52,7 @@ class MaintenanceSecurityRegressionTest {
 
     @Test
     fun `SerializableThemeColors fromTh exports valid 32-bit ARGB longs and round-trips`() {
-        val serialized = SerializableThemeColors.fromTh(ThemePresets.WarmAutumnLight)
+        val serialized = SerializableThemeColors.fromTh(ThemePresets.DeepCreamLight)
         val allValues = listOf(
             serialized.bg1, serialized.bg2, serialized.bg3, serialized.bg4, serialized.bg5,
             serialized.primary, serialized.primaryEnd, serialized.primaryDim,
@@ -67,9 +67,9 @@ class MaintenanceSecurityRegressionTest {
             assertTrue("导出的 ARGB 值应在 [1, 0xFFFFFFFF] 范围内，实际: $value", value in 1L..0xFFFFFFFFL)
         }
         val restored = serialized.toTh(isLight = true)
-        assertEquals(ThemePresets.WarmAutumnLight.bg1, restored.bg1)
-        assertEquals(ThemePresets.WarmAutumnLight.p, restored.p)
-        assertEquals(ThemePresets.WarmAutumnLight.w, restored.w)
+        assertEquals(ThemePresets.DeepCreamLight.bg1, restored.bg1)
+        assertEquals(ThemePresets.DeepCreamLight.p, restored.p)
+        assertEquals(ThemePresets.DeepCreamLight.w, restored.w)
     }
 
     @Test

@@ -75,7 +75,11 @@ internal fun EditableModelRow(
     onToggleExpand: () -> Unit,
     onUpdateModel: (oldId: String, updated: CustomModelConfig) -> Unit,
     onResetConfig: (modelId: String) -> Unit,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    isActiveLlm: Boolean = false,
+    isActiveVlm: Boolean = false,
+    onAssignLlm: (() -> Unit)? = null,
+    onAssignVlm: (() -> Unit)? = null
 ) {
     val catalogEntry: ModelEntry? = remember(modelId) { ProviderStorage.findCatalogModel(modelId) }
     val effectiveVision = remember(modelId, config, catalogEntry) {
@@ -210,6 +214,57 @@ internal fun EditableModelRow(
                 }
             }
             Spacer(Modifier.width(6.dp))
+            if (onAssignLlm != null) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isActiveLlm) t.p else t.gb.copy(alpha = if (t.isLight) 0.7f else 0.14f))
+                        .border(
+                            1.dp,
+                            if (isActiveLlm) t.p else t.ac.copy(alpha = 0.22f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable { onAssignLlm() }
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "主",
+                        style = TextStyle(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isActiveLlm) Color.White else t.osv
+                        )
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+            if (effectiveVision && onAssignVlm != null) {
+                val vlmBlue = Color(0xFF3D73D8)
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (isActiveVlm) vlmBlue else t.gb.copy(alpha = if (t.isLight) 0.7f else 0.14f))
+                        .border(
+                            1.dp,
+                            if (isActiveVlm) vlmBlue else t.ac.copy(alpha = 0.22f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .clickable { onAssignVlm() }
+                        .padding(horizontal = 7.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "视",
+                        style = TextStyle(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isActiveVlm) Color.White else t.osv
+                        )
+                    )
+                }
+                Spacer(Modifier.width(5.dp))
+            }
             Box(
                 Modifier.size(24.dp).clip(CircleShape).background(t.err.copy(alpha = 0.12f))
                     .clickable { onRemove() },

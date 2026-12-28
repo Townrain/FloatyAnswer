@@ -90,7 +90,7 @@ private fun ModelsListPreview() = ModelsPagePreview(
     testStates = mapOf("deepseek" to TestState.Success(328L))
 )
 
-private fun mapProviderType(type: String?): ModelProviderType = when (type?.lowercase()) {
+internal fun mapProviderType(type: String?): ModelProviderType = when (type?.lowercase()) {
     "anthropic" -> ModelProviderType.ANTHROPIC
     "ollama" -> ModelProviderType.OLLAMA
     "gemini" -> ModelProviderType.GEMINI
@@ -99,7 +99,7 @@ private fun mapProviderType(type: String?): ModelProviderType = when (type?.lowe
     else -> ModelProviderType.OPENAI
 }
 
-private fun providerTypeToCode(type: ModelProviderType): String = when (type) {
+internal fun providerTypeToCode(type: ModelProviderType): String = when (type) {
     ModelProviderType.ANTHROPIC -> "anthropic"
     ModelProviderType.OLLAMA -> "ollama"
     ModelProviderType.GEMINI -> "gemini"
@@ -108,7 +108,7 @@ private fun providerTypeToCode(type: ModelProviderType): String = when (type) {
     ModelProviderType.OPENAI -> "openai"
 }
 
-private fun persistProviderState(ps: ProviderState) {
+internal fun persistProviderState(ps: ProviderState) {
     val saved = ProviderStorage.getUserConfig(ps.def.id)
     ProviderStorage.saveUserApiKey(ps.def.id, ps.apiKey)
     ProviderStorage.saveUserConfig(
@@ -134,7 +134,7 @@ private fun persistProviderState(ps: ProviderState) {
  * enabled、有 API Key、有自定义 Host 或已选模型非空之一成立即可，旧 ID 与旧 Host 原样保留，
  * 方便查看、编辑和停用；未配置过的 legacy 厂商不展示。
  */
-private fun buildInitialProviders(
+internal fun buildInitialProviders(
     draftOverrides: Map<String, Pair<String, String>> = emptyMap()
 ): List<ProviderState> {
     val catalogData = try { ProviderStorage.getProviderData() } catch (_: Exception) { null }

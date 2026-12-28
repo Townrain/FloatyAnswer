@@ -32,6 +32,19 @@ object AppConfig {
     const val CAPTURE_MODE_ACCESSIBILITY = ConfigStorage.CAPTURE_MODE_ACCESSIBILITY
     const val QUICK_BUTTON_LAYOUT_ARC = ConfigStorage.QUICK_BUTTON_LAYOUT_ARC
     const val QUICK_BUTTON_LAYOUT_HORIZONTAL = ConfigStorage.QUICK_BUTTON_LAYOUT_HORIZONTAL
+    const val REASONING_OFF = ConfigStorage.REASONING_OFF
+    const val REASONING_LOW = ConfigStorage.REASONING_LOW
+    const val REASONING_MEDIUM = ConfigStorage.REASONING_MEDIUM
+    const val REASONING_HIGH = ConfigStorage.REASONING_HIGH
+    const val REASONING_MAX = ConfigStorage.REASONING_MAX
+    val REASONING_LEVELS: List<String> = ConfigStorage.REASONING_LEVELS
+    const val QUICK_MODE_VLM = ConfigStorage.QUICK_MODE_VLM
+    const val QUICK_MODE_SEARCH = ConfigStorage.QUICK_MODE_SEARCH
+    const val QUICK_MODE_THINKING = ConfigStorage.QUICK_MODE_THINKING
+    const val QUICK_MODE_RECORD = ConfigStorage.QUICK_MODE_RECORD
+    const val QUICK_MODE_MULTI_IMAGE = ConfigStorage.QUICK_MODE_MULTI_IMAGE
+    const val QUICK_MODE_FORCE_SHOT = ConfigStorage.QUICK_MODE_FORCE_SHOT
+    val DEFAULT_QUICK_MODES: Set<String> = ConfigStorage.DEFAULT_QUICK_MODES.toSet()
 
     // ── API ──
     fun saveApiUrl(url: String) = write { ApiConfig.saveApiUrl(url) }
@@ -40,11 +53,15 @@ object AppConfig {
     fun getApiKey(): String = ApiConfig.getApiKey()
     fun saveModelName(model: String) = write { ApiConfig.saveModelName(model) }
     fun getModelName(): String = ApiConfig.getModelName()
+    fun saveLlmProviderId(providerId: String) = write { ApiConfig.saveLlmProviderId(providerId) }
+    fun getLlmProviderId(): String = ApiConfig.getLlmProviderId()
     fun isApiConfigValid(url: String = getApiUrl(), key: String = getApiKey(), model: String = getModelName()): Boolean = ApiConfig.isApiConfigValid(url, key, model)
     fun saveLlmTemperature(t: Double) = write { ApiConfig.saveLlmTemperature(t) }
     fun getLlmTemperature(): Double = ApiConfig.getLlmTemperature()
     fun saveReasoningEffort(enabled: Boolean) = write { ApiConfig.saveReasoningEffort(enabled) }
     fun getReasoningEffort(): String? = ApiConfig.getReasoningEffort()
+    fun saveReasoningEffortLevel(level: String) = write { ApiConfig.saveReasoningEffortLevel(level) }
+    fun getReasoningEffortLevel(): String = ApiConfig.getReasoningEffortLevel()
     fun isParallelModeEnabled(): Boolean = ApiConfig.isParallelModeEnabled()
     fun saveParallelMode(enabled: Boolean) = write { ApiConfig.saveParallelMode(enabled) }
     fun getMaxConcurrency(): Int = ApiConfig.getMaxConcurrency()
@@ -66,6 +83,8 @@ object AppConfig {
     fun saveVisionApiKey(key: String) = write { VisionConfig.saveVisionApiKey(key) }
     fun getVisionModelName(): String = VisionConfig.getVisionModelName()
     fun saveVisionModelName(name: String) = write { VisionConfig.saveVisionModelName(name) }
+    fun getVlmProviderId(): String = VisionConfig.getVlmProviderId()
+    fun saveVlmProviderId(providerId: String) = write { VisionConfig.saveVlmProviderId(providerId) }
     fun getVisionTemperature(): Double = VisionConfig.getVisionTemperature()
     fun saveVisionTemperature(t: Double) = write { VisionConfig.saveVisionTemperature(t) }
     fun getVisionMaxTokens(): Int = VisionConfig.getVisionMaxTokens()
@@ -116,6 +135,8 @@ object AppConfig {
     fun getFloatIconScale(): Float = UIConfig.getFloatIconScale()
     fun saveQuickButtonLayout(mode: String) = write { UIConfig.saveQuickButtonLayout(mode) }
     fun getQuickButtonLayout(): String = UIConfig.getQuickButtonLayout()
+    fun saveQuickModes(modes: Set<String>) = write { UIConfig.saveQuickModes(modes) }
+    fun getQuickModes(): Set<String> = UIConfig.getQuickModes()
     fun saveLongPressDuration(ms: Int) = write { UIConfig.saveLongPressDuration(ms) }
     fun getLongPressDuration(): Int = UIConfig.getLongPressDuration()
     fun saveOutputLanguage(lang: String) = write { UIConfig.saveOutputLanguage(lang) }
