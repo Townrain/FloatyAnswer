@@ -33,7 +33,7 @@ object ProviderStorage {
     private const val DEFAULT_CUSTOM_PROVIDER_NAME = "自定义 OpenAI 兼容"
 
     private var mmkv: MMKV? = null
-    private var securePrefs: SharedPreferences? = null
+    @Volatile private var securePrefs: SharedPreferences? = null
 
     // 内存缓存：避免主线程在模型列表/能力检测时重复反序列化 500KB+ 目录 JSON
     @Volatile private var cachedProviderData: ProviderDataJson? = null
@@ -43,6 +43,9 @@ object ProviderStorage {
     // API Key 内存缓存：EncryptedSharedPreferences 每次 getString 都要解密，
     // 模型页/主页切页时逐厂商读取会阻塞主线程；写操作同步更新或移除。
     private val cachedApiKeys = ConcurrentHashMap<String, String>()
+    // 所有缓存回填与写/删/清操作共用此锁，避免「读到旧值 → 删除/保存 → 回填旧值」的竞态；
+    // 无锁快速路径只读取 ConcurrentHashMap，不触碰底层存储。
+    private val apiKeyLock = Any()
 
     fun init(context: Context) {
         mmkv = MMKV.defaultMMKV()
@@ -92,7 +95,7 @@ object ProviderStorage {
         cachedExactModels = emptyMap()
         cachedSuffixModels = emptyMap()
         cachedUserConfigs = null
-        cachedApiKeys.clear()
+        synchronized(apiKeyLock) { cachedApiKeys.clear() }
     }
 
     private fun updateCatalogCache(data: ProviderDataJson?) {
@@ -166,34 +169,40 @@ object ProviderStorage {
 
     // ── 用户配置（API Key / enabled / 自定义厂商）───────────────────
 
+    private fun apiKeyPrefKey(providerId: String) = "provider_key_$providerId"
+
     fun saveUserApiKey(providerId: String, apiKey: String) {
-        val key = "provider_key_$providerId"
-        try {
-            val prefs = securePrefs
-            if (prefs != null) {
-                prefs.edit()?.putString(key, apiKey)?.apply()
+        val key = apiKeyPrefKey(providerId)
+        synchronized(apiKeyLock) {
+            try {
+                val editor = securePrefs?.edit()
+                if (editor == null) {
+                    cachedApiKeys.remove(providerId)
+                    return
+                }
+                editor.putString(key, apiKey).apply()
                 cachedApiKeys[providerId] = apiKey
-            } else {
+            } catch (e: Exception) {
                 cachedApiKeys.remove(providerId)
+                AppLog.e("ProviderStorage: Failed to save API key for $providerId", e)
             }
-        } catch (e: Exception) {
-            cachedApiKeys.remove(providerId)
-            AppLog.e("ProviderStorage: Failed to save API key for $providerId", e)
         }
     }
 
     fun getUserApiKey(providerId: String): String {
         cachedApiKeys[providerId]?.let { return it }
-        val key = "provider_key_$providerId"
-        return try {
-            // 加密存储尚未初始化时不写入缓存，避免把空值当成真实 Key
-            val prefs = securePrefs ?: return ""
-            val value = prefs.getString(key, "") ?: ""
-            cachedApiKeys[providerId] = value
-            value
-        } catch (e: Exception) {
-            AppLog.e("ProviderStorage: Failed to read API key for $providerId", e)
-            ""
+        return synchronized(apiKeyLock) {
+            cachedApiKeys[providerId]?.let { return@synchronized it }
+            // 加密存储尚未初始化或读取失败时不写入缓存，避免把临时失败当成真实 Key
+            val prefs = securePrefs ?: return@synchronized ""
+            try {
+                val value = prefs.getString(apiKeyPrefKey(providerId), "") ?: ""
+                cachedApiKeys[providerId] = value
+                value
+            } catch (e: Exception) {
+                AppLog.e("ProviderStorage: Failed to read API key for $providerId", e)
+                ""
+            }
         }
     }
 
@@ -227,15 +236,26 @@ object ProviderStorage {
 
     fun deleteUserConfig(providerId: String) {
         try {
-            cachedApiKeys.remove(providerId)
             val configs = loadAllUserConfigs().toMutableMap()
             if (configs.remove(providerId) != null) {
                 requireMmkv().encode(KEY_USER_CONFIGS, JsonUtil.gson.toJson(configs))
                 cachedUserConfigs = configs.toMap()
             }
-            securePrefs?.edit()?.remove("provider_key_$providerId")?.apply()
+            removeUserApiKey(providerId)
         } catch (e: Exception) {
             AppLog.e("ProviderStorage: Failed to delete user config for $providerId", e)
+        }
+    }
+
+    private fun removeUserApiKey(providerId: String) {
+        synchronized(apiKeyLock) {
+            try {
+                securePrefs?.edit()?.remove(apiKeyPrefKey(providerId))?.apply()
+            } catch (e: Exception) {
+                AppLog.e("ProviderStorage: Failed to delete API key for $providerId", e)
+            } finally {
+                cachedApiKeys.remove(providerId)
+            }
         }
     }
 
@@ -478,10 +498,14 @@ object ProviderStorage {
             remove(KEY_SYNC_TIMESTAMP)
         }
         invalidateCaches()
-        try {
-            securePrefs?.edit()?.clear()?.apply()
-        } catch (e: Exception) {
-            AppLog.e("ProviderStorage: Failed to clear secure prefs", e)
+        synchronized(apiKeyLock) {
+            try {
+                securePrefs?.edit()?.clear()?.apply()
+            } catch (e: Exception) {
+                AppLog.e("ProviderStorage: Failed to clear secure prefs", e)
+            } finally {
+                cachedApiKeys.clear()
+            }
         }
     }
 }
