@@ -2,6 +2,23 @@
 
 All notable changes to FloatyAnswer will be documented in this file.
 
+## [1.9.1] - 2026-12-29
+
+### Refactored
+- **Removed v1.9 dead code & modularized oversized UI pages** (PR #15): removed obsolete settings activities, legacy pages/components, and unused string resources (net -3,176 lines); split `SettingsPage`, `HomePage`, `ExtensionsPage` / `ExtensionDetailPages`, and `ModelsTabPage` / `ModelRowEditor` into scoped submodules with `SharedFlow`-debounced overlay settings sync
+- **Decoupled OpenAI API client** (PR #16): extracted `OpenAIStreamParser` (SSE parsing, null-field stripping, tool-call text sanitization, IO error mapping), `OpenAIToolLoop` (shared text/VLM multi-round tool-calling loop and per-model override resolution), and `OpenAIDiagnostics` (connectivity and concurrency stress tests) from `OpenAIClient`
+- **Decoupled capture handler** (PR #17): extracted `ShizukuCaptureFlow` (Shizuku screen-read-first and silent screenshot fallback flows) and `CaptureCropCoordinator` (crop validation, batch dispatch, and `ImageCropActivity` launching) from `CaptureHandler`, deduplicating MediaProjection retry capture
+- **Decoupled floating window service** (PR #18): extracted `OverlayWindowCoordinator`, `OverlayWindowPositioner`, `OverlayDismissZoneController`, and `QuickActionFactory` from `FloatingWindowService`, leaving the service focused on Android lifecycle, Android 14+ foreground service type upgrades, and wiring, with `::isInitialized` guards in `onDestroy`
+
+### Fixed
+- **Persistent tab lifecycle & recomposition isolation** (PR #19): fixed stale `pageActive` capture in `ExtensionsPage`'s `DisposableEffect` using `rememberUpdatedState`; synchronized `handledRevision` for `McpServerStorage` writes in `HomeExtensionsStepCard` and `ExtensionsPage` to prevent redundant full-page reloads; gated `HomePage`'s `ON_RESUME` refresh on active tab state; moved null-entity `onBack()` calls in `SearchProviderDetailPage` / `McpServerDetailPage` into `LaunchedEffect`; preserved Settings live sandbox preview toggles across segment switches via `SettingsSandboxState`
+- **Overlay animation ownership & attach cleanup** (PR #19): consolidated Window D expand and collapse animations inside `OverlayWindowCoordinator`, removing cyclic callbacks from `OverlayWindowPositioner`; ensured `overlayHost.disposeView` and state reset when Window B/C/D attachment fails
+- **Shizuku batch capture error preservation** (PR #19): `ShizukuCaptureFlow` recording and multi-image capture now return `Boolean` so error status is no longer overwritten by `FloatingStatus.Idle`, and eliminated redundant compose delay in batch screenshot fallback
+- **Request null-field stripping & API namespace cleanup** (PR #16 / #19): unified `NULL_FIELD_REGEX` fixing double-escaped regex in `analyzeQuestion`, and encapsulated API helpers in `internal object`s
+
+### Quality
+- Full unit suite: 1,128 tests (1,030 passed, 98 skipped, 0 failures, including 2 new Shizuku batch error regression tests); verified `lintDebug` and signed `assembleRelease`
+
 ## [1.9.0] - 2026-12-28
 
 ### Added
