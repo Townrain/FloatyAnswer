@@ -3,16 +3,11 @@
     <string name="app_name">FloatyAnswer</string>
 
     <!-- Main screen -->
-    <string name="button_start_mode">✦  Start Answer Mode</string>
-    <string name="button_start_mode_disabled">Configure AI Model First</string>
     <string name="button_stop_mode">Stop Answer Mode</string>
     <string name="stop_confirm_title">Stop Answering</string>
     <string name="stop_confirm_message">Exit answer mode? The floating window and screen capture service will stop.</string>
 
     <!-- Usage guide -->
-
-    <!-- Settings -->
-    <string name="settings_title">Settings</string>
 
     <!-- Floating Window Appearance -->
     <string name="float_toggle_vlm_on">VLM enabled</string>
@@ -45,7 +40,6 @@
     <!-- Theme Mode -->
 
     <!-- Session Settings -->
-    <string name="question_type_label">Question Types (Multiple)</string>
     <string name="question_type_single">Single Choice</string>
     <string name="question_type_multiple">Multiple Choice</string>
     <string name="question_type_uncertain">Uncertain</string>
@@ -58,7 +52,6 @@
     <string name="toast_connection_success">Connection successful</string>
 
     <!-- About screen -->
-    <string name="about_title">About</string>
     <string name="language_zh_label">中文</string>
     <string name="language_en_label">English</string>
     <string name="language_system_label">Follow System</string>
@@ -73,12 +66,6 @@
     <string name="toast_mode_started">Answer mode started</string>
     <string name="toast_mode_stopped">Answer mode stopped</string>
     <string name="toast_mode_start_failed">Failed to start answer mode: %s</string>
-
-    <!-- Content descriptions (Accessibility) -->
-    <string name="cd_back_button">Back button</string>
-    <string name="cd_menu_button">Menu button</string>
-    <string name="cd_hide_password">Hide password</string>
-    <string name="cd_show_password">Show password</string>
 
     <!-- Confirm Text Screen -->
 
@@ -249,26 +236,14 @@ Output only the cleaned complete text itself, with no explanations, markers, or 
 
     <!-- Quick Button Layout Mode -->
 
-    <!-- Provider Settings -->
-    <string name="provider_settings_title">Language Model Settings</string>
-
-    <!-- Vision Provider Settings -->
-
-    <!-- Web Search Settings -->
-    <string name="web_search_settings_title">Web Search Settings</string>
-    <string name="search_model_not_supported_hint">Current model does not support web search (tool calling); search will be silently disabled</string>
-
     <!-- Recording result card progress -->
     <string name="recording_processing_header">Fetching answers (%1$d/%2$d)</string>
     <string name="recording_done_header">All Done (%1$d total)</string>
     <string name="recording_more_coming">More coming…</string>
 
     <!-- Debug Logging -->
-    <string name="debug_section_title">Debug Tools</string>
     <string name="debug_log_toggle">Detailed Debug Logs</string>
     <string name="debug_log_toggle_desc">Record detailed debug information in logs for troubleshooting</string>
-    <string name="debug_export_logs">Export Logs</string>
-    <string name="debug_export_logs_desc">Package recent logs as a ZIP file and share</string>
     <string name="debug_export_success">Logs exported</string>
     <string name="debug_no_logs">No log files available</string>
     <string name="debug_log_share_title">FloatyAnswer Debug Logs</string>

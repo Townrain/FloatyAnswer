@@ -8,8 +8,8 @@ import java.io.File
 /**
  * 源码卫生回归：防止明文 API Key 再次被写入 logcat。
  *
- * 背景：b894d36 修复了多处明文 key 日志，WebSearchPage.kt:228 的
- * "onSave: apiKey='...'" 日志漏改（M2），本测试以"源码断言"锁定该不变式。
+ * 背景：b894d36 修复了多处明文 key 日志；v1.9.0 将旧版 WebSearchPage 替换为
+ * ExtensionsPage 与 ExtensionDetailPages，本测试以"源码断言"持续锁定该不变式。
  */
 class WebSearchLogHygieneTest {
 
@@ -22,21 +22,30 @@ class WebSearchLogHygieneTest {
     }
 
     @Test
-    fun `no Log call interpolates apiKey in WebSearchPage`() {
-        val src = mainSource("ui/pages/WebSearchPage.kt")
+    fun `no Log call interpolates apiKey in search extension pages`() {
         val logWithApiKey = Regex("""Log\.\w+\(\s*"[^"]*"[^)]*apiKey""")
-        assertFalse(
-            "WebSearchPage 中不允许出现拼接 apiKey 的日志调用: ${logWithApiKey.find(src)?.value}",
-            logWithApiKey.containsMatchIn(src)
+        val uiPages = listOf(
+            "ui/pages/ExtensionsPage.kt",
+            "ui/pages/extensions/SearchProviderDetailPage.kt",
+            "ui/pages/extensions/McpServerDetailPage.kt"
         )
+        uiPages.forEach { path ->
+            val src = mainSource(path)
+            assertFalse(
+                "$path 中不允许出现拼接 apiKey 的日志调用: ${logWithApiKey.find(src)?.value}",
+                logWithApiKey.containsMatchIn(src)
+            )
+        }
     }
 
     @Test
     fun `no plaintext apiKey log anywhere in main search sources`() {
         val candidates = listOf(
             "api/search/WebSearchToolExecutor.kt",
-            "ui/pages/WebSearchPage.kt",
-            "api/search/WebSearchProviders.kt"
+            "api/search/WebSearchProviders.kt",
+            "ui/pages/ExtensionsPage.kt",
+            "ui/pages/extensions/SearchProviderDetailPage.kt",
+            "ui/pages/extensions/McpServerDetailPage.kt"
         )
         val leaky = candidates.filter { path ->
             val src = mainSource(path)
