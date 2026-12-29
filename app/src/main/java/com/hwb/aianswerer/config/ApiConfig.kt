@@ -117,6 +117,9 @@ internal object ApiConfig {
 
     // ========== 并发答题设置相关 ==========
 
+    const val MIN_CONCURRENCY = 1
+    const val MAX_CONCURRENCY = 100
+
     /**
      * 获取并发模式是否启用
      * @return true表示启用并发模式，false表示使用串行模式，默认为false
@@ -139,14 +142,18 @@ internal object ApiConfig {
      */
     fun getMaxConcurrency(): Int {
         return ConfigStorage.requireMmkv().decodeInt(ConfigStorage.KEY_MAX_CONCURRENCY, 10)
+            .coerceIn(MIN_CONCURRENCY, MAX_CONCURRENCY)
     }
 
     /**
      * 保存最大并发数
-     * @param count 最大并发数，会被限制在1-10范围内
+     * @param count 最大并发数，限制在 [MIN_CONCURRENCY, MAX_CONCURRENCY] 范围内
      */
     fun saveMaxConcurrency(count: Int) {
-        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_MAX_CONCURRENCY, count.coerceIn(1, 50))
+        ConfigStorage.requireMmkv().encode(
+            ConfigStorage.KEY_MAX_CONCURRENCY,
+            count.coerceIn(MIN_CONCURRENCY, MAX_CONCURRENCY)
+        )
     }
 
     // ========== LLM Temperature 相关 ==========

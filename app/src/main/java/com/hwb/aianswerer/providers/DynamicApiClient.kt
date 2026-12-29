@@ -8,6 +8,9 @@ import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.utils.JsonUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -15,6 +18,7 @@ import com.hwb.aianswerer.utils.AppLog
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -35,14 +39,21 @@ object DynamicApiClient {
     data class OllamaModelListResponse(val models: List<OllamaModelItem>?)
     data class OllamaModelItem(val name: String?)
 
+    const val MAX_CONCURRENCY_TEST_REQUESTS = 50
+
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
+            .dispatcher(Dispatcher().apply {
+                maxRequests = 64
+                maxRequestsPerHost = MAX_CONCURRENCY_TEST_REQUESTS
+            })
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
             .callTimeout(30, TimeUnit.SECONDS)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(false)
+            .followSslRedirects(false)
             .retryOnConnectionFailure(true)
             .apply {
                 if (BuildConfig.DEBUG) {
@@ -185,6 +196,27 @@ object DynamicApiClient {
     }
 
     /**
+     * 规范化对话补全端点 URL（供单次测速、并发测试及视觉模型配置复用）。
+     */
+    fun buildChatEndpointUrl(apiHost: String, type: String = "openai"): String {
+        val base = apiHost.trim().trimEnd('/')
+        if (base.isEmpty()) return ""
+        val chatEndpoint = when (type.lowercase()) {
+            "anthropic" -> when {
+                base.endsWith("/v1/messages") || base.endsWith("/messages") -> ""
+                base.matches(Regex(".*/v\\d+\\w*$")) -> "/messages"
+                else -> "/v1/messages"
+            }
+            else -> when {
+                base.endsWith("/chat/completions") -> ""
+                base.matches(Regex(".*/v\\d+\\w*(?:/openai)?$")) -> "/chat/completions"
+                else -> "/v1/chat/completions"
+            }
+        }
+        return "$base$chatEndpoint"
+    }
+
+    /**
      * 测试厂商连接
      */
     suspend fun testConnection(
@@ -195,20 +227,13 @@ object DynamicApiClient {
     ): Result<Long> = withContext(Dispatchers.IO) {
         AppLog.enter("DYN", "testConnection $type")
         try {
-            val base = apiHost.trimEnd('/')
-            val chatEndpoint = when (type) {
-                "anthropic" -> when {
-                    base.endsWith("/v1/messages") || base.endsWith("/messages") -> ""
-                    base.matches(Regex(".*/v\\d+\\w*$")) -> "/messages"
-                    else -> "/v1/messages"
-                }
-                else -> when {
-                    base.endsWith("/chat/completions") -> ""
-                    base.matches(Regex(".*/v\\d+\\w*(?:/openai)?$")) -> "/chat/completions"
-                    else -> "/v1/chat/completions"
-                }
+            val url = buildChatEndpointUrl(apiHost, type)
+            if (url.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("API Host 不能为空"))
             }
-            val url = "$base$chatEndpoint"
+            if (modelName.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("请先选择测试模型"))
+            }
 
             val payload = JsonObject().apply {
                 addProperty("model", modelName)
@@ -232,11 +257,12 @@ object DynamicApiClient {
 
             when (type) {
                 "anthropic" -> {
-                    requestBuilder
-                        .addHeader("x-api-key", apiKey)
-                        .addHeader("anthropic-version", "2023-06-01")
+                    if (apiKey.isNotBlank()) requestBuilder.addHeader("x-api-key", apiKey)
+                    requestBuilder.addHeader("anthropic-version", "2023-06-01")
                 }
-                else -> requestBuilder.addHeader("Authorization", "Bearer $apiKey")
+                else -> if (apiKey.isNotBlank()) {
+                    requestBuilder.addHeader("Authorization", "Bearer $apiKey")
+                }
             }
 
             val startTime = System.currentTimeMillis()
@@ -245,8 +271,9 @@ object DynamicApiClient {
             }
 
             response.use { resp ->
-                val elapsed = System.currentTimeMillis() - startTime
+                val elapsed = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
                 if (resp.isSuccessful) Result.success(elapsed)
+                else if (resp.isRedirect) Result.failure(Exception("HTTP ${resp.code} (重定向已拦截)"))
                 else {
                     val errorBody = resp.body?.string()?.take(300) ?: ""
                     Result.failure(Exception("HTTP ${resp.code}: $errorBody"))
@@ -264,6 +291,54 @@ object DynamicApiClient {
             Result.failure(Exception("SSL 证书错误"))
         } catch (e: Exception) {
             Result.failure(Exception("连接测试失败: ${e.message}"))
+        }
+    }
+
+    /**
+     * 测试指定厂商与模型的真实并发承载能力，并发发出 N 个请求并返回总耗时（毫秒）。
+     */
+    suspend fun testConcurrency(
+        apiHost: String,
+        apiKey: String,
+        modelName: String,
+        type: String = "openai",
+        concurrency: Int = 3
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val isOllama = type.equals("ollama", ignoreCase = true)
+        if (apiHost.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写 Base URL"))
+        }
+        if (!isOllama && apiKey.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key"))
+        }
+        if (modelName.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("请先添加至少一个模型"))
+        }
+        val n = concurrency.coerceIn(1, MAX_CONCURRENCY_TEST_REQUESTS)
+        val startTime = System.currentTimeMillis()
+        AppLog.enter("DYN", "testConcurrency type=$type model=$modelName concurrency=$n")
+        try {
+            val results = coroutineScope {
+                (1..n).map {
+                    async { testConnection(apiHost, apiKey, modelName, type) }
+                }.awaitAll()
+            }
+            val ok = results.count { it.isSuccess }
+            val elapsed = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
+            AppLog.i("DYN", "testConcurrency: $ok/$n ok, elapsed=${elapsed}ms")
+            AppLog.leave("DYN", "testConcurrency", startTime)
+            if (ok == n) {
+                Result.success(elapsed)
+            } else {
+                val firstErr = results.firstOrNull { it.isFailure }?.exceptionOrNull()?.message
+                val suffix = if (!firstErr.isNullOrBlank()) "：$firstErr" else "，请降低最大并发数或检查 API 限流"
+                Result.failure(Exception("并发测试 $ok/$n 成功（并发 $n）$suffix"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.leave("DYN", "testConcurrency", startTime)
+            Result.failure(e)
         }
     }
 }

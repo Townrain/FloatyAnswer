@@ -1,9 +1,16 @@
 package com.hwb.aianswerer.mcp
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
 /**
  * 通用 MCP 注册表：作为 UI、业务层与未来 MCP 协议实现之间的单一解耦入口。
  */
 object McpRegistry {
+
+    const val MAX_CONCURRENCY_TEST_REQUESTS = 50
 
     @Volatile
     private var activeClient: McpClient = UnimplementedMcpClient
@@ -29,4 +36,37 @@ object McpRegistry {
         McpServerStorage.getEnabledServers().flatMap { server ->
             server.tools.filter { it.enabled }.map { tool -> server to tool }
         }
+
+    /**
+     * 对目标 MCP Server 执行 N 并发握手测试，全部成功返回总耗时（毫秒）。
+     */
+    suspend fun testConcurrency(server: McpServerConfig, concurrency: Int = 3): Result<Long> {
+        if (!isClientReady()) {
+            return Result.failure(UnsupportedOperationException("通用 MCP 协议客户端尚未接入，暂不支持并发测试"))
+        }
+        val ep = server.endpoint.trim()
+        if (!ep.startsWith("http://") && !ep.startsWith("https://")) {
+            return Result.failure(IllegalArgumentException("Endpoint 必须以 http:// 或 https:// 开头"))
+        }
+        val n = concurrency.coerceIn(1, MAX_CONCURRENCY_TEST_REQUESTS)
+        val start = System.currentTimeMillis()
+        return try {
+            val results = coroutineScope {
+                (1..n).map { async { activeClient.testAndListTools(server) } }.awaitAll()
+            }
+            val ok = results.count { it.isSuccess }
+            val elapsed = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+            if (ok == n) {
+                Result.success(elapsed)
+            } else {
+                val firstErr = results.firstOrNull { it.isFailure }?.exceptionOrNull()?.message
+                val suffix = if (!firstErr.isNullOrBlank()) "：$firstErr" else "，请降低并发数或检查服务负载"
+                Result.failure(Exception("并发测试 $ok/$n 成功（并发 $n）$suffix"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }

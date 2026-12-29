@@ -6,9 +6,13 @@ import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.utils.JsonUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.Credentials
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -24,6 +28,7 @@ object WebSearchDiagnostics {
 
     private const val PROBE_TIMEOUT_SEC = 10L
     private const val PROBE_CALL_TIMEOUT_MS = 15_000L
+    const val MAX_CONCURRENCY_TEST_REQUESTS = 50
     private val gson = JsonUtil.gson
 
     /**
@@ -74,6 +79,59 @@ object WebSearchDiagnostics {
 
         val (request, bodyValidator) = buildApiProbe(config, host, key)
         executeProbe(probeClient, request, bodyValidator)
+    }
+
+    /**
+     * 对指定搜索服务商执行 N 并发连通性压测，验证限流与并发稳定性；全部成功返回总耗时（毫秒）。
+     */
+    suspend fun testConcurrency(
+        config: LocalWebSearchConfig,
+        concurrency: Int = 3,
+        apiClient: OkHttpClient = searchApiClient,
+        htmlClient: OkHttpClient = localHtmlClient
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val host = resolveEffectiveHost(config)
+        val key = config.apiKey.trim()
+
+        if (config.requiresApiKey && key.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key"))
+        }
+        if (config.requiresHost && host.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写 API Host"))
+        }
+        if (host.isBlank() && config.url.trim().isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("未配置搜索端点"))
+        }
+
+        val n = concurrency.coerceIn(1, MAX_CONCURRENCY_TEST_REQUESTS)
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 64
+            maxRequestsPerHost = MAX_CONCURRENCY_TEST_REQUESTS
+        }
+        val concurrentApiClient = apiClient.newBuilder().dispatcher(dispatcher).build()
+        val concurrentHtmlClient = htmlClient.newBuilder().dispatcher(dispatcher).build()
+
+        val startTime = System.currentTimeMillis()
+        try {
+            val results = coroutineScope {
+                (1..n).map {
+                    async { testConnectivity(config, concurrentApiClient, concurrentHtmlClient) }
+                }.awaitAll()
+            }
+            val ok = results.count { it.isSuccess }
+            val elapsed = (System.currentTimeMillis() - startTime).coerceAtLeast(1L)
+            if (ok == n) {
+                Result.success(elapsed)
+            } else {
+                val firstErr = results.firstOrNull { it.isFailure }?.exceptionOrNull()?.message
+                val suffix = if (!firstErr.isNullOrBlank()) "：$firstErr" else "，请降低并发数或检查搜索限流"
+                Result.failure(Exception("并发测试 $ok/$n 成功（并发 $n）$suffix"))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     internal fun resolveEffectiveHost(config: LocalWebSearchConfig): String =

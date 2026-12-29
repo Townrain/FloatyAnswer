@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpServerStorage
@@ -47,6 +49,7 @@ import com.hwb.aianswerer.ui.components.PremiumDialog
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19Switch
@@ -92,8 +95,13 @@ fun McpServerDetailPage(
     var token by remember(mcpServerId) { mutableStateOf(current.authToken) }
     var hasUnsavedDraft by remember(mcpServerId) { mutableStateOf(false) }
     var testing by remember(mcpServerId) { mutableStateOf(false) }
+    var concurrencyTesting by remember(mcpServerId) { mutableStateOf(false) }
     var statusMessage by remember(mcpServerId) { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var concurrencyStatus by remember(mcpServerId) { mutableStateOf<Pair<Boolean, String>?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    val concurrencyLimit = remember(isPreview) {
+        if (isPreview) 10 else AppConfig.getMaxConcurrency().coerceIn(1, McpRegistry.MAX_CONCURRENCY_TEST_REQUESTS)
+    }
 
     BackHandler(enabled = showDeleteConfirm) { showDeleteConfirm = false }
 
@@ -183,40 +191,71 @@ fun McpServerDetailPage(
                     )
 
                     Spacer(Modifier.height(12.dp))
-                    V19ActionButton(
-                        text = if (testing) "握手并拉取 Tools 中..." else "⚡ 测试连接并刷新 Tools",
-                        t = t,
-                        enabled = !testing,
-                        modifier = Modifier.fillMaxWidth(),
-                        onClick = {
-                            if (isPreview) return@V19ActionButton
-                            val candidate = current.copy(
-                                name = name.trim().ifBlank { current.name },
-                                transport = transport,
-                                endpoint = endpoint.trim(),
-                                authToken = token.trim()
-                            )
-                            testing = true
-                            statusMessage = null
-                            scope.launch {
-                                val res = McpRegistry.client.testAndListTools(candidate)
-                                testing = false
-                                res.fold(
-                                    onSuccess = { hs ->
-                                        val updated = candidate.copy(
-                                            tools = hs.tools,
-                                            lastLatencyMs = hs.latencyMs.toInt()
-                                        )
-                                        saveServer(updated)
-                                        statusMessage = true to "握手成功 · 发现 ${hs.tools.size} 个工具 (${hs.latencyMs}ms)"
-                                    },
-                                    onFailure = { e ->
-                                        statusMessage = false to (e.message ?: "MCP 握手失败")
-                                    }
+                    V19EqualHeightRow {
+                        V19ActionButton(
+                            text = if (testing) "握手中..." else "测试并刷新 Tools",
+                            t = t,
+                            enabled = !testing,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onClick = {
+                                if (isPreview) return@V19ActionButton
+                                val candidate = current.copy(
+                                    name = name.trim().ifBlank { current.name },
+                                    transport = transport,
+                                    endpoint = endpoint.trim(),
+                                    authToken = token.trim()
                                 )
+                                testing = true
+                                statusMessage = null
+                                scope.launch {
+                                    val res = McpRegistry.client.testAndListTools(candidate)
+                                    testing = false
+                                    res.fold(
+                                        onSuccess = { hs ->
+                                            val updated = candidate.copy(
+                                                tools = hs.tools,
+                                                lastLatencyMs = hs.latencyMs.toInt()
+                                            )
+                                            saveServer(updated)
+                                            statusMessage = true to "握手成功 · 发现 ${hs.tools.size} 个工具 (${hs.latencyMs}ms)"
+                                        },
+                                        onFailure = { e ->
+                                            statusMessage = false to (e.message ?: "MCP 握手失败")
+                                        }
+                                    )
+                                }
                             }
-                        }
-                    )
+                        )
+                        V19ActionButton(
+                            text = if (concurrencyTesting) "并发检测中..." else "并发测试 ($concurrencyLimit)",
+                            t = t,
+                            enabled = !concurrencyTesting,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onClick = {
+                                if (isPreview) return@V19ActionButton
+                                val candidate = current.copy(
+                                    name = name.trim().ifBlank { current.name },
+                                    transport = transport,
+                                    endpoint = endpoint.trim(),
+                                    authToken = token.trim()
+                                )
+                                concurrencyTesting = true
+                                concurrencyStatus = null
+                                scope.launch {
+                                    val res = McpRegistry.testConcurrency(candidate, concurrencyLimit)
+                                    concurrencyTesting = false
+                                    res.fold(
+                                        onSuccess = { ms ->
+                                            concurrencyStatus = true to "并发测试 ($concurrencyLimit) 通过 (${ms}ms)"
+                                        },
+                                        onFailure = { e ->
+                                            concurrencyStatus = false to (e.message ?: "MCP 并发测试失败")
+                                        }
+                                    )
+                                }
+                            }
+                        )
+                    }
 
                     statusMessage?.let { (ok, msg) ->
                         Spacer(Modifier.height(6.dp))
@@ -226,13 +265,21 @@ fun McpServerDetailPage(
                         )
                     }
 
+                    concurrencyStatus?.let { (ok, msg) ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = if (ok) "✓ $msg" else "✕ $msg",
+                            style = DW.LabelSmall.copy(color = if (ok) t.ok else t.err, fontSize = 11.5.sp)
+                        )
+                    }
+
                     Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    V19EqualHeightRow {
                         V19ActionButton(
                             text = if (hasUnsavedDraft) "保存配置 *" else "保存配置",
                             t = t,
                             primary = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = {
                                 val trimmedEp = endpoint.trim()
                                 if (!trimmedEp.startsWith("http://") && !trimmedEp.startsWith("https://")) {
@@ -254,6 +301,7 @@ fun McpServerDetailPage(
                             text = "删除",
                             t = t,
                             danger = true,
+                            modifier = Modifier.fillMaxHeight(),
                             onClick = { showDeleteConfirm = true }
                         )
                     }

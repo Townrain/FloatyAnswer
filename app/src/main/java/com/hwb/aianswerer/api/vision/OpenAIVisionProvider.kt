@@ -399,8 +399,14 @@ class OpenAIVisionProvider(
 
         private val testClient: OkHttpClient by lazy {
             OkHttpClient.Builder()
+                .dispatcher(okhttp3.Dispatcher().apply {
+                    maxRequests = 64
+                    maxRequestsPerHost = 50
+                })
                 .connectTimeout(CONNECT_TIMEOUT_SEC, java.util.concurrent.TimeUnit.SECONDS)
                 .readTimeout(TEST_TIMEOUT_SEC, java.util.concurrent.TimeUnit.SECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .build()
         }
 
@@ -483,17 +489,24 @@ class OpenAIVisionProvider(
          * 并发发送 N 个图片分析请求，验证服务商真实并发能力；
          * 限流/排队/超时会在测试中直接暴露，避免录制时才发现
          */
-        suspend fun testConcurrency(config: OpenAIVisionConfig, concurrency: Int = 3): Result<Long> {
+        suspend fun testConcurrency(
+            config: OpenAIVisionConfig,
+            concurrency: Int = 3,
+            allowEmptyKey: Boolean = false
+        ): Result<Long> {
             AppLog.d("VLM", "开始测试并发性能, baseUrl: ${config.baseUrl}, model: ${config.modelName}, concurrency=$concurrency")
             return withContext(Dispatchers.IO) {
                 try {
-                    if (config.apiKey.isBlank()) {
+                    if (!allowEmptyKey && config.apiKey.isBlank()) {
                         AppLog.e("VLM", "API Key 未配置")
                         return@withContext Result.failure(Exception("视觉模型 API Key 未配置"))
                     }
+                    if (config.baseUrl.isBlank() || config.modelName.isBlank()) {
+                        return@withContext Result.failure(Exception("视觉模型地址或模型 ID 未配置"))
+                    }
 
                     val startTime = System.currentTimeMillis()
-                    val n = concurrency.coerceIn(1, 20)
+                    val n = concurrency.coerceIn(1, 50)
 
                     // 生成接近真实录制场景的测试图（720x1280、含题目样式文字），
                     // 使并发测试结果能反映真实截图负载，而非 100x100 纯色小图（小图秒回会掩盖服务端排队）
@@ -528,9 +541,11 @@ class OpenAIVisionProvider(
                                     .toRequestBody("application/json; charset=utf-8".toMediaType())
                                 val requestBuilder = okhttp3.Request.Builder()
                                     .url(config.baseUrl)
-                                    .addHeader("Authorization", "Bearer ${config.apiKey}")
                                     .addHeader("Content-Type", "application/json")
                                     .post(requestBody)
+                                if (config.apiKey.isNotBlank()) {
+                                    requestBuilder.addHeader("Authorization", "Bearer ${config.apiKey}")
+                                }
                                 config.extraHeaders.forEach { (key, value) -> requestBuilder.addHeader(key, value) }
                                 withTimeout(TEST_TIMEOUT_SEC * 1000) {
                                     testClient.newCall(requestBuilder.build()).execute().use { it.code }

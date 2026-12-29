@@ -255,7 +255,7 @@ fun ExtensionsPage(
                         )
                     } else {
                         V19WarnBanner(
-                            text = "⚠ 当前主模型 $currentModel 不支持 Tools，联网搜索与 MCP 扩展将被自动旁路",
+                            text = "当前主模型 $currentModel 不支持 Tools，联网搜索与 MCP 扩展将被自动旁路",
                             tone = BadgeTone.WARN,
                             t = t
                         )

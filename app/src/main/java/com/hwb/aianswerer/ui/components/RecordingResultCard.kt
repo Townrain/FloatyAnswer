@@ -244,7 +244,7 @@ internal fun RecordingResultCard(
                     Spacer(Modifier.height(6.dp))
                     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).padding(bottom = 12.dp),
                         horizontalArrangement = Arrangement.Center) {
-                        Text("⏳ ${stringResource(R.string.recording_more_coming)}",
+                        Text(stringResource(R.string.recording_more_coming),
                             style = DW.LabelSmall.copy(color = t.osv))
                     }
                 }
@@ -387,7 +387,7 @@ internal fun RecordingResultCard(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "💬 继续追问",
+                                        text = "继续追问",
                                         style = DW.LabelMedium.copy(
                                             color = t.p,
                                             fontWeight = FontWeight.SemiBold

@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -51,6 +52,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.ScreenReaderService
+import com.hwb.aianswerer.api.diagnostics.AvailabilityCheckCoordinator
+import com.hwb.aianswerer.api.diagnostics.AvailabilityRemediation
+import com.hwb.aianswerer.api.diagnostics.AvailabilityReport
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
@@ -73,6 +77,7 @@ import com.hwb.aianswerer.ui.navigation.collapsingTopBarNestedScroll
 import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
 import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
 import com.hwb.aianswerer.ui.navigation.tabEntrance
+import com.hwb.aianswerer.ui.pages.home.HomeAvailabilityCheckCard
 import com.hwb.aianswerer.ui.pages.home.HomeCaptureStepCard
 import com.hwb.aianswerer.ui.pages.home.HomeExtensionsStepCard
 import com.hwb.aianswerer.ui.pages.home.HomeHeroCard
@@ -89,6 +94,7 @@ import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import kotlinx.coroutines.launch
 
 // =============================================================================
 // Previews
@@ -117,6 +123,10 @@ internal fun HomePage(
     val lifecycleOwner = LocalLifecycleOwner.current
     val pageActive = LocalTabPageActive.current
     val handledRevision = remember { mutableIntStateOf(-1) }
+    val checkScope = rememberCoroutineScope()
+    var availabilityTesting by remember { mutableStateOf(false) }
+    var availabilityReport by remember { mutableStateOf<AvailabilityReport?>(null) }
+    var availabilityTestedSyncVersion by remember { mutableIntStateOf(-1) }
 
     val scrollState = rememberScrollState()
     val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 56.dp)
@@ -435,6 +445,63 @@ internal fun HomePage(
                     },
                     onWriteLocalConfig = { notifyOverlay, block -> writeConfig(notifyOverlay, block) },
                     modifier = Modifier.tabEntrance(5)
+                )
+
+                // ── 6. One-Click Availability Self-Check ──
+                HomeAvailabilityCheckCard(
+                    t = t,
+                    isTesting = availabilityTesting,
+                    report = availabilityReport,
+                    isStale = availabilityReport != null && availabilityTestedSyncVersion != externalSyncVersion,
+                    onRunTest = {
+                        if (availabilityTesting || isPreview) return@HomeAvailabilityCheckCard
+                        refreshExternalSnapshots()
+                        val liveShizukuStatus = ShizukuManager.getStatus(context)
+                        val currentReadiness = computeHomeReadiness(
+                            shizukuMode = shizukuMode,
+                            accessibilityCaptureMode = accessibilityMode,
+                            overlayGranted = overlayGranted,
+                            shizukuStatus = liveShizukuStatus,
+                            accessibilityGranted = accessibilityGranted,
+                            notificationsRequired = notificationsRequired,
+                            notificationsGranted = notificationsGranted
+                        )
+                        val missingTitles = currentReadiness.items
+                            .filter { it.severity != ReadinessSeverity.OK }
+                            .map { "${it.title}（${it.badgeText}）" }
+                        availabilityTesting = true
+                        val testedVersion = externalSyncVersion
+                        checkScope.launch {
+                            try {
+                                availabilityReport = AvailabilityCheckCoordinator.runCurrentCheck(
+                                    missingPermissionTitles = missingTitles,
+                                    readyPermissionCount = currentReadiness.readyCount,
+                                    totalPermissionCount = currentReadiness.totalCount
+                                )
+                                availabilityTestedSyncVersion = testedVersion
+                            } finally {
+                                availabilityTesting = false
+                            }
+                        }
+                    },
+                    onFixAction = { remediation ->
+                        when (remediation) {
+                            AvailabilityRemediation.MODEL_CONFIG -> onNavigateTab(AppTab.MODELS)
+                            AvailabilityRemediation.EXTENSION_CONFIG -> onNavigateTab(AppTab.EXTENSIONS)
+                            AvailabilityRemediation.PERMISSIONS -> {
+                                val firstActionable = readiness.items.firstOrNull {
+                                    it.severity != ReadinessSeverity.OK && it.actionLabel != null
+                                }
+                                if (firstActionable != null) {
+                                    handleReadinessItemAction(context, firstActionable.id, shizukuStatus)
+                                } else {
+                                    checkScope.launch { scrollState.animateScrollTo(0) }
+                                }
+                            }
+                            AvailabilityRemediation.NONE -> Unit
+                        }
+                    },
+                    modifier = Modifier.tabEntrance(6)
                 )
             }
         }

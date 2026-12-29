@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,13 +44,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.api.vision.OpenAIVisionConfig
+import com.hwb.aianswerer.api.vision.OpenAIVisionProvider
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.PremiumDialog
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19Switch
 import com.hwb.aianswerer.ui.components.hairlineBorder
@@ -91,6 +96,11 @@ fun ProviderDetailPage(
     }
 
     var testState by remember(providerId) { mutableStateOf<TestState?>(null) }
+    var testModelLabel by remember(providerId) { mutableStateOf("") }
+    var llmConcurrencyState by remember(providerId) { mutableStateOf<TestState?>(null) }
+    var llmConcurrencyLabel by remember(providerId) { mutableStateOf("") }
+    var vlmConcurrencyState by remember(providerId) { mutableStateOf<TestState?>(null) }
+    var vlmConcurrencyLabel by remember(providerId) { mutableStateOf("") }
     var editingModelId by remember(providerId) { mutableStateOf<String?>(null) }
     var showModelPicker by remember { mutableStateOf(false) }
     var showManualAdd by remember { mutableStateOf(false) }
@@ -102,6 +112,9 @@ fun ProviderDetailPage(
     var activeVlmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getVisionModelName()) }
     var activeVlmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else AppConfig.getVlmProviderId()) }
     var visionEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
+    val concurrencyLimit = remember(isPreview) {
+        if (isPreview) 10 else AppConfig.getMaxConcurrency().coerceIn(1, DynamicApiClient.MAX_CONCURRENCY_TEST_REQUESTS)
+    }
 
     BackHandler(enabled = showModelPicker || showManualAdd || showDeleteConfirm) {
         showModelPicker = false
@@ -220,20 +233,40 @@ fun ProviderDetailPage(
                         }
                     }
 
+                    val typeStr = when (current.def.type) {
+                        ModelProviderType.ANTHROPIC -> "anthropic"
+                        ModelProviderType.OLLAMA -> "ollama"
+                        else -> "openai"
+                    }
+                    val llmTestTarget = current.selectedModels.firstOrNull {
+                        it == activeLlmModel && (activeLlmProviderId.isBlank() || activeLlmProviderId == current.def.id)
+                    } ?: current.selectedModels.firstOrNull()
+                    val visionModels = current.selectedModels.filter { mid ->
+                        val cfg = current.modelConfigs[mid]
+                        cfg?.inputModalities?.takeIf { it.isNotEmpty() }
+                            ?.any { it.equals("image", ignoreCase = true) }
+                            ?: ModelCapabilityChecker.isVisionModel(mid)
+                    }
+                    val vlmTestTarget = visionModels.firstOrNull {
+                        it == activeVlmModel && (activeVlmProviderId.isBlank() || activeVlmProviderId == current.def.id)
+                    } ?: visionModels.firstOrNull()
+                    val supportsVlmConcurrency = vlmTestTarget != null && current.def.type != ModelProviderType.ANTHROPIC
+
                     Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    V19EqualHeightRow {
                         V19ActionButton(
                             text = "↻ 选择 / 拉取模型",
                             t = t,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = { showModelPicker = true }
                         )
                         V19ActionButton(
-                            text = if (testState is TestState.Testing) "测速中..." else "⚡ 测试连接",
+                            text = if (testState is TestState.Testing) "测速中..." else "测试连接",
                             t = t,
                             enabled = testState !is TestState.Testing,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = {
+                                if (isPreview) return@V19ActionButton
                                 val host = current.customHost.ifBlank { current.def.apiHost }
                                 val key = current.apiKey
                                 val isOllama = current.def.type == ModelProviderType.OLLAMA
@@ -241,19 +274,14 @@ fun ProviderDetailPage(
                                     testState = TestState.Error("请先填写 Base URL 和 API Key")
                                     return@V19ActionButton
                                 }
-                                val model = current.selectedModels.firstOrNull()
-                                if (model.isNullOrBlank()) {
+                                if (llmTestTarget.isNullOrBlank()) {
                                     testState = TestState.Error("请先添加至少一个模型再测速")
                                     return@V19ActionButton
                                 }
+                                testModelLabel = llmTestTarget
                                 testState = TestState.Testing
                                 scope.launch {
-                                    val typeStr = when (current.def.type) {
-                                        ModelProviderType.ANTHROPIC -> "anthropic"
-                                        ModelProviderType.OLLAMA -> "ollama"
-                                        else -> "openai"
-                                    }
-                                    val res = DynamicApiClient.testConnection(host, key, model, typeStr)
+                                    val res = DynamicApiClient.testConnection(host, key, llmTestTarget, typeStr)
                                     testState = if (res.isSuccess) TestState.Success(res.getOrNull() ?: 0L)
                                     else TestState.Error(res.exceptionOrNull()?.message ?: "连接失败")
                                 }
@@ -261,10 +289,90 @@ fun ProviderDetailPage(
                         )
                     }
 
+                    Spacer(Modifier.height(8.dp))
+                    V19EqualHeightRow {
+                        V19ActionButton(
+                            text = when {
+                                llmConcurrencyState is TestState.Testing -> "并发测速中..."
+                                supportsVlmConcurrency -> "LLM 并发 ($concurrencyLimit)"
+                                else -> "并发测试 ($concurrencyLimit 并发)"
+                            },
+                            t = t,
+                            enabled = llmConcurrencyState !is TestState.Testing,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onClick = {
+                                if (isPreview) return@V19ActionButton
+                                val host = current.customHost.ifBlank { current.def.apiHost }
+                                val key = current.apiKey
+                                val isOllama = current.def.type == ModelProviderType.OLLAMA
+                                if (host.isBlank() || (!isOllama && key.isBlank())) {
+                                    llmConcurrencyState = TestState.Error("请先填写 Base URL 和 API Key")
+                                    return@V19ActionButton
+                                }
+                                if (llmTestTarget.isNullOrBlank()) {
+                                    llmConcurrencyState = TestState.Error("请先添加至少一个模型再测试并发")
+                                    return@V19ActionButton
+                                }
+                                llmConcurrencyLabel = llmTestTarget
+                                llmConcurrencyState = TestState.Testing
+                                scope.launch {
+                                    val res = DynamicApiClient.testConcurrency(
+                                        apiHost = host,
+                                        apiKey = key,
+                                        modelName = llmTestTarget,
+                                        type = typeStr,
+                                        concurrency = concurrencyLimit
+                                    )
+                                    llmConcurrencyState = if (res.isSuccess) TestState.Success(res.getOrNull() ?: 0L)
+                                    else TestState.Error(res.exceptionOrNull()?.message ?: "并发测试失败")
+                                }
+                            }
+                        )
+                        if (supportsVlmConcurrency) {
+                            val targetVlm = vlmTestTarget!!
+                            V19ActionButton(
+                                text = if (vlmConcurrencyState is TestState.Testing) "视觉压测中..." else "VLM 并发 ($concurrencyLimit)",
+                                t = t,
+                                enabled = vlmConcurrencyState !is TestState.Testing,
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                onClick = {
+                                    if (isPreview) return@V19ActionButton
+                                    val host = current.customHost.ifBlank { current.def.apiHost }
+                                    val key = current.apiKey
+                                    val isOllama = current.def.type == ModelProviderType.OLLAMA
+                                    if (host.isBlank() || (!isOllama && key.isBlank())) {
+                                        vlmConcurrencyState = TestState.Error("请先填写 Base URL 和 API Key")
+                                        return@V19ActionButton
+                                    }
+                                    vlmConcurrencyLabel = targetVlm
+                                    vlmConcurrencyState = TestState.Testing
+                                    scope.launch {
+                                        val vlmConfig = OpenAIVisionConfig(
+                                            baseUrl = DynamicApiClient.buildChatEndpointUrl(host, typeStr),
+                                            apiKey = key,
+                                            modelName = targetVlm,
+                                            temperature = AppConfig.getVisionTemperature(),
+                                            maxTokens = AppConfig.getVisionMaxTokens(),
+                                            useJsonMode = AppConfig.getVisionJsonMode()
+                                        )
+                                        val res = OpenAIVisionProvider.testConcurrency(
+                                            config = vlmConfig,
+                                            concurrency = concurrencyLimit,
+                                            allowEmptyKey = isOllama
+                                        )
+                                        vlmConcurrencyState = if (res.isSuccess) TestState.Success(res.getOrNull() ?: 0L)
+                                        else TestState.Error(res.exceptionOrNull()?.message ?: "视觉并发测试失败")
+                                    }
+                                }
+                            )
+                        }
+                    }
+
                     when (val ts = testState) {
                         is TestState.Success -> {
                             Spacer(Modifier.height(6.dp))
-                            Text("✓ 连接成功 (${ts.ms}ms)", style = DW.LabelSmall.copy(color = t.ok, fontSize = 11.5.sp))
+                            val targetSuffix = if (testModelLabel.isNotBlank()) " · $testModelLabel" else ""
+                            Text("✓ 连接成功$targetSuffix (${ts.ms}ms)", style = DW.LabelSmall.copy(color = t.ok, fontSize = 11.5.sp))
                         }
                         is TestState.Error -> {
                             Spacer(Modifier.height(6.dp))
@@ -273,13 +381,45 @@ fun ProviderDetailPage(
                         else -> Unit
                     }
 
+                    when (val cs = llmConcurrencyState) {
+                        is TestState.Success -> {
+                            Spacer(Modifier.height(4.dp))
+                            val targetSuffix = if (llmConcurrencyLabel.isNotBlank()) " · $llmConcurrencyLabel" else ""
+                            Text(
+                                "✓ LLM 并发 ($concurrencyLimit)$targetSuffix 通过 (${cs.ms}ms)",
+                                style = DW.LabelSmall.copy(color = t.ok, fontSize = 11.5.sp)
+                            )
+                        }
+                        is TestState.Error -> {
+                            Spacer(Modifier.height(4.dp))
+                            Text("✕ LLM 并发失败：${cs.msg}", style = DW.LabelSmall.copy(color = t.err, fontSize = 11.5.sp))
+                        }
+                        else -> Unit
+                    }
+
+                    when (val vcs = vlmConcurrencyState) {
+                        is TestState.Success -> {
+                            Spacer(Modifier.height(4.dp))
+                            val targetSuffix = if (vlmConcurrencyLabel.isNotBlank()) " · $vlmConcurrencyLabel" else ""
+                            Text(
+                                "✓ VLM 并发 ($concurrencyLimit)$targetSuffix 通过 (${vcs.ms}ms)",
+                                style = DW.LabelSmall.copy(color = t.ok, fontSize = 11.5.sp)
+                            )
+                        }
+                        is TestState.Error -> {
+                            Spacer(Modifier.height(4.dp))
+                            Text("✕ VLM 并发失败：${vcs.msg}", style = DW.LabelSmall.copy(color = t.err, fontSize = 11.5.sp))
+                        }
+                        else -> Unit
+                    }
+
                     Spacer(Modifier.height(10.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    V19EqualHeightRow {
                         V19ActionButton(
                             text = if (hasUnsavedDraft) "保存配置 *" else "保存配置",
                             t = t,
                             primary = true,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = { saveNow(current, "${current.def.name} 配置已保存") }
                         )
                         if (current.isUserCustomProvider) {
@@ -287,6 +427,7 @@ fun ProviderDetailPage(
                                 text = "删除厂商",
                                 t = t,
                                 danger = true,
+                                modifier = Modifier.fillMaxHeight(),
                                 onClick = { showDeleteConfirm = true }
                             )
                         }

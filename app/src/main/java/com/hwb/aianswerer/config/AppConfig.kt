@@ -63,6 +63,8 @@ object AppConfig {
     fun getReasoningEffort(): String? = ApiConfig.getReasoningEffort()
     fun saveReasoningEffortLevel(level: String) = write { ApiConfig.saveReasoningEffortLevel(level) }
     fun getReasoningEffortLevel(): String = ApiConfig.getReasoningEffortLevel()
+    const val MIN_CONCURRENCY = ApiConfig.MIN_CONCURRENCY
+    const val MAX_CONCURRENCY = ApiConfig.MAX_CONCURRENCY
     fun isParallelModeEnabled(): Boolean = ApiConfig.isParallelModeEnabled()
     fun saveParallelMode(enabled: Boolean) = write { ApiConfig.saveParallelMode(enabled) }
     fun getMaxConcurrency(): Int = ApiConfig.getMaxConcurrency()

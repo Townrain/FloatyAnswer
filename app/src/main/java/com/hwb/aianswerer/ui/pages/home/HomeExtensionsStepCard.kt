@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -26,6 +27,7 @@ import com.hwb.aianswerer.mcp.McpToolPolicy
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19AccordionDrawer
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19FlushCard
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
@@ -90,7 +92,7 @@ internal fun HomeExtensionsStepCard(
                 onTrailingClick = onOpenExtensionsTab
             )
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            V19EqualHeightRow {
                 V19SelectionTile(
                     topLabel = "联网搜索",
                     value = activeSearchProviderName ?: "已关闭",
@@ -101,7 +103,7 @@ internal fun HomeExtensionsStepCard(
                     onClick = {
                         if (!hasEnabledSearchProviders) onOpenExtensionsTab() else onOpenSearchSheet()
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 V19SelectionTile(
                     topLabel = "外部 MCP",
@@ -116,7 +118,7 @@ internal fun HomeExtensionsStepCard(
                     monoValue = false,
                     t = t,
                     onClick = onOpenExtensionsTab,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }

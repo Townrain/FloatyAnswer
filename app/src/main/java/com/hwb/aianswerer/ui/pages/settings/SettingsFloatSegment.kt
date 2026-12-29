@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -52,6 +53,7 @@ import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19StatusDot
 import com.hwb.aianswerer.ui.components.hairlineBorder
@@ -158,10 +160,7 @@ internal fun SettingsFloatSegment(
             (floatButtonAlpha * 100).roundToInt(),
             (floatCardAlpha * 100).roundToInt()
         )
-        Row(
-            Modifier.fillMaxWidth().tabEntrance(2),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        V19EqualHeightRow(modifier = Modifier.tabEntrance(2)) {
             listOf(
                 Triple("stealth", "隐秘极简", "36dp · 55%"),
                 Triple("balanced", "均衡推荐", "40dp · 90%"),
@@ -172,6 +171,7 @@ internal fun SettingsFloatSegment(
                 Column(
                     Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .clip(shape)
                         .background(if (selected) t.pc else t.gt)
                         .border(1.dp, if (selected) t.p else t.hairlineBorder(), shape)
@@ -369,7 +369,7 @@ private fun FloatingSandboxStage(
                 V19MicroBadge("${floatSizeDp}dp · ${(floatAlpha * 100).roundToInt()}%", t, mono = true)
             }
             V19ActionButton(
-                text = if (darkPaper) "🌙 深色纸" else "☀ 浅色纸",
+                text = if (darkPaper) "深色纸" else "浅色纸",
                 t = t,
                 onClick = onTogglePaper
             )

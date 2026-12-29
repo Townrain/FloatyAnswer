@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
@@ -89,7 +88,12 @@ internal fun ModelConfigField(
                             .clickable { showPassword = !showPassword },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (showPassword) "\uD83D\uDE48" else "\uD83D\uDC41", style = TextStyle(fontSize = 13.sp))
+                        Icon(
+                            imageVector = if (showPassword) LocalIcons.VisibilityOff else LocalIcons.Visibility,
+                            contentDescription = if (showPassword) "隐藏" else "显示",
+                            tint = t.osv,
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
             }

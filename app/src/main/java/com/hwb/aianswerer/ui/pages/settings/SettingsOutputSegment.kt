@@ -136,7 +136,7 @@ internal fun SettingsOutputSegment(
             if (outputLang.contains("(VLM)") && !visionEnabled) {
                 Spacer(Modifier.height(8.dp))
                 V19WarnBanner(
-                    text = "⚠ 当前所选语言标注为 (VLM)，建议在首页开启视觉模型以获得更准确的多语种识别。",
+                    text = "当前所选语言标注为 (VLM)，建议在首页开启视觉模型以获得更准确的多语种识别。",
                     t = t
                 )
             }

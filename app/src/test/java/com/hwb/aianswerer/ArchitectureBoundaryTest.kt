@@ -82,4 +82,37 @@ class ArchitectureBoundaryTest {
             violations.isEmpty()
         )
     }
+
+    @Test
+    fun `main sources and string resources must not contain emoji characters`() {
+        val projectMain = requireNotNull(
+            mainRoot().parentFile?.parentFile?.parentFile?.parentFile
+        ) { "找不到 src/main 目录" }
+        val escapeEmoji = Regex("""\\u([dD][89a-fA-F][0-9a-fA-F]{2}|26[0-9a-fA-F]{2}|2705|23[fF]3|[fF][eE]0[fF])""")
+        val violations = mutableListOf<String>()
+        projectMain.walkTopDown()
+            .filter { it.isFile && it.extension in setOf("kt", "java", "xml") }
+            .forEach { file ->
+                file.readLines().forEachIndexed { idx, line ->
+                    val hasLiteralEmoji = line.codePoints().anyMatch { cp ->
+                        cp in 0x1F000..0x1FAFF ||
+                            cp in 0x2600..0x26FF ||
+                            cp == 0xFE0F ||
+                            cp == 0x200D ||
+                            cp == 0x20E3 ||
+                            cp == 0x23F3 ||
+                            cp == 0x2705
+                    }
+                    if (hasLiteralEmoji || escapeEmoji.containsMatchIn(line)) {
+                        val rel = file.relativeTo(projectMain).path.replace('\\', '/')
+                        violations += "$rel:${idx + 1}"
+                    }
+                }
+            }
+
+        assertTrue(
+            "主源码与字符串资源禁止包含 Emoji 表情: $violations",
+            violations.isEmpty()
+        )
+    }
 }

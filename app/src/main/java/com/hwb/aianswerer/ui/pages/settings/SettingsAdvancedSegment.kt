@@ -11,41 +11,52 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.R
-import com.hwb.aianswerer.api.OpenAIClient
-import com.hwb.aianswerer.api.search.WebSearchDiagnostics
-import com.hwb.aianswerer.api.vision.OpenAIVisionConfig
-import com.hwb.aianswerer.api.vision.OpenAIVisionProvider
+import com.hwb.aianswerer.api.diagnostics.ExtensionAvailabilityChecker
+import com.hwb.aianswerer.api.diagnostics.ModelAvailabilityChecker
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigRevision
-import com.hwb.aianswerer.providers.WebSearchStorage
+import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.ui.components.AppTextField
+import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
+import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19ToggleChip
 import com.hwb.aianswerer.ui.components.V19WarnBanner
 import com.hwb.aianswerer.ui.components.hairlineBorder
@@ -62,7 +73,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
-import kotlin.math.roundToInt
+
+private val CONCURRENCY_PRESETS = listOf(1, 3, 5, 10, 20, 50)
 
 internal sealed class ConnTest {
     data object Idle : ConnTest()
@@ -72,7 +84,7 @@ internal sealed class ConnTest {
 }
 
 /**
- * 承载 5 项诊断结果的状态容器；由 [com.hwb.aianswerer.ui.pages.SettingsPage] 持有以在切换分段时保留结果，
+ * 承载 3 项单路诊断结果的状态容器；由 [com.hwb.aianswerer.ui.pages.SettingsPage] 持有以在切换分段时保留结果，
  * 但仅在 [SettingsAdvancedSegment] 内读取，避免诊断进度变化触发外层设置页重组。
  */
 @Stable
@@ -80,8 +92,6 @@ internal class SettingsDiagnosticsState {
     var llmTest by mutableStateOf<ConnTest>(ConnTest.Idle)
     var vlmTest by mutableStateOf<ConnTest>(ConnTest.Idle)
     var searchTest by mutableStateOf<ConnTest>(ConnTest.Idle)
-    var llmConcurrencyTest by mutableStateOf<ConnTest>(ConnTest.Idle)
-    var vlmConcurrencyTest by mutableStateOf<ConnTest>(ConnTest.Idle)
     var isExporting by mutableStateOf(false)
 }
 
@@ -98,10 +108,13 @@ internal fun SettingsAdvancedSegment(
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
     val handledRevision = remember { mutableIntStateOf(-1) }
 
     var parallelMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isParallelModeEnabled()) }
-    var maxConcurrency by remember { mutableFloatStateOf(if (isPreview) 10f else AppConfig.getMaxConcurrency().toFloat()) }
+    var maxConcurrency by remember { mutableIntStateOf(if (isPreview) 10 else AppConfig.getMaxConcurrency()) }
+    var customConcurrencyInput by remember { mutableStateOf(maxConcurrency.toString()) }
+    var concurrencyError by remember { mutableStateOf<String?>(null) }
     var customSystemPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomSystemPrompt()) }
     var customVLMPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomVLMPrompt()) }
     var debugLog by remember { mutableStateOf(if (isPreview) false else AppConfig.isDebugLogEnabled()) }
@@ -113,13 +126,35 @@ internal fun SettingsAdvancedSegment(
         onNotifyFloatingSettings()
     }
 
+    fun applyConcurrency(value: Int, showToast: Boolean = false) {
+        val clamped = value.coerceIn(AppConfig.MIN_CONCURRENCY, AppConfig.MAX_CONCURRENCY)
+        maxConcurrency = clamped
+        customConcurrencyInput = clamped.toString()
+        concurrencyError = null
+        writeAdvancedConfig { AppConfig.saveMaxConcurrency(clamped) }
+        if (showToast) onToast("最大并发数已设为 $clamped")
+    }
+
+    fun commitCustomConcurrency() {
+        val parsed = customConcurrencyInput.trim().toIntOrNull()
+        if (parsed == null || parsed !in AppConfig.MIN_CONCURRENCY..AppConfig.MAX_CONCURRENCY) {
+            concurrencyError = "请输入 ${AppConfig.MIN_CONCURRENCY}–${AppConfig.MAX_CONCURRENCY} 之间的整数"
+            return
+        }
+        focusManager.clearFocus()
+        applyConcurrency(parsed, showToast = true)
+    }
+
     SettingsConfigSyncEffect(
         isPreview = isPreview,
         pageActive = pageActive,
         handledRevision = handledRevision
     ) {
         parallelMode = AppConfig.isParallelModeEnabled()
-        maxConcurrency = AppConfig.getMaxConcurrency().toFloat()
+        val synced = AppConfig.getMaxConcurrency()
+        maxConcurrency = synced
+        customConcurrencyInput = synced.toString()
+        concurrencyError = null
         customSystemPrompt = AppConfig.getCustomSystemPrompt()
         customVLMPrompt = AppConfig.getCustomVLMPrompt()
         debugLog = AppConfig.isDebugLogEnabled()
@@ -138,103 +173,146 @@ internal fun SettingsAdvancedSegment(
                 }
             )
             Sep(t)
-            SettingsSliderBlock(
-                title = "最大并发请求数 (1–50)",
-                valueText = "${maxConcurrency.roundToInt()} 题",
-                value = maxConcurrency,
-                range = 1f..50f,
-                enabled = parallelMode,
-                t = t,
-                onValueChange = {
-                    maxConcurrency = it
-                    writeAdvancedConfig { AppConfig.saveMaxConcurrency(it.roundToInt()) }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .alpha(if (parallelMode) 1f else 0.45f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "最大并发请求数 (${AppConfig.MIN_CONCURRENCY}–${AppConfig.MAX_CONCURRENCY})",
+                        style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    )
+                    V19MicroBadge(text = "$maxConcurrency 题", t = t, tone = BadgeTone.ACCENT, mono = true)
                 }
-            )
-            if (maxConcurrency > 20f) {
-                Spacer(Modifier.height(4.dp))
+
+                V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    CONCURRENCY_PRESETS.forEach { preset ->
+                        V19ToggleChip(
+                            label = "$preset",
+                            selected = maxConcurrency == preset,
+                            t = t,
+                            modifier = Modifier.weight(1f).fillMaxHeight(),
+                            onClick = {
+                                if (!parallelMode) return@V19ToggleChip
+                                focusManager.clearFocus()
+                                applyConcurrency(preset)
+                            }
+                        )
+                    }
+                }
+
+                val isDirty = customConcurrencyInput.trim() != maxConcurrency.toString()
+                V19EqualHeightRow {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(t.subtleSurface())
+                            .border(
+                                1.dp,
+                                if (concurrencyError != null) t.err.copy(alpha = 0.65f) else t.hairlineBorder(),
+                                RoundedCornerShape(10.dp)
+                            )
+                            .padding(horizontal = 11.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (customConcurrencyInput.isEmpty()) {
+                            Text(
+                                "自定义并发数 (${AppConfig.MIN_CONCURRENCY}–${AppConfig.MAX_CONCURRENCY})",
+                                style = DW.BodySmall.copy(color = t.osv.copy(alpha = 0.65f), fontSize = 12.sp)
+                            )
+                        }
+                        BasicTextField(
+                            value = customConcurrencyInput,
+                            onValueChange = { raw ->
+                                customConcurrencyInput = raw.filter { it.isDigit() }.take(3)
+                                concurrencyError = null
+                            },
+                            enabled = parallelMode,
+                            singleLine = true,
+                            textStyle = DW.BodySmall.copy(
+                                color = t.ob,
+                                fontSize = 12.5.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            cursorBrush = SolidColor(t.p),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(onDone = { commitCustomConcurrency() }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    V19ActionButton(
+                        text = "应用",
+                        t = t,
+                        primary = isDirty,
+                        enabled = parallelMode && customConcurrencyInput.isNotBlank(),
+                        modifier = Modifier.fillMaxHeight(),
+                        onClick = { commitCustomConcurrency() }
+                    )
+                }
+
+                concurrencyError?.let { err ->
+                    Text(err, style = DW.LabelSmall.copy(color = t.err, fontSize = 11.sp))
+                }
+            }
+
+            if (maxConcurrency > 20) {
+                Spacer(Modifier.height(8.dp))
                 V19WarnBanner(
-                    text = "⚠ 并发数 > 20 可能触发模型厂商 API 限流 (HTTP 429)",
+                    text = "并发数 > 20 可能触发模型厂商 API 限流 (HTTP 429)",
                     t = t
                 )
             }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "并发测试已接入各模型厂商及扩展详情页，将按此处并发数执行（单次压测上限 ${DynamicApiClient.MAX_CONCURRENCY_TEST_REQUESTS}）。",
+                style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, lineHeight = 15.sp)
+            )
         }
 
-        // Full 5 diagnostics preserved: LLM/VLM/Search connection + LLM/VLM concurrency
+        // Single-link connectivity diagnostics reusing api/diagnostics checkers
         V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
-            CardTitleRow("全局链路诊断与并发压测", t, trailingText = "${maxConcurrency.roundToInt()} 并发")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DiagActionTile("⚡ 测试 LLM", diagnostics.llmTest, t, Modifier.weight(1f)) {
+            CardTitleRow("全局链路诊断", t)
+            V19EqualHeightRow {
+                DiagActionTile("测试 LLM", diagnostics.llmTest, t, Modifier.weight(1f).fillMaxHeight()) {
                     if (diagnostics.llmTest is ConnTest.Testing || isPreview) return@DiagActionTile
-                    val key = AppConfig.getApiKey()
-                    val url = AppConfig.getApiUrl()
-                    if (key.isBlank()) { onToast("请先在模型厂商设置中配置 LLM API Key"); return@DiagActionTile }
                     diagnostics.llmTest = ConnTest.Testing
                     actionScope.launch {
-                        diagnostics.llmTest = OpenAIClient.getInstance().probeEndpoint(url, key, "/models").fold(
+                        diagnostics.llmTest = ModelAvailabilityChecker.probeActiveLlm().fold(
                             { ms -> ConnTest.Ok(ms.toInt()) },
                             { e -> ConnTest.Fail(e.message ?: "连接失败") }
                         )
                     }
                 }
-                DiagActionTile("⚡ 测试 VLM", diagnostics.vlmTest, t, Modifier.weight(1f)) {
+                DiagActionTile("测试 VLM", diagnostics.vlmTest, t, Modifier.weight(1f).fillMaxHeight()) {
                     if (diagnostics.vlmTest is ConnTest.Testing || isPreview) return@DiagActionTile
-                    val key = AppConfig.getVisionApiKey()
-                    val url = AppConfig.getVisionBaseUrl()
-                    if (key.isBlank()) { onToast("请先在视觉模型设置中配置 API Key"); return@DiagActionTile }
                     diagnostics.vlmTest = ConnTest.Testing
                     actionScope.launch {
-                        diagnostics.vlmTest = OpenAIClient.getInstance().probeEndpoint(url, key, "/models").fold(
+                        diagnostics.vlmTest = ModelAvailabilityChecker.probeActiveVlm().fold(
                             { ms -> ConnTest.Ok(ms.toInt()) },
                             { e -> ConnTest.Fail(e.message ?: "连接失败") }
                         )
                     }
                 }
-                DiagActionTile("🔍 测试搜索", diagnostics.searchTest, t, Modifier.weight(1f)) {
+                DiagActionTile("测试搜索", diagnostics.searchTest, t, Modifier.weight(1f).fillMaxHeight()) {
                     if (diagnostics.searchTest is ConnTest.Testing || isPreview) return@DiagActionTile
-                    val enabled = WebSearchStorage.getEnabledProviders()
-                    val readyProviders = enabled.filter { !it.requiresApiKey || it.apiKey.isNotBlank() }
-                    if (readyProviders.isEmpty()) {
-                        onToast("请先在扩展页启用并配置搜索服务商"); return@DiagActionTile
-                    }
-                    val preferredName = AppConfig.getWebSearchProvider()
-                    val provider = readyProviders.firstOrNull { it.name == preferredName }
-                        ?: readyProviders.first()
                     diagnostics.searchTest = ConnTest.Testing
                     actionScope.launch {
-                        diagnostics.searchTest = WebSearchDiagnostics.testConnectivity(provider).fold(
+                        diagnostics.searchTest = ExtensionAvailabilityChecker.probeActiveSearch().fold(
                             { ms -> ConnTest.Ok(ms.toInt()) },
                             { e -> ConnTest.Fail(e.message ?: "搜索连接失败") }
-                        )
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DiagActionTile("🚀 LLM 并发压测", diagnostics.llmConcurrencyTest, t, Modifier.weight(1f), primary = true) {
-                    if (diagnostics.llmConcurrencyTest is ConnTest.Testing || isPreview) return@DiagActionTile
-                    val key = AppConfig.getApiKey()
-                    if (key.isBlank()) { onToast("请先在模型厂商设置中配置 LLM API Key"); return@DiagActionTile }
-                    diagnostics.llmConcurrencyTest = ConnTest.Testing
-                    val n = maxConcurrency.roundToInt()
-                    actionScope.launch {
-                        diagnostics.llmConcurrencyTest = OpenAIClient.getInstance().testConcurrency(concurrency = n).fold(
-                            { ms -> ConnTest.Ok(ms.toInt()) },
-                            { e -> ConnTest.Fail(e.message ?: "并发测试失败") }
-                        )
-                    }
-                }
-                DiagActionTile("🚀 VLM 并发压测", diagnostics.vlmConcurrencyTest, t, Modifier.weight(1f), primary = true) {
-                    if (diagnostics.vlmConcurrencyTest is ConnTest.Testing || isPreview) return@DiagActionTile
-                    val key = AppConfig.getVisionApiKey()
-                    if (key.isBlank()) { onToast("请先在视觉模型设置中配置 API Key"); return@DiagActionTile }
-                    diagnostics.vlmConcurrencyTest = ConnTest.Testing
-                    val n = maxConcurrency.roundToInt()
-                    actionScope.launch {
-                        diagnostics.vlmConcurrencyTest = OpenAIVisionProvider.testConcurrency(
-                            OpenAIVisionConfig.fromAppConfig(), concurrency = n
-                        ).fold(
-                            { ms -> ConnTest.Ok(ms.toInt()) },
-                            { e -> ConnTest.Fail(e.message ?: "并发测试失败") }
                         )
                     }
                 }
@@ -242,8 +320,6 @@ internal fun SettingsAdvancedSegment(
             TestResultLine("LLM 连通", diagnostics.llmTest, t)
             TestResultLine("VLM 连通", diagnostics.vlmTest, t)
             TestResultLine("默认搜索", diagnostics.searchTest, t)
-            TestResultLine("LLM 并发", diagnostics.llmConcurrencyTest, t)
-            TestResultLine("VLM 并发", diagnostics.vlmConcurrencyTest, t)
         }
 
         V19Card(t = t, modifier = Modifier.tabEntrance(4)) {
@@ -312,12 +388,12 @@ internal fun SettingsAdvancedSegment(
                 }
             )
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            V19EqualHeightRow {
                 V19ActionButton(
                     text = if (diagnostics.isExporting) "导出中..." else "导出日志 ZIP",
                     t = t,
                     enabled = !diagnostics.isExporting,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = {
                         if (diagnostics.isExporting || isPreview) return@V19ActionButton
                         diagnostics.isExporting = true
@@ -334,7 +410,7 @@ internal fun SettingsAdvancedSegment(
                 V19ActionButton(
                     text = "清理临时缓存",
                     t = t,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                     onClick = {
                         if (isPreview) return@V19ActionButton
                         actionScope.launch {
@@ -381,6 +457,7 @@ private fun DiagActionTile(
     }
     Box(
         modifier
+            .heightIn(min = 38.dp)
             .clip(shape)
             .background(bg)
             .border(1.dp, border, shape)

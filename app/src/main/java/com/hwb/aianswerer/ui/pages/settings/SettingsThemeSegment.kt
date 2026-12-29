@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -43,6 +44,7 @@ import com.hwb.aianswerer.MyApplication
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19StatusDot
@@ -88,7 +90,7 @@ internal fun SettingsThemeSegment(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 builtInEntries.chunked(2).forEach { pair ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    V19EqualHeightRow {
                         pair.forEach { (id, triple) ->
                             val (displayName, lightTh, darkTh) = triple
                             ThemeSwatchTile(
@@ -107,7 +109,7 @@ internal fun SettingsThemeSegment(
                                         }
                                     }
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                         }
                         if (pair.size == 1) Spacer(Modifier.weight(1f))
@@ -120,8 +122,8 @@ internal fun SettingsThemeSegment(
             V19SegmentedBar(
                 options = listOf(
                     SegmentOption(0, "跟随系统"),
-                    SegmentOption(1, "☀ 亮色"),
-                    SegmentOption(2, "🌙 暗色")
+                    SegmentOption(1, "亮色"),
+                    SegmentOption(2, "暗色")
                 ),
                 selected = darkMode,
                 t = t,
@@ -245,6 +247,7 @@ private fun ThemeSwatchTile(
         Column(
             Modifier
                 .fillMaxWidth()
+                .fillMaxHeight()
                 .clip(shape)
                 .background(t.solidCardSurface())
                 .border(

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,6 +44,7 @@ import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.subtleSurface
 import com.hwb.aianswerer.ui.pages.TestState
@@ -85,6 +87,29 @@ fun SearchProviderDetailPage(
         mutableStateOf(!isPreview && AppConfig.getWebSearchProvider() == entry.name)
     }
     var testState by remember(searchProviderId) { mutableStateOf<TestState?>(null) }
+    var concurrencyTestState by remember(searchProviderId) { mutableStateOf<TestState?>(null) }
+    val concurrencyLimit = remember(isPreview) {
+        if (isPreview) 10 else AppConfig.getMaxConcurrency().coerceIn(1, WebSearchDiagnostics.MAX_CONCURRENCY_TEST_REQUESTS)
+    }
+
+    fun buildDraftConfig(): LocalWebSearchConfig {
+        val trimmedCustomHost = customHost.trim().ifBlank { null }
+        return LocalWebSearchConfig(
+            id = entry.id,
+            name = entry.name,
+            apiHost = trimmedCustomHost ?: entry.apiHost,
+            url = entry.url,
+            requiresApiKey = entry.requiresApiKey,
+            requiresHost = entry.requiresHost,
+            supportsBasicAuth = entry.supportsBasicAuth,
+            websites = entry.websites,
+            apiKey = apiKey.trim(),
+            enabled = enabled,
+            customApiHost = trimmedCustomHost,
+            basicAuthUsername = basicUser.trim(),
+            basicAuthPassword = basicPass
+        )
+    }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bgBrush = Brush.linearGradient(
@@ -213,49 +238,38 @@ fun SearchProviderDetailPage(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                V19EqualHeightRow {
                     V19ActionButton(
-                        text = if (isDefault) "✓ 当前默认搜索源" else "设为默认搜索源",
-                        t = t,
-                        primary = !isDefault,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            enabled = true
-                            saveConfig()
-                            if (!isPreview) {
-                                AppConfig.saveWebSearchProvider(entry.name)
-                                WebSearchStorage.saveSearchEnabled(true)
-                            }
-                            isDefault = true
-                            Toast.makeText(context, "已将 ${entry.name} 设为默认搜索源", Toast.LENGTH_SHORT).show()
-                        }
-                    )
-                    V19ActionButton(
-                        text = if (testState is TestState.Testing) "检测中..." else "⚡ 测试连接",
+                        text = if (testState is TestState.Testing) "检测中..." else "测试连接",
                         t = t,
                         enabled = testState !is TestState.Testing,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = {
                             if (isPreview) return@V19ActionButton
-                            val trimmedCustomHost = customHost.trim().ifBlank { null }
-                            val draftConfig = LocalWebSearchConfig(
-                                id = entry.id,
-                                name = entry.name,
-                                apiHost = trimmedCustomHost ?: entry.apiHost,
-                                url = entry.url,
-                                requiresApiKey = entry.requiresApiKey,
-                                requiresHost = entry.requiresHost,
-                                supportsBasicAuth = entry.supportsBasicAuth,
-                                websites = entry.websites,
-                                apiKey = apiKey.trim(),
-                                enabled = enabled,
-                                customApiHost = trimmedCustomHost,
-                                basicAuthUsername = basicUser.trim(),
-                                basicAuthPassword = basicPass
-                            )
+                            val draftConfig = buildDraftConfig()
                             testState = TestState.Testing
                             scope.launch {
                                 testState = WebSearchDiagnostics.testConnectivity(draftConfig).fold(
+                                    { ms -> TestState.Success(ms) },
+                                    { e -> TestState.Error(e.message ?: e.javaClass.simpleName) }
+                                )
+                            }
+                        }
+                    )
+                    V19ActionButton(
+                        text = if (concurrencyTestState is TestState.Testing) "并发检测中..." else "并发测试 ($concurrencyLimit)",
+                        t = t,
+                        enabled = concurrencyTestState !is TestState.Testing,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = {
+                            if (isPreview) return@V19ActionButton
+                            val draftConfig = buildDraftConfig()
+                            concurrencyTestState = TestState.Testing
+                            scope.launch {
+                                concurrencyTestState = WebSearchDiagnostics.testConcurrency(
+                                    config = draftConfig,
+                                    concurrency = concurrencyLimit
+                                ).fold(
                                     { ms -> TestState.Success(ms) },
                                     { e -> TestState.Error(e.message ?: e.javaClass.simpleName) }
                                 )
@@ -279,14 +293,46 @@ fun SearchProviderDetailPage(
                     else -> Unit
                 }
 
+                when (val cs = concurrencyTestState) {
+                    is TestState.Success -> {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "✓ 并发测试 ($concurrencyLimit) 通过 (${cs.ms}ms)",
+                            style = DW.LabelSmall.copy(color = t.ok, fontSize = 11.5.sp)
+                        )
+                    }
+                    is TestState.Error -> {
+                        Spacer(Modifier.height(4.dp))
+                        Text("✕ 并发失败：${cs.msg}", style = DW.LabelSmall.copy(color = t.err, fontSize = 11.5.sp))
+                    }
+                    else -> Unit
+                }
+
                 Spacer(Modifier.height(10.dp))
-                V19ActionButton(
-                    text = if (hasUnsavedDraft) "保存配置 *" else "保存配置",
-                    t = t,
-                    primary = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { saveConfig("${entry.name} 配置已保存") }
-                )
+                V19EqualHeightRow {
+                    V19ActionButton(
+                        text = if (isDefault) "✓ 当前默认搜索源" else "设为默认搜索源",
+                        t = t,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = {
+                            enabled = true
+                            saveConfig()
+                            if (!isPreview) {
+                                AppConfig.saveWebSearchProvider(entry.name)
+                                WebSearchStorage.saveSearchEnabled(true)
+                            }
+                            isDefault = true
+                            Toast.makeText(context, "已将 ${entry.name} 设为默认搜索源", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                    V19ActionButton(
+                        text = if (hasUnsavedDraft) "保存配置 *" else "保存配置",
+                        t = t,
+                        primary = true,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        onClick = { saveConfig("${entry.name} 配置已保存") }
+                    )
+                }
             }
 
             V19Card(t = t) {

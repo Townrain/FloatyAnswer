@@ -1,6 +1,13 @@
 package com.hwb.aianswerer.api
 
 import com.hwb.aianswerer.api.search.WebSearchDiagnostics
+import com.hwb.aianswerer.mcp.McpClient
+import com.hwb.aianswerer.mcp.McpHandshakeResult
+import com.hwb.aianswerer.mcp.McpRegistry
+import com.hwb.aianswerer.mcp.McpServerConfig
+import com.hwb.aianswerer.mcp.McpToolCallResult
+import com.hwb.aianswerer.mcp.McpTransport
+import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import kotlinx.coroutines.runBlocking
 import okhttp3.Credentials
@@ -260,5 +267,81 @@ class ConnectivityDiagnosticsTest {
         )
         assertTrue(missingHost.isFailure)
         assertEquals(0, server.requestCount)
+    }
+
+    // ── Concurrency tests (model provider, web search, MCP) ──
+
+    @Test
+    fun `DynamicApiClient testConcurrency succeeds when all requests return 200 and fails on partial 429`() = runBlocking {
+        repeat(3) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"choices":[{"message":{"content":"hi"}}]}"""))
+        }
+        val okRes = DynamicApiClient.testConcurrency(
+            apiHost = baseUrl(),
+            apiKey = "sk-test",
+            modelName = "test-model",
+            type = "openai",
+            concurrency = 3
+        )
+        assertTrue("expected concurrency success but got $okRes", okRes.isSuccess)
+        assertEquals(3, server.requestCount)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"choices":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("rate limit"))
+        val failRes = DynamicApiClient.testConcurrency(
+            apiHost = baseUrl(),
+            apiKey = "sk-test",
+            modelName = "test-model",
+            type = "openai",
+            concurrency = 2
+        )
+        assertTrue("expected failure on partial 429", failRes.isFailure)
+        assertTrue(failRes.exceptionOrNull()?.message.orEmpty().contains("1/2"))
+    }
+
+    @Test
+    fun `WebSearchDiagnostics testConcurrency runs N requests and reports partial failure`() = runBlocking {
+        repeat(3) {
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
+        }
+        val okRes = WebSearchDiagnostics.testConcurrency(searchConfig(id = "tavily"), concurrency = 3)
+        assertTrue("expected search concurrency success but got $okRes", okRes.isSuccess)
+        assertEquals(3, server.requestCount)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
+        server.enqueue(MockResponse().setResponseCode(429).setBody("too many requests"))
+        val failRes = WebSearchDiagnostics.testConcurrency(searchConfig(id = "tavily"), concurrency = 2)
+        assertTrue("expected search concurrency failure", failRes.isFailure)
+        assertTrue(failRes.exceptionOrNull()?.message.orEmpty().contains("1/2"))
+    }
+
+    @Test
+    fun `McpRegistry testConcurrency respects unimplemented guard and fake client results`() = runBlocking {
+        val srv = McpServerConfig(
+            id = "mcp_test",
+            name = "TestMCP",
+            transport = McpTransport.STREAMABLE_HTTP,
+            endpoint = "http://127.0.0.1:3005/mcp"
+        )
+        McpRegistry.resetClient()
+        val unimpl = McpRegistry.testConcurrency(srv, concurrency = 2)
+        assertTrue(unimpl.isFailure)
+
+        try {
+            McpRegistry.registerClient(object : McpClient {
+                override val isImplemented: Boolean = true
+                override suspend fun testAndListTools(server: McpServerConfig): Result<McpHandshakeResult> =
+                    Result.success(McpHandshakeResult(emptyList(), latencyMs = 15L))
+                override suspend fun callTool(
+                    server: McpServerConfig,
+                    toolName: String,
+                    argumentsJson: String
+                ): Result<McpToolCallResult> = Result.success(McpToolCallResult("ok", false))
+            })
+            val ok = McpRegistry.testConcurrency(srv, concurrency = 3)
+            assertTrue("expected MCP concurrency success", ok.isSuccess)
+        } finally {
+            McpRegistry.resetClient()
+        }
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Slider
@@ -27,6 +28,7 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19AccordionDrawer
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19FlushCard
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
@@ -93,7 +95,7 @@ internal fun HomeModelStepCard(
                 onTrailingClick = onOpenModelsTab
             )
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            V19EqualHeightRow {
                 V19SelectionTile(
                     topLabel = "主推理 LLM",
                     value = effectiveLlmId,
@@ -102,7 +104,7 @@ internal fun HomeModelStepCard(
                     onClick = {
                         if (!hasAnyModels) onOpenModelsTab() else onOpenLlmSheet()
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 V19SelectionTile(
                     topLabel = "视觉 VLM",
@@ -112,7 +114,7 @@ internal fun HomeModelStepCard(
                     onClick = {
                         if (!hasVisionModels) onOpenModelsTab() else onOpenVlmSheet()
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                 )
             }
         }

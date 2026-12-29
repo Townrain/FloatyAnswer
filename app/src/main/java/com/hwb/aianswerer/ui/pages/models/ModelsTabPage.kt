@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +61,7 @@ import com.hwb.aianswerer.providers.ProviderSyncManager
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
@@ -312,7 +314,7 @@ fun ModelsTabPage(
                             }
                         }
 
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        V19EqualHeightRow {
                             V19SelectionTile(
                                 topLabel = "主推理 LLM",
                                 value = activeLlm?.modelId ?: "未配置",
@@ -322,7 +324,7 @@ fun ModelsTabPage(
                                     if (allRoutableModels.isNotEmpty()) routeSheet = ModelsRouteSheet.LLM
                                     else scopeFilter = ModelsScope.CATALOG
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                             V19SelectionTile(
                                 topLabel = "视觉 VLM",
@@ -333,7 +335,7 @@ fun ModelsTabPage(
                                     if (visionRoutableModels.isNotEmpty()) routeSheet = ModelsRouteSheet.VLM
                                     else scopeFilter = ModelsScope.CATALOG
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).fillMaxHeight()
                             )
                         }
 

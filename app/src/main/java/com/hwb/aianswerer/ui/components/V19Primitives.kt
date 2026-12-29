@@ -19,7 +19,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,8 +54,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,6 +82,28 @@ internal fun Th.solidCardSurface(): Color =
     if (isLight) Color.White else bg3
 
 internal fun Th.warnColor(): Color = ac
+
+private val V19NoFontPadding = PlatformTextStyle(includeFontPadding = false)
+private val V19UniformLineHeightStyle = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None
+)
+
+/** Equal-height horizontal container for paired cards/tiles/action buttons so siblings always align. */
+@Composable
+internal fun V19EqualHeightRow(
+    modifier: Modifier = Modifier,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(8.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
+        horizontalArrangement = horizontalArrangement,
+        content = content
+    )
+}
 
 // =============================================================================
 // V19 Card Container
@@ -282,6 +308,7 @@ internal fun <T> V19SegmentedBar(
         Row(
             Modifier
                 .fillMaxWidth()
+                .height(IntrinsicSize.Max)
                 .onSizeChanged { rowHeightPx = it.height }
         ) {
             options.forEach { opt ->
@@ -294,6 +321,7 @@ internal fun <T> V19SegmentedBar(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .fillMaxHeight()
                         .clip(innerShape)
                         .clickable(
                             enabled = enabled,
@@ -313,7 +341,9 @@ internal fun <T> V19SegmentedBar(
                             color = labelColor,
                             fontSize = if (compact) 11.sp else 12.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
-                            lineHeight = 15.sp
+                            lineHeight = 16.sp,
+                            platformStyle = V19NoFontPadding,
+                            lineHeightStyle = V19UniformLineHeightStyle
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -325,8 +355,10 @@ internal fun <T> V19SegmentedBar(
                             style = DW.LabelSmall.copy(
                                 color = if (isSelected) t.p.copy(alpha = 0.78f) else t.osv.copy(alpha = 0.75f),
                                 fontSize = 9.5.sp,
-                                lineHeight = 12.sp,
-                                letterSpacing = 0.sp
+                                lineHeight = 13.sp,
+                                letterSpacing = 0.sp,
+                                platformStyle = V19NoFontPadding,
+                                lineHeightStyle = V19UniformLineHeightStyle
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -423,19 +455,35 @@ internal fun V19SelectionTile(
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = topLabel,
-                style = DW.LabelSmall.copy(color = if (highlighted) t.opc.copy(alpha = 0.8f) else t.osv, fontSize = 10.5.sp, letterSpacing = 0.sp),
+                style = DW.LabelSmall.copy(
+                    color = if (highlighted) t.opc.copy(alpha = 0.8f) else t.osv,
+                    fontSize = 10.5.sp,
+                    lineHeight = 15.sp,
+                    letterSpacing = 0.sp,
+                    platformStyle = V19NoFontPadding,
+                    lineHeightStyle = V19UniformLineHeightStyle
+                ),
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp)
             )
             Text(
                 text = trailingHint,
-                style = DW.LabelSmall.copy(color = if (highlighted) t.p else t.osv, fontSize = 11.sp)
+                style = DW.LabelSmall.copy(
+                    color = if (highlighted) t.p else t.osv,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    platformStyle = V19NoFontPadding,
+                    lineHeightStyle = V19UniformLineHeightStyle
+                )
             )
         }
         Text(
@@ -445,7 +493,9 @@ internal fun V19SelectionTile(
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = if (monoValue) FontFamily.Monospace else FontFamily.SansSerif,
-                lineHeight = 16.sp
+                lineHeight = 18.sp,
+                platformStyle = V19NoFontPadding,
+                lineHeightStyle = V19UniformLineHeightStyle
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -455,8 +505,10 @@ internal fun V19SelectionTile(
             style = DW.LabelSmall.copy(
                 color = if (highlighted) t.opc.copy(alpha = 0.72f) else t.osv,
                 fontSize = 10.sp,
-                lineHeight = 13.sp,
-                letterSpacing = 0.sp
+                lineHeight = 15.sp,
+                letterSpacing = 0.sp,
+                platformStyle = V19NoFontPadding,
+                lineHeightStyle = V19UniformLineHeightStyle
             ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
@@ -603,7 +655,14 @@ internal fun V19ActionButton(
     ) {
         Text(
             text = text,
-            style = DW.LabelMedium.copy(color = fg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+            style = DW.LabelMedium.copy(
+                color = fg,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                platformStyle = V19NoFontPadding,
+                lineHeightStyle = V19UniformLineHeightStyle
+            ),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

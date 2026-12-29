@@ -214,7 +214,7 @@ Output only the cleaned complete text itself, with no explanations, markers, or 
     <string name="clipboard_label">AI Answer</string>
 
     <!-- Vision Model -->
-    <string name="status_vision_fallback">⚠️ Vision failed, please retry</string>
+    <string name="status_vision_fallback">Vision failed, please retry</string>
 
     <!-- Capture Mode -->
     <string name="accessibility_service_not_enabled">Please enable accessibility service first, or switch to screenshot mode in settings</string>
@@ -229,9 +229,9 @@ Output only the cleaned complete text itself, with no explanations, markers, or 
     <!-- Recording Mode -->
     <string name="recording_start">Recording mode enabled</string>
     <string name="recording_stop">Recording stopped, %d question(s) captured</string>
-    <string name="recording_indicator">🔴 Recording (%d captured)</string>
-    <string name="recording_processing">⏳ Processing answers (%1$d/%2$d complete)…</string>
-    <string name="recording_all_done">✅ All done (%d question(s))</string>
+    <string name="recording_indicator">Recording (%d captured)</string>
+    <string name="recording_processing">Processing answers (%1$d/%2$d complete)…</string>
+    <string name="recording_all_done">All done (%d question(s))</string>
     <string name="recording_no_valid_answers">Recording finished, but no valid answers were obtained</string>
     <string name="recording_no_captures">No questions captured</string>
     <string name="recording_concurrency_limit">Concurrency limit reached (%1$d/%2$d), wait for current questions to finish</string>

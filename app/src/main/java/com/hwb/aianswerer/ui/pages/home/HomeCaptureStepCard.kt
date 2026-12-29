@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,11 +32,13 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19AccordionDrawer
+import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19FlushCard
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19Switch
 import com.hwb.aianswerer.ui.components.V19ToggleChip
+import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
 
@@ -214,11 +218,24 @@ internal fun HomeCaptureStepCard(
                     }
                 }
             }
+        }
 
-            // Crop mode stacked cleanly so it never overflows on 360dp / large fonts
-            val cropDisabled = !shizukuMode && accessibilityMode
+        val cropDisabled = !shizukuMode && accessibilityMode
+        val cropSummaryLabel = when {
+            cropDisabled -> "不可用"
+            cropMode == AppConfig.CROP_MODE_EACH -> "逐题裁剪"
+            cropMode == AppConfig.CROP_MODE_ONCE -> "单次固定"
+            else -> "全屏"
+        }
+
+        V19AccordionDrawer(
+            summary = "识别区域：$cropSummaryLabel · 题型 (${questionTypes.size}/${allQuestionTypes.size}) · 降级策略",
+            expanded = drawerOpen,
+            t = t,
+            onToggle = { drawerOpen = !drawerOpen }
+        ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("识别区域", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                Text("识别区域", style = DW.LabelSmall.copy(color = t.osv))
                 V19SegmentedBar(
                     options = listOf(
                         SegmentOption(AppConfig.CROP_MODE_FULL, "全屏"),
@@ -236,28 +253,24 @@ internal fun HomeCaptureStepCard(
                 )
                 Text(
                     text = when {
-                        cropDisabled -> "⚠ 屏幕读取模式下不可用"
+                        cropDisabled -> "屏幕读取模式下不可用"
                         shizukuMode -> "单次固定同时限定读屏区域，逐题裁剪直接框选静默截屏"
                         else -> "支持全屏识图、逐题自由框选或复用固定答题区"
                     },
                     style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, letterSpacing = 0.sp)
                 )
             }
-        }
 
-        V19AccordionDrawer(
-            summary = "识别题型 (${questionTypes.size}/${allQuestionTypes.size}) · 降级策略",
-            expanded = drawerOpen,
-            t = t,
-            onToggle = { drawerOpen = !drawerOpen }
-        ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HorizontalDivider(color = t.hairlineBorder().copy(alpha = 0.6f), thickness = 0.5.dp)
+
+            Text("识别题型 (${questionTypes.size}/${allQuestionTypes.size})", style = DW.LabelSmall.copy(color = t.osv))
+            V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 allQuestionTypes.take(3).forEach { qt ->
                     V19ToggleChip(
                         label = qt,
                         selected = qt in questionTypes,
                         t = t,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = {
                             val next = if (qt in questionTypes) {
                                 if (questionTypes.size > 1) questionTypes - qt else questionTypes
@@ -268,13 +281,13 @@ internal fun HomeCaptureStepCard(
                     )
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 allQuestionTypes.drop(3).forEach { qt ->
                     V19ToggleChip(
                         label = qt,
                         selected = qt in questionTypes,
                         t = t,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = {
                             val next = if (qt in questionTypes) {
                                 if (questionTypes.size > 1) questionTypes - qt else questionTypes

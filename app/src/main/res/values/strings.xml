@@ -213,7 +213,7 @@
     <string name="clipboard_label">AI答案</string>
 
     <!-- 视觉模型相关 -->
-    <string name="status_vision_fallback">⚠️ 视觉分析失败，请重试</string>
+    <string name="status_vision_fallback">视觉分析失败，请重试</string>
 
     <!-- 采集模式设置 -->
     <string name="accessibility_service_not_enabled">请先开启无障碍服务，或在设置中切换为截图识别模式</string>
@@ -232,9 +232,9 @@
     <!-- 录制模式 -->
     <string name="recording_start">录制模式已开启</string>
     <string name="recording_stop">录制模式已结束，共 %d 题</string>
-    <string name="recording_indicator">🔴 录制中 (已拍 %d 题)</string>
-    <string name="recording_processing">⏳ 正在处理答案 (%1$d/%2$d 题已完成)…</string>
-    <string name="recording_all_done">✅ 全部完成 (共 %d 题)</string>
+    <string name="recording_indicator">录制中 (已拍 %d 题)</string>
+    <string name="recording_processing">正在处理答案 (%1$d/%2$d 题已完成)…</string>
+    <string name="recording_all_done">全部完成 (共 %d 题)</string>
     <string name="recording_no_valid_answers">录制结束，但未获取到有效答案</string>
     <string name="recording_no_captures">未拍到任何题目</string>
     <string name="recording_concurrency_limit">并发数已满 (%1$d/%2$d)，请等待当前题目处理完成</string>

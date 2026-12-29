@@ -20,8 +20,9 @@ class TabEntranceStateTest {
         assertEquals(0, home.delayMillisAt(1))
         assertEquals(22, home.delayMillisAt(2))
         assertEquals(88, home.delayMillisAt(5))
-        // 5 animated blocks: 190ms + 4 * 22ms stagger.
-        assertEquals(278, home.totalDurationMillis)
+        assertEquals(110, home.delayMillisAt(6))
+        // 6 animated blocks: 190ms + 5 * 22ms stagger.
+        assertEquals(300, home.totalDurationMillis)
     }
 
     @Test
