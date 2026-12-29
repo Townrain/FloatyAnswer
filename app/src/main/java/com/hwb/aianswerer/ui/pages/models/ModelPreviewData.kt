@@ -92,19 +92,6 @@ internal fun previewProviderStates(): List<ProviderState> = listOf(
     )
 )
 
-/** 长厂商名预览：复用 DeepSeek 假数据，仅替换显示名称与 host。 */
-internal fun previewLongNameProviderState(name: String): ProviderState {
-    val base = previewProviderStates().first()
-    return base.copy(
-        def = base.def.copy(
-            id = "preview_long_name",
-            name = name,
-            apiHost = "https://token-plan-sgp.xiaomimimo.com/v1"
-        ),
-        enabled = false
-    )
-}
-
 internal fun previewCatalogMeta(): ProviderDataJson = ProviderDataJson(
     version = 5,
     generatedAt = "2026-12-26T18:47:47Z",

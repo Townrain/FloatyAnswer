@@ -17,16 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.ui.theme.*
 
-@Composable
-fun TitleSection(t: Th) {
-    HomeBrandTitle(
-        t = t,
-        compact = false,
-        modifier = Modifier.fillMaxWidth().padding(top = 52.dp, bottom = 12.dp, start = 28.dp, end = 28.dp)
-    )
-}
-
-/** Reusable FloatyAnswer wordmark for the old static title and the new collapsing top bar. */
+/** Reusable FloatyAnswer wordmark for the collapsing top bar. */
 @Composable
 internal fun HomeBrandTitle(t: Th, compact: Boolean, modifier: Modifier = Modifier) {
     val serifBrush = Brush.linearGradient(listOf(t.ob, t.p), Offset.Zero, Offset(240f, 120f))
@@ -65,6 +56,12 @@ internal fun HomeBrandTitle(t: Th, compact: Boolean, modifier: Modifier = Modifi
 @Composable
 private fun TitleSectionPreview() {
     Themed(LH) { t ->
-        Box(Modifier.background(t.bg1)) { TitleSection(t) }
+        Box(Modifier.background(t.bg1)) {
+            HomeBrandTitle(
+                t = t,
+                compact = false,
+                modifier = Modifier.fillMaxWidth().padding(top = 52.dp, bottom = 12.dp, start = 28.dp, end = 28.dp)
+            )
+        }
     }
 }

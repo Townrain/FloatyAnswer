@@ -46,18 +46,6 @@
             </intent-filter>
         </activity>
 
-        <!-- 厂商设置Activity -->
-        <activity
-            android:name=".providers.ProviderSettingsActivity"
-            android:exported="false"
-            android:label="@string/provider_settings_title" />
-
-        <!-- 联网搜索设置Activity -->
-        <activity
-            android:name=".providers.WebSearchSettingsActivity"
-            android:exported="false"
-            android:label="@string/web_search_settings_title" />
-
         <!-- 图片裁剪Activity -->
         <activity
             android:name=".ImageCropActivity"

@@ -27,12 +27,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +63,6 @@ import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
-import com.hwb.aianswerer.ui.components.V19SheetDialog
 import com.hwb.aianswerer.ui.components.V19Switch
 import com.hwb.aianswerer.ui.components.V19VersionPill
 import com.hwb.aianswerer.ui.components.hairlineBorder
@@ -75,7 +76,6 @@ import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
 import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
 import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.pages.PageBackground
-import com.hwb.aianswerer.ui.pages.SheetChoiceRow
 import com.hwb.aianswerer.ui.theme.DH
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
@@ -84,14 +84,6 @@ import com.hwb.aianswerer.ui.theme.Themed
 import kotlinx.coroutines.launch
 
 private enum class ModelsScope { ENABLED, CATALOG }
-private enum class ModelsRouteSheet { LLM, VLM }
-
-private data class RoutableModel(
-    val providerId: String,
-    val providerName: String,
-    val modelId: String,
-    val isVision: Boolean
-)
 
 /**
  * 纯过滤函数：支持按「已启用 / 厂商库」筛选，以及按厂商名、厂商 ID 或模型 ID 模糊检索（便于单测）。
@@ -128,7 +120,7 @@ fun ModelsTabPage(
     val isPreview = LocalInspectionMode.current
     val scope = rememberCoroutineScope()
     val pageActive = LocalTabPageActive.current
-    val configRevision = if (pageActive) ConfigRevision.current else 0
+    val handledRevision = remember { mutableIntStateOf(-1) }
 
     val providers = remember {
         val initial = if (isPreview) previewProviderStates() else buildInitialProviders()
@@ -167,15 +159,27 @@ fun ModelsTabPage(
         vlmModel = AppConfig.getVisionModelName()
         vlmProviderId = AppConfig.getVlmProviderId()
         visionEnabled = AppConfig.isVisionEnabled()
+        handledRevision.intValue = ConfigRevision.current
     }
 
-    LaunchedEffect(pageActive, configRevision) {
+    fun writeConfig(block: () -> Unit) {
+        if (isPreview) return
+        block()
+        handledRevision.intValue = ConfigRevision.current
+    }
+
+    LaunchedEffect(pageActive, isPreview) {
         if (!pageActive) {
             routeSheet = null
             showAddProviderDialog = false
             return@LaunchedEffect
         }
+        if (isPreview) return@LaunchedEffect
         reloadFromStorage()
+        snapshotFlow { ConfigRevision.current }.collect { rev ->
+            if (rev == handledRevision.intValue) return@collect
+            reloadFromStorage()
+        }
     }
 
     val providerSnapshot = providers.toList()
@@ -519,7 +523,7 @@ fun ModelsTabPage(
                                         if (idx >= 0) {
                                             val updated = providers[idx].copy(enabled = wantEnabled)
                                             providers[idx] = updated
-                                            persistProviderState(updated)
+                                            writeConfig { persistProviderState(updated) }
                                         }
                                     }
                                 )
@@ -568,69 +572,38 @@ fun ModelsTabPage(
         )
 
         // ── Quick LLM / VLM Route Switcher Sheets ──
-        when (routeSheet) {
-            ModelsRouteSheet.LLM -> {
-                V19SheetDialog(title = "选择主推理模型 (LLM)", t = t, onDismiss = { routeSheet = null }) {
-                    allRoutableModels.forEach { rm ->
-                        val selected = rm.modelId == activeLlm?.modelId && rm.providerId == activeLlm.providerId
-                        SheetChoiceRow(
-                            title = rm.modelId,
-                            subtitle = rm.providerName,
-                            selected = selected,
-                            monoTitle = true,
-                            t = t,
-                            onClick = {
-                                llmModel = rm.modelId
-                                llmProviderId = rm.providerId
-                                if (!isPreview) {
-                                    AppConfig.saveModelName(rm.modelId)
-                                    AppConfig.saveLlmProviderId(rm.providerId)
-                                }
-                                routeSheet = null
-                            }
-                        )
-                    }
+        ModelsRouteSwitcherSheets(
+            routeSheet = routeSheet,
+            t = t,
+            allRoutableModels = allRoutableModels,
+            visionRoutableModels = visionRoutableModels,
+            activeLlm = activeLlm,
+            activeVlm = activeVlm,
+            visionEnabled = visionEnabled,
+            onSelectLlm = { rm ->
+                llmModel = rm.modelId
+                llmProviderId = rm.providerId
+                writeConfig {
+                    AppConfig.saveModelName(rm.modelId)
+                    AppConfig.saveLlmProviderId(rm.providerId)
                 }
-            }
-            ModelsRouteSheet.VLM -> {
-                V19SheetDialog(title = "选择视觉模型 (VLM)", t = t, onDismiss = { routeSheet = null }) {
-                    SheetChoiceRow(
-                        title = "关闭视觉模型",
-                        subtitle = "仅使用本地 OCR",
-                        selected = !visionEnabled,
-                        monoTitle = false,
-                        t = t,
-                        onClick = {
-                            visionEnabled = false
-                            if (!isPreview) AppConfig.saveVisionEnabled(false)
-                            routeSheet = null
-                        }
-                    )
-                    visionRoutableModels.forEach { rm ->
-                        val selected = visionEnabled && rm.modelId == activeVlm?.modelId && rm.providerId == activeVlm.providerId
-                        SheetChoiceRow(
-                            title = rm.modelId,
-                            subtitle = rm.providerName,
-                            selected = selected,
-                            monoTitle = true,
-                            t = t,
-                            onClick = {
-                                vlmModel = rm.modelId
-                                vlmProviderId = rm.providerId
-                                visionEnabled = true
-                                if (!isPreview) {
-                                    AppConfig.saveVisionModelName(rm.modelId)
-                                    AppConfig.saveVlmProviderId(rm.providerId)
-                                    AppConfig.saveVisionEnabled(true)
-                                }
-                                routeSheet = null
-                            }
-                        )
-                    }
+            },
+            onDisableVlm = {
+                visionEnabled = false
+                writeConfig { AppConfig.saveVisionEnabled(false) }
+            },
+            onSelectVlm = { rm ->
+                vlmModel = rm.modelId
+                vlmProviderId = rm.providerId
+                visionEnabled = true
+                writeConfig {
+                    AppConfig.saveVisionModelName(rm.modelId)
+                    AppConfig.saveVlmProviderId(rm.providerId)
+                    AppConfig.saveVisionEnabled(true)
                 }
-            }
-            null -> Unit
-        }
+            },
+            onDismiss = { routeSheet = null }
+        )
 
         if (showAddProviderDialog) {
             AddCustomProviderDialog(

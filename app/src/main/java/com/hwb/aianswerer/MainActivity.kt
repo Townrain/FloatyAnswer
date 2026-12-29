@@ -40,9 +40,9 @@ import androidx.compose.runtime.remember
 import com.hwb.aianswerer.ui.pages.AboutPage
 import com.hwb.aianswerer.ui.pages.ExtensionsPage
 import com.hwb.aianswerer.ui.pages.HomePage
-import com.hwb.aianswerer.ui.pages.McpServerDetailPage
-import com.hwb.aianswerer.ui.pages.SearchProviderDetailPage
 import com.hwb.aianswerer.ui.pages.SettingsPage
+import com.hwb.aianswerer.ui.pages.extensions.McpServerDetailPage
+import com.hwb.aianswerer.ui.pages.extensions.SearchProviderDetailPage
 import com.hwb.aianswerer.ui.pages.models.ModelsTabPage
 import com.hwb.aianswerer.ui.pages.models.ProviderDetailPage
 import com.hwb.aianswerer.ui.theme.sandboxTheme

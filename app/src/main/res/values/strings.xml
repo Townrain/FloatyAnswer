@@ -3,16 +3,11 @@
     <string name="app_name">FloatyAnswer</string>
 
     <!-- 主界面 -->
-    <string name="button_start_mode">✦  进入答题模式</string>
-    <string name="button_start_mode_disabled">请先配置模型</string>
     <string name="button_stop_mode">退出答题模式</string>
     <string name="stop_confirm_title">停止答题</string>
     <string name="stop_confirm_message">确定要退出答题模式吗？悬浮窗和截图服务将停止。</string>
 
     <!-- 使用说明 -->
-
-    <!-- 设置 -->
-    <string name="settings_title">设置</string>
 
     <!-- 悬浮窗外观设置 -->
     <string name="float_toggle_vlm_on">VLM模式已启用</string>
@@ -45,7 +40,6 @@
     <!-- 外观模式设置 -->
 
     <!-- 本次答题设置 -->
-    <string name="question_type_label">题型选择（可多选）</string>
     <string name="question_type_single">单选题</string>
     <string name="question_type_multiple">多选题</string>
     <string name="question_type_uncertain">不定项</string>
@@ -58,7 +52,6 @@
     <string name="toast_connection_success">连接成功</string>
 
     <!-- 关于页面 -->
-    <string name="about_title">关于</string>
     <string name="language_zh_label">中文</string>
     <string name="language_en_label">English</string>
     <string name="language_system_label">跟随系统</string>
@@ -73,12 +66,6 @@
     <string name="toast_mode_started">答题模式已启动</string>
     <string name="toast_mode_stopped">答题模式已停止</string>
     <string name="toast_mode_start_failed">启动答题模式失败: %s</string>
-
-    <!-- 内容描述 (Accessibility) -->
-    <string name="cd_back_button">返回按钮</string>
-    <string name="cd_menu_button">菜单按钮</string>
-    <string name="cd_hide_password">隐藏密码</string>
-    <string name="cd_show_password">显示密码</string>
 
     <!-- 确认文本界面 -->
 
@@ -250,26 +237,14 @@
     <string name="recording_no_captures">未拍到任何题目</string>
     <string name="recording_concurrency_limit">并发数已满 (%1$d/%2$d)，请等待当前题目处理完成</string>
 
-    <!-- 厂商设置页面 -->
-    <string name="provider_settings_title">语言模型设置</string>
-
-    <!-- 视觉模型厂商设置 -->
-
-    <!-- 联网搜索设置 -->
-    <string name="web_search_settings_title">联网搜索设置</string>
-    <string name="search_model_not_supported_hint">当前模型不支持联网搜索（工具调用），搜索将静默停用</string>
-
     <!-- 录制结果卡片进度 -->
     <string name="recording_processing_header">正在获取答案 (%1$d/%2$d)</string>
     <string name="recording_done_header">全部完成 (共 %1$d 题)</string>
     <string name="recording_more_coming">更多答题中…</string>
 
     <!-- 调试日志 -->
-    <string name="debug_section_title">调试工具</string>
     <string name="debug_log_toggle">详细调试日志</string>
     <string name="debug_log_toggle_desc">开启后在日志中记录详细的调试信息，便于排查问题</string>
-    <string name="debug_export_logs">导出日志</string>
-    <string name="debug_export_logs_desc">将最近的日志打包为 ZIP 文件并分享</string>
     <string name="debug_export_success">日志已导出</string>
     <string name="debug_no_logs">暂无日志文件</string>
     <string name="debug_log_share_title">FloatyAnswer 调试日志</string>

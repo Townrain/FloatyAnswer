@@ -18,7 +18,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -29,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,23 +54,21 @@ import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpServerStorage
 import com.hwb.aianswerer.mcp.McpToolPolicy
-import com.hwb.aianswerer.mcp.McpTransport
 import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.WebSearchProviderEntry
 import com.hwb.aianswerer.providers.WebSearchProviders
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
-import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
-import com.hwb.aianswerer.ui.components.V19SheetDialog
 import com.hwb.aianswerer.ui.components.V19Switch
 import com.hwb.aianswerer.ui.components.V19VersionPill
 import com.hwb.aianswerer.ui.components.V19WarnBanner
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.subtleSurface
+import com.hwb.aianswerer.ui.pages.extensions.AddMcpServerSheet
 import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
 import com.hwb.aianswerer.ui.navigation.LocalTabPageActive
 import com.hwb.aianswerer.ui.navigation.LocalTopBarBackdrop
@@ -119,9 +117,8 @@ fun ExtensionsPage(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val pageActive = LocalTabPageActive.current
-    val configRevision = if (pageActive) ConfigRevision.current else 0
+    val handledRevision = remember { mutableIntStateOf(-1) }
 
-    var resumeVersion by remember { mutableIntStateOf(0) }
     var searchGlobalEnabled by remember { mutableStateOf(if (isPreview) true else WebSearchStorage.isSearchEnabled()) }
     var defaultSearchName by remember { mutableStateOf(if (isPreview) "Tavily" else AppConfig.getWebSearchProvider()) }
     var toolPolicy by remember { mutableStateOf(if (isPreview) McpToolPolicy.AUTO else McpServerStorage.getToolPolicy()) }
@@ -152,19 +149,31 @@ fun ExtensionsPage(
             SearchRowModel(entry = entry, enabled = cfg.enabled, hasCredential = credOk)
         }
         mcpServers = McpServerStorage.getServers()
+        handledRevision.intValue = ConfigRevision.current
     }
 
-    LaunchedEffect(pageActive, configRevision, resumeVersion) {
+    fun writeConfig(block: () -> Unit) {
+        if (isPreview) return
+        block()
+        handledRevision.intValue = ConfigRevision.current
+    }
+
+    LaunchedEffect(pageActive, isPreview) {
         if (!pageActive) {
             showAddMcpSheet = false
             return@LaunchedEffect
         }
         reloadAll()
+        if (isPreview) return@LaunchedEffect
+        snapshotFlow { ConfigRevision.current }.collect { rev ->
+            if (rev == handledRevision.intValue) return@collect
+            reloadAll()
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) resumeVersion++
+            if (event == Lifecycle.Event.ON_RESUME && pageActive) reloadAll()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -215,7 +224,7 @@ fun ExtensionsPage(
                             t = t,
                             onCheckedChange = { enabled ->
                                 searchGlobalEnabled = enabled
-                                if (!isPreview) WebSearchStorage.saveSearchEnabled(enabled)
+                                writeConfig { WebSearchStorage.saveSearchEnabled(enabled) }
                             }
                         )
                     }
@@ -370,9 +379,11 @@ fun ExtensionsPage(
                                                 return@V19Switch
                                             }
                                             val saved = WebSearchStorage.getUserConfig(row.entry.id)
-                                            WebSearchStorage.saveUserConfig(row.entry.id, saved.copy(enabled = enable))
-                                            if (enable && defaultSearchName.isBlank()) {
-                                                AppConfig.saveWebSearchProvider(row.entry.name)
+                                            writeConfig {
+                                                WebSearchStorage.saveUserConfig(row.entry.id, saved.copy(enabled = enable))
+                                                if (enable && defaultSearchName.isBlank()) {
+                                                    AppConfig.saveWebSearchProvider(row.entry.name)
+                                                }
                                             }
                                             reloadAll()
                                         }
@@ -556,75 +567,5 @@ fun ExtensionsPage(
                 }
             )
         }
-    }
-}
-
-@Composable
-private fun AddMcpServerSheet(
-    t: Th,
-    onDismiss: () -> Unit,
-    onSave: (name: String, transport: McpTransport, endpoint: String, token: String) -> Unit
-) {
-    var name by remember { mutableStateOf("") }
-    var transport by remember { mutableStateOf(McpTransport.STREAMABLE_HTTP) }
-    var endpoint by remember { mutableStateOf("http://127.0.0.1:3005/mcp") }
-    var token by remember { mutableStateOf("") }
-    var errorText by remember { mutableStateOf<String?>(null) }
-
-    V19SheetDialog(
-        title = "添加自定义 MCP Server",
-        t = t,
-        onDismiss = onDismiss
-    ) {
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it; errorText = null },
-            label = { Text("服务名称") },
-            placeholder = { Text("如：本地题库 MCP") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        V19SegmentedBar(
-            options = McpTransport.entries.map { SegmentOption(it, it.displayName) },
-            selected = transport,
-            compact = true,
-            t = t,
-            onSelect = { transport = it }
-        )
-        OutlinedTextField(
-            value = endpoint,
-            onValueChange = { endpoint = it; errorText = null },
-            label = { Text("Endpoint URL") },
-            placeholder = { Text("https://.../mcp 或 http://127.0.0.1:3001/sse") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        OutlinedTextField(
-            value = token,
-            onValueChange = { token = it },
-            label = { Text("鉴权 Token（可选，将加密存储）") },
-            placeholder = { Text("Bearer ...") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth()
-        )
-        errorText?.let { err ->
-            Text(err, style = DW.BodySmall.copy(color = t.err))
-        }
-        Spacer(Modifier.height(4.dp))
-        V19ActionButton(
-            text = "保存配置并进入详情",
-            t = t,
-            primary = true,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                val trimmedEndpoint = endpoint.trim()
-                if (!trimmedEndpoint.startsWith("http://") && !trimmedEndpoint.startsWith("https://")) {
-                    errorText = "Endpoint 必须以 http:// 或 https:// 开头"
-                    return@V19ActionButton
-                }
-                val finalName = name.trim().ifBlank { "自定义 MCP" }
-                onSave(finalName, transport, trimmedEndpoint, token.trim())
-            }
-        )
     }
 }

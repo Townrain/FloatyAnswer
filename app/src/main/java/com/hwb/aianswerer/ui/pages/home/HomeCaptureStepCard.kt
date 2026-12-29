@@ -1,0 +1,298 @@
+package com.hwb.aianswerer.ui.pages.home
+
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.FloatingWindowService
+import com.hwb.aianswerer.MyApplication
+import com.hwb.aianswerer.R
+import com.hwb.aianswerer.capture.shizuku.ShizukuManager
+import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
+import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.ui.components.BadgeTone
+import com.hwb.aianswerer.ui.components.SegmentOption
+import com.hwb.aianswerer.ui.components.V19AccordionDrawer
+import com.hwb.aianswerer.ui.components.V19FlushCard
+import com.hwb.aianswerer.ui.components.V19MicroBadge
+import com.hwb.aianswerer.ui.components.V19SegmentedBar
+import com.hwb.aianswerer.ui.components.V19Switch
+import com.hwb.aianswerer.ui.components.V19ToggleChip
+import com.hwb.aianswerer.ui.theme.DW
+import com.hwb.aianswerer.ui.theme.Th
+
+/**
+ * Step 01 · 获取内容（通道、降级、裁剪区域与题型抽屉）。
+ * 抽屉开关、裁剪模式、题型勾选等仅属于本卡的状态留在卡片内部，避免联动重组整页。
+ */
+@Composable
+internal fun HomeCaptureStepCard(
+    t: Th,
+    shizukuMode: Boolean,
+    shizukuStatus: ShizukuStatus,
+    accessibilityMode: Boolean,
+    visionEnabled: Boolean,
+    shizukuForceVision: Boolean,
+    hasVisionModels: Boolean,
+    externalSyncVersion: Int,
+    onShizukuModeChange: (Boolean) -> Unit,
+    onAccessibilityModeChange: (Boolean) -> Unit,
+    onVisionEnabledChange: (Boolean) -> Unit,
+    onShizukuForceVisionChange: (Boolean) -> Unit,
+    onWriteLocalConfig: (notifyOverlay: Boolean, block: () -> Unit) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isPreview = LocalInspectionMode.current
+    val context = LocalContext.current
+
+    var cropMode by remember { mutableStateOf(if (isPreview) AppConfig.CROP_MODE_FULL else AppConfig.getCropMode()) }
+    var questionTypes by remember {
+        mutableStateOf(if (isPreview) setOf("单选题", "多选题", "不定项", "填空题", "问答题") else AppConfig.getQuestionTypes())
+    }
+    var drawerOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(externalSyncVersion) {
+        if (isPreview || externalSyncVersion == 0) return@LaunchedEffect
+        cropMode = AppConfig.getCropMode()
+        questionTypes = AppConfig.getQuestionTypes()
+    }
+
+    val allQuestionTypes = remember(isPreview) {
+        if (isPreview) listOf("单选题", "多选题", "不定项", "填空题", "问答题")
+        else listOf(
+            MyApplication.getString(R.string.question_type_single),
+            MyApplication.getString(R.string.question_type_multiple),
+            MyApplication.getString(R.string.question_type_uncertain),
+            MyApplication.getString(R.string.question_type_blank),
+            MyApplication.getString(R.string.question_type_essay)
+        )
+    }
+
+    V19FlushCard(t = t, modifier = modifier) {
+        Column(
+            Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val (szBadgeText, szBadgeTone) = when {
+                !shizukuMode -> "默认通道" to BadgeTone.NEUTRAL
+                shizukuStatus == ShizukuStatus.READY -> "Shizuku 已就绪" to BadgeTone.OK
+                shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED -> "待授权 Shizuku" to BadgeTone.WARN
+                shizukuStatus == ShizukuStatus.NOT_RUNNING -> "Shizuku 未运行" to BadgeTone.WARN
+                else -> "Shizuku 不可用" to BadgeTone.ERR
+            }
+            StepCardHeader(
+                stepNumber = "01",
+                title = "获取内容",
+                t = t,
+                badges = { V19MicroBadge(szBadgeText, t, tone = szBadgeTone) }
+            )
+
+            V19SegmentedBar(
+                options = listOf(
+                    SegmentOption(false, "默认模式", "录屏 / 无障碍"),
+                    SegmentOption(true, "Shizuku 模式", "静默读屏优先")
+                ),
+                selected = shizukuMode,
+                t = t,
+                onSelect = { wantShizuku ->
+                    if (wantShizuku == shizukuMode) return@V19SegmentedBar
+                    if (wantShizuku) {
+                        if (!isPreview && FloatingWindowService.isRunning &&
+                            ShizukuManager.getStatus(context) != ShizukuStatus.READY
+                        ) {
+                            Toast.makeText(context, "请先完成 Shizuku 授权，或停止答题模式后重新进入", Toast.LENGTH_SHORT).show()
+                            return@V19SegmentedBar
+                        }
+                        onShizukuModeChange(true)
+                    } else {
+                        if (!isPreview && FloatingWindowService.isRunning &&
+                            !FloatingWindowService.isScreenCaptureAuthorized &&
+                            (!accessibilityMode || AppConfig.isVisionEnabled())
+                        ) {
+                            Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再切换", Toast.LENGTH_SHORT).show()
+                            return@V19SegmentedBar
+                        }
+                        onShizukuModeChange(false)
+                    }
+                }
+            )
+
+            if (shizukuMode) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("读屏降级", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                    Box(Modifier.width(196.dp)) {
+                        V19SegmentedBar(
+                            options = listOf(
+                                SegmentOption(true, "降级 VLM"),
+                                SegmentOption(false, "降级 OCR")
+                            ),
+                            selected = visionEnabled,
+                            t = t,
+                            compact = true,
+                            onSelect = onVisionEnabledChange
+                        )
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("静默直截", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                    V19ToggleChip(
+                        label = if (shizukuForceVision) "已开：直截（跳过读屏）" else "直截（跳过读屏）",
+                        selected = shizukuForceVision,
+                        leadingDot = true,
+                        t = t,
+                        onClick = { onShizukuForceVisionChange(!shizukuForceVision) }
+                    )
+                }
+            } else {
+                V19SegmentedBar(
+                    options = listOf(
+                        SegmentOption(false, "截图模式", "MediaProjection"),
+                        SegmentOption(true, "屏幕读取", "无障碍节点树")
+                    ),
+                    selected = accessibilityMode,
+                    t = t,
+                    onSelect = { wantA11y ->
+                        if (wantA11y == accessibilityMode) return@V19SegmentedBar
+                        if (!wantA11y && !isPreview && FloatingWindowService.isRunning &&
+                            !FloatingWindowService.isScreenCaptureAuthorized
+                        ) {
+                            Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再切换", Toast.LENGTH_SHORT).show()
+                            return@V19SegmentedBar
+                        }
+                        onAccessibilityModeChange(wantA11y)
+                    }
+                )
+                if (!accessibilityMode) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "使用 VLM 视觉模型直传截图",
+                            style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp),
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        V19Switch(
+                            checked = visionEnabled,
+                            t = t,
+                            onCheckedChange = { enableVlm ->
+                                if (enableVlm && !isPreview && FloatingWindowService.isRunning &&
+                                    !FloatingWindowService.isScreenCaptureAuthorized
+                                ) {
+                                    Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再开启 VLM", Toast.LENGTH_SHORT).show()
+                                    return@V19Switch
+                                }
+                                onVisionEnabledChange(enableVlm)
+                            }
+                        )
+                    }
+                }
+            }
+
+            // Crop mode stacked cleanly so it never overflows on 360dp / large fonts
+            val cropDisabled = !shizukuMode && accessibilityMode
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("识别区域", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                V19SegmentedBar(
+                    options = listOf(
+                        SegmentOption(AppConfig.CROP_MODE_FULL, "全屏"),
+                        SegmentOption(AppConfig.CROP_MODE_EACH, "逐题裁剪"),
+                        SegmentOption(AppConfig.CROP_MODE_ONCE, "单次固定")
+                    ),
+                    selected = cropMode,
+                    enabled = !cropDisabled,
+                    compact = true,
+                    t = t,
+                    onSelect = { mode ->
+                        cropMode = mode
+                        onWriteLocalConfig(true) { AppConfig.saveCropMode(mode) }
+                    }
+                )
+                Text(
+                    text = when {
+                        cropDisabled -> "⚠ 屏幕读取模式下不可用"
+                        shizukuMode -> "单次固定同时限定读屏区域，逐题裁剪直接框选静默截屏"
+                        else -> "支持全屏识图、逐题自由框选或复用固定答题区"
+                    },
+                    style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, letterSpacing = 0.sp)
+                )
+            }
+        }
+
+        V19AccordionDrawer(
+            summary = "识别题型 (${questionTypes.size}/${allQuestionTypes.size}) · 降级策略",
+            expanded = drawerOpen,
+            t = t,
+            onToggle = { drawerOpen = !drawerOpen }
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                allQuestionTypes.take(3).forEach { qt ->
+                    V19ToggleChip(
+                        label = qt,
+                        selected = qt in questionTypes,
+                        t = t,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val next = if (qt in questionTypes) {
+                                if (questionTypes.size > 1) questionTypes - qt else questionTypes
+                            } else questionTypes + qt
+                            questionTypes = next
+                            onWriteLocalConfig(false) { AppConfig.saveQuestionTypes(next) }
+                        }
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                allQuestionTypes.drop(3).forEach { qt ->
+                    V19ToggleChip(
+                        label = qt,
+                        selected = qt in questionTypes,
+                        t = t,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            val next = if (qt in questionTypes) {
+                                if (questionTypes.size > 1) questionTypes - qt else questionTypes
+                            } else questionTypes + qt
+                            questionTypes = next
+                            onWriteLocalConfig(false) { AppConfig.saveQuestionTypes(next) }
+                        }
+                    )
+                }
+            }
+            Text(
+                text = if (visionEnabled && hasVisionModels) {
+                    "遇到题图、公式图或节点不完整时自动静默降级至 VLM 视觉模型。"
+                } else {
+                    "遇到题图、公式图或节点不完整时自动静默降级至本地 OCR。"
+                },
+                style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, letterSpacing = 0.sp)
+            )
+        }
+    }
+}
