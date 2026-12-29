@@ -49,8 +49,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -66,22 +70,113 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.bottomSpecularRim
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import com.hwb.aianswerer.ui.theme.floatingPanelBorder
+import com.hwb.aianswerer.ui.theme.floatingPanelBrush
+import com.hwb.aianswerer.ui.theme.topSpecularHighlight
 
 // =============================================================================
 // Shared tonal helpers derived from Th (so every theme stays consistent)
 // =============================================================================
 
-internal fun Th.subtleSurface(): Color =
-    if (isLight) ob.copy(alpha = 0.045f) else Color.White.copy(alpha = 0.06f)
+internal fun Th.subtleSurface(): Color = when {
+    isLiquidGlass && isLight -> Color.White.copy(alpha = 0.44f)
+    isLiquidGlass -> Color.White.copy(alpha = 0.08f)
+    isLight -> Color(0xFFF0F1F4)
+    else -> Color(0xFF262629)
+}
 
-internal fun Th.hairlineBorder(): Color =
-    if (isLight) ob.copy(alpha = 0.09f) else Color.White.copy(alpha = 0.10f)
+internal fun Th.hairlineBorder(): Color = when {
+    isLiquidGlass && isLight -> Color.White.copy(alpha = 0.72f)
+    isLiquidGlass -> Color.White.copy(alpha = 0.22f)
+    isLight -> Color.Black.copy(alpha = 0.06f)
+    else -> Color.White.copy(alpha = 0.08f)
+}
 
-internal fun Th.solidCardSurface(): Color =
-    if (isLight) Color.White else bg3
+internal fun Th.solidCardSurface(): Color = when {
+    isLiquidGlass && isLight -> Color(0xEBFFFFFF)
+    isLiquidGlass -> Color(0xEB152338)
+    isLight -> Color.White
+    else -> gt
+}
 
 internal fun Th.warnColor(): Color = ac
+
+/**
+ * 统一液态玻璃卡片材质修饰器：
+ * 亮白 / 深海磨砂渐变 + 柔和蓝灰外投影 + 1px 亮边 + 顶边 1px 镜面高光内线与底边内反光。
+ */
+private fun Modifier.v19CardChrome(
+    t: Th,
+    shape: Shape,
+    cornerRadius: Dp,
+    borderColor: Color?,
+    backgroundColor: Color?
+): Modifier {
+    val bgModifier = when {
+        backgroundColor != null -> Modifier.background(backgroundColor, shape)
+        t.isLiquidGlass -> Modifier.background(Brush.verticalGradient(listOf(t.gt, t.gdp)), shape)
+        else -> Modifier.background(t.gt, shape)
+    }
+
+    if (t.isLiquidGlass) {
+        val shadowTint = if (t.isLight) Color(0xFF1D3557).copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.42f)
+        val effectiveBorder = borderColor ?: t.gb
+        val topSpec = t.topSpecularHighlight()
+        val botSpec = t.bottomSpecularRim()
+        return this
+            .shadow(
+                elevation = if (t.isLight) 10.dp else 12.dp,
+                shape = shape,
+                ambientColor = shadowTint,
+                spotColor = shadowTint
+            )
+            .clip(shape)
+            .then(bgModifier)
+            .drawWithContent {
+                drawContent()
+                val insetX = cornerRadius.toPx() * 0.55f
+                if (size.width > insetX * 2f) {
+                    // 顶边 1px 镜面高光线（CY Liquid Glass inset 0 1px 0 white）
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.18f to topSpec,
+                            0.82f to topSpec,
+                            1f to Color.Transparent,
+                            startX = insetX * 0.35f,
+                            endX = size.width - insetX * 0.35f
+                        ),
+                        start = Offset(insetX * 0.35f, 1.dp.toPx()),
+                        end = Offset(size.width - insetX * 0.35f, 1.dp.toPx()),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                    // 底边微弱内反光
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Transparent,
+                            0.25f to botSpec,
+                            0.75f to botSpec,
+                            1f to Color.Transparent,
+                            startX = insetX * 0.5f,
+                            endX = size.width - insetX * 0.5f
+                        ),
+                        start = Offset(insetX * 0.5f, size.height - 0.75.dp.toPx()),
+                        end = Offset(size.width - insetX * 0.5f, size.height - 0.75.dp.toPx()),
+                        strokeWidth = 0.75.dp.toPx()
+                    )
+                }
+            }
+            .border(1.dp, effectiveBorder, shape)
+    }
+
+    // KSU Miuix：纯净无边框卡片（仅在显式指定告警/错误边框色时画 1dp 边）
+    return this
+        .clip(shape)
+        .then(bgModifier)
+        .then(if (borderColor != null) Modifier.border(1.dp, borderColor, shape) else Modifier)
+}
 
 private val V19NoFontPadding = PlatformTextStyle(includeFontPadding = false)
 private val V19UniformLineHeightStyle = LineHeightStyle(
@@ -114,26 +209,16 @@ internal fun V19Card(
     t: Th,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 20.dp,
-    borderColor: Color = t.hairlineBorder(),
+    borderColor: Color? = null,
     backgroundColor: Color? = null,
     contentPadding: Dp = 14.dp,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val bgModifier = if (backgroundColor != null) {
-        Modifier.background(backgroundColor, shape)
-    } else {
-        Modifier.background(
-            Brush.verticalGradient(listOf(t.gt, t.gdp)),
-            shape
-        )
-    }
     Column(
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .then(bgModifier)
-            .border(1.dp, borderColor, shape)
+            .v19CardChrome(t, shape, cornerRadius, borderColor, backgroundColor)
             .padding(contentPadding)
     ) {
         content()
@@ -146,25 +231,15 @@ internal fun V19FlushCard(
     t: Th,
     modifier: Modifier = Modifier,
     cornerRadius: Dp = 20.dp,
-    borderColor: Color = t.hairlineBorder(),
+    borderColor: Color? = null,
     backgroundColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val shape = RoundedCornerShape(cornerRadius)
-    val bgModifier = if (backgroundColor != null) {
-        Modifier.background(backgroundColor, shape)
-    } else {
-        Modifier.background(
-            Brush.verticalGradient(listOf(t.gt, t.gdp)),
-            shape
-        )
-    }
     Column(
         modifier
             .fillMaxWidth()
-            .clip(shape)
-            .then(bgModifier)
-            .border(1.dp, borderColor, shape)
+            .v19CardChrome(t, shape, cornerRadius, borderColor, backgroundColor)
     ) {
         content()
     }
@@ -272,7 +347,17 @@ internal fun <T> V19SegmentedBar(
     val outerShape = RoundedCornerShape(if (compact) 10.dp else 12.dp)
     val innerShape = RoundedCornerShape(if (compact) 8.dp else 9.dp)
     val pad = if (compact) 2.5.dp else 3.dp
-    val indicatorColor = if (usePrimaryContainer) t.pc else t.solidCardSurface()
+    val indicatorColor = when {
+        usePrimaryContainer && t.isLiquidGlass -> if (t.isLight) Color(0xD8FFFFFF) else Color(0xCC1E385D)
+        usePrimaryContainer -> t.pc
+        t.isLiquidGlass -> if (t.isLight) Color(0xE0FFFFFF) else Color(0xCC1B2E4B)
+        else -> if (t.isLight) Color.White else Color(0xFF3A3A3D)
+    }
+    val trackBorderMod = if (t.isLiquidGlass) {
+        Modifier.border(1.dp, t.hairlineBorder(), outerShape)
+    } else {
+        Modifier
+    }
     val density = LocalDensity.current
     var rowHeightPx by remember { mutableIntStateOf(0) }
 
@@ -282,6 +367,7 @@ internal fun <T> V19SegmentedBar(
             .alpha(if (enabled) 1f else 0.45f)
             .clip(outerShape)
             .background(t.subtleSurface())
+            .then(trackBorderMod)
             .padding(pad)
     ) {
         val segWidth = maxWidth / options.size
@@ -291,17 +377,28 @@ internal fun <T> V19SegmentedBar(
             label = "v19SegOffset"
         )
         if (rowHeightPx > 0) {
+            val thumbBorderColor = when {
+                t.isLiquidGlass && t.isLight -> Color.White.copy(alpha = 0.92f)
+                t.isLiquidGlass -> Color.White.copy(alpha = 0.28f)
+                usePrimaryContainer -> t.p.copy(alpha = 0.35f)
+                else -> Color.Transparent
+            }
             Box(
                 Modifier
                     .offset(x = indicatorOffset)
                     .width(segWidth)
                     .height(with(density) { rowHeightPx.toDp() })
+                    .then(
+                        if (t.isMiuix && !usePrimaryContainer && t.isLight) {
+                            Modifier.shadow(2.dp, innerShape, spotColor = Color.Black.copy(alpha = 0.08f))
+                        } else Modifier
+                    )
                     .clip(innerShape)
                     .background(indicatorColor)
-                    .border(
-                        width = 0.5.dp,
-                        color = if (usePrimaryContainer) t.p.copy(alpha = 0.42f) else t.hairlineBorder(),
-                        shape = innerShape
+                    .then(
+                        if (thumbBorderColor != Color.Transparent) {
+                            Modifier.border(width = if (t.isLiquidGlass) 1.dp else 0.5.dp, color = thumbBorderColor, shape = innerShape)
+                        } else Modifier
                     )
             )
         }
@@ -444,12 +541,16 @@ internal fun V19SelectionTile(
 ) {
     val shape = RoundedCornerShape(14.dp)
     val bg = if (highlighted) t.pc else t.subtleSurface()
-    val border = if (highlighted) t.p.copy(alpha = 0.72f) else t.hairlineBorder()
+    val borderColor = when {
+        highlighted -> t.p.copy(alpha = 0.72f)
+        t.isLiquidGlass -> t.hairlineBorder()
+        else -> Color.Transparent
+    }
     Column(
         modifier
             .clip(shape)
             .background(bg)
-            .border(1.dp, border, shape)
+            .then(if (borderColor != Color.Transparent) Modifier.border(1.dp, borderColor, shape) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -626,7 +727,7 @@ internal fun V19ActionButton(
     danger: Boolean = false,
     enabled: Boolean = true
 ) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(if (t.isMiuix) 12.dp else 11.dp)
     val bg = when {
         !enabled -> t.subtleSurface().copy(alpha = 0.5f)
         primary -> t.p
@@ -634,9 +735,11 @@ internal fun V19ActionButton(
         else -> t.subtleSurface()
     }
     val border = when {
-        primary -> t.p
+        primary && t.isLiquidGlass -> Color.White.copy(alpha = 0.32f)
+        primary -> Color.Transparent
         danger -> t.err.copy(alpha = 0.30f)
-        else -> t.hairlineBorder()
+        t.isLiquidGlass -> t.hairlineBorder()
+        else -> Color.Transparent
     }
     val fg = when {
         !enabled -> t.osv.copy(alpha = 0.5f)
@@ -644,11 +747,17 @@ internal fun V19ActionButton(
         danger -> t.err
         else -> t.ob
     }
+    val shadowMod = if (primary && enabled && t.isLiquidGlass) {
+        Modifier.shadow(8.dp, shape, ambientColor = t.p.copy(alpha = 0.35f), spotColor = t.p.copy(alpha = 0.42f))
+    } else {
+        Modifier
+    }
     Box(
         modifier
+            .then(shadowMod)
             .clip(shape)
             .background(bg)
-            .border(1.dp, border, shape)
+            .then(if (border != Color.Transparent) Modifier.border(1.dp, border, shape) else Modifier)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 11.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
@@ -728,12 +837,14 @@ internal fun V19SheetDialog(
         ) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
-                color = t.bg1,
+                color = Color.Transparent,
                 tonalElevation = 0.dp,
                 shadowElevation = 18.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, t.hairlineBorder(), RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(t.floatingPanelBrush())
+                    .border(1.dp, t.floatingPanelBorder(), RoundedCornerShape(24.dp))
             ) {
                 Column(
                     Modifier

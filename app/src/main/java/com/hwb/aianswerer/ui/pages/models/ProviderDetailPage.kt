@@ -63,6 +63,7 @@ import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.pages.TestState
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.themeBackdrop
 import kotlinx.coroutines.launch
 
 /**
@@ -124,11 +125,6 @@ fun ProviderDetailPage(
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bgBrush = Brush.linearGradient(
-        listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
-        start = Offset.Zero,
-        end = Offset(1200f, 2400f)
-    )
 
     fun saveNow(next: ProviderState, toastText: String? = null) {
         provider = next
@@ -137,7 +133,7 @@ fun ProviderDetailPage(
         if (toastText != null) Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
     }
 
-    Box(Modifier.fillMaxSize().background(bgBrush)) {
+    Box(Modifier.fillMaxSize().themeBackdrop(t)) {
         Column(Modifier.fillMaxSize()) {
             // ── Subpage Header ──
             Row(

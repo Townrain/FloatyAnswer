@@ -20,31 +20,49 @@ import com.hwb.aianswerer.ui.theme.*
 /** Reusable FloatyAnswer wordmark for the collapsing top bar. */
 @Composable
 internal fun HomeBrandTitle(t: Th, compact: Boolean, modifier: Modifier = Modifier) {
-    val serifBrush = Brush.linearGradient(listOf(t.ob, t.p), Offset.Zero, Offset(240f, 120f))
-    val floatySize = if (compact) 22.sp else 40.sp
-    val floatyLineHeight = if (compact) 26.sp else 46.sp
-    val answerSize = if (compact) 17.sp else 28.sp
-    val answerLineHeight = if (compact) 22.sp else 34.sp
+    val floatySize = if (compact) 21.sp else if (t.isMiuix) 36.sp else 38.sp
+    val floatyLineHeight = if (compact) 26.sp else 44.sp
+    val answerSize = if (compact) 16.sp else if (t.isMiuix) 24.sp else 26.sp
+    val answerLineHeight = if (compact) 22.sp else 32.sp
     Row(
         modifier,
         verticalAlignment = Alignment.CenterVertically
     ) {
         Row {
-            Text(
-                "Floaty",
-                style = DW.DisplayLarge.copy(
-                    brush = serifBrush,
-                    fontSize = floatySize,
-                    lineHeight = floatyLineHeight
-                ),
-                modifier = Modifier.alignByBaseline()
-            )
+            if (t.isMiuix) {
+                Text(
+                    "Floaty",
+                    style = DW.DisplayLarge.copy(
+                        color = t.ob,
+                        fontSize = floatySize,
+                        lineHeight = floatyLineHeight,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        letterSpacing = (-0.8).sp
+                    ),
+                    modifier = Modifier.alignByBaseline()
+                )
+            } else {
+                val opticalBrush = Brush.linearGradient(listOf(t.ob, t.p), Offset.Zero, Offset(240f, 120f))
+                Text(
+                    "Floaty",
+                    style = DW.DisplayLarge.copy(
+                        brush = opticalBrush,
+                        fontSize = floatySize,
+                        lineHeight = floatyLineHeight,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        letterSpacing = (-0.8).sp
+                    ),
+                    modifier = Modifier.alignByBaseline()
+                )
+            }
             Text(
                 "Answer",
                 style = DW.TitleMedium.copy(
                     color = t.p,
                     fontSize = answerSize,
-                    lineHeight = answerLineHeight
+                    lineHeight = answerLineHeight,
+                    fontWeight = if (t.isMiuix) androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    letterSpacing = (-0.3).sp
                 ),
                 modifier = Modifier.alignByBaseline()
             )

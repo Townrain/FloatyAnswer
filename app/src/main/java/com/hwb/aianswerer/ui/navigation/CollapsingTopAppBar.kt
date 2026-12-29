@@ -337,9 +337,9 @@ internal fun CollapsingTopAppBar(
                                 text = title,
                                 style = DW.TitleLarge.copy(
                                     color = t.ob,
-                                    fontSize = 20.sp,
-                                    lineHeight = 26.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontSize = 19.sp,
+                                    lineHeight = 25.sp,
+                                    fontWeight = if (t.isMiuix) FontWeight.Medium else FontWeight.SemiBold
                                 ),
                                 maxLines = 1
                             )
@@ -390,8 +390,10 @@ internal fun CollapsingTopAppBar(
                                 text = largeTitle,
                                 style = DW.TitleLarge.copy(
                                     color = t.ob,
-                                    fontSize = 32.sp,
-                                    lineHeight = 40.sp
+                                    fontSize = if (t.isMiuix) 34.sp else 32.sp,
+                                    lineHeight = if (t.isMiuix) 42.sp else 40.sp,
+                                    fontWeight = if (t.isMiuix) FontWeight.Normal else FontWeight.SemiBold,
+                                    letterSpacing = if (t.isMiuix) (-0.4).sp else (-0.5).sp
                                 )
                             )
                             if (!subtitle.isNullOrEmpty()) {
@@ -475,15 +477,25 @@ private fun TopBarBand(
     val bandHeight = with(density) {
         (state.topInsetPx + state.collapsedHeightPx).toDp() + TopBarBandOverhang
     }
-    val scrimBrush = remember(t.bg1) {
-        Brush.verticalGradient(
-            0f to t.bg1.copy(alpha = 0.56f),
-            0.25f to t.bg1.copy(alpha = 0.48f),
-            0.5f to t.bg1.copy(alpha = 0.34f),
-            0.75f to t.bg1.copy(alpha = 0.16f),
-            0.9f to t.bg1.copy(alpha = 0.05f),
-            1f to Color.Transparent
-        )
+    val scrimBase = if (t.isLiquidGlass) t.ht else t.bg1
+    val scrimBrush = remember(scrimBase, t.isLiquidGlass) {
+        if (t.isLiquidGlass) {
+            Brush.verticalGradient(
+                0f to scrimBase.copy(alpha = 0.72f),
+                0.30f to scrimBase.copy(alpha = 0.56f),
+                0.60f to scrimBase.copy(alpha = 0.30f),
+                0.85f to scrimBase.copy(alpha = 0.10f),
+                1f to Color.Transparent
+            )
+        } else {
+            Brush.verticalGradient(
+                0f to scrimBase.copy(alpha = 0.64f),
+                0.28f to scrimBase.copy(alpha = 0.50f),
+                0.55f to scrimBase.copy(alpha = 0.30f),
+                0.80f to scrimBase.copy(alpha = 0.12f),
+                1f to Color.Transparent
+            )
+        }
     }
     val blurBackdrop = backdrop?.takeIf { isRuntimeShaderSupported() }
 

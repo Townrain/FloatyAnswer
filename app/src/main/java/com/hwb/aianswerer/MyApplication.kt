@@ -46,7 +46,7 @@ class MyApplication : Application() {
         // 迁移旧 Tavily 配置到新的多供应商 WebSearchStorage
         TavilyMigration.run()
 
-        // 初始化主题管理器（加载自定义主题）
+        // 初始化主题管理器（同步双主题状态与旧版本 ID 迁移）
         com.hwb.aianswerer.ui.theme.ThemeManager.init()
 
         // 初始化 Android 12+ 防截屏隐藏 API 豁免与 Shizuku 状态监听

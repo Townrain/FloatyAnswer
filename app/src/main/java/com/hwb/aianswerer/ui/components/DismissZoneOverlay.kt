@@ -48,6 +48,8 @@ import com.hwb.aianswerer.ui.theme.RecordingRed
 import com.hwb.aianswerer.ui.theme.RecordingRedDark
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.floatingPanelBottom
+import com.hwb.aianswerer.ui.theme.floatingPanelTop
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -199,55 +201,41 @@ internal fun resolveDismissZoneVisual(
         )
     }
 
+    val baseTop = t.floatingPanelTop()
+    val baseBot = t.floatingPanelBottom()
     return if (t.isLight) {
         val scrimBottom = lerp(
-            Color(0xFF241B18).copy(alpha = 0.24f),
+            Color(0xFF151B26).copy(alpha = 0.22f),
             Color(0xFF3E1014).copy(alpha = 0.42f),
             p
         )
         DismissZoneVisual(
             scrimMid = scrimBottom.copy(alpha = scrimBottom.alpha * 0.36f),
             scrimBottom = scrimBottom,
-            targetTopBg = lerp(
-                Color(0xFFF8F4F0).copy(alpha = 0.94f),
-                Color(0xFFFFEDE9).copy(alpha = 0.96f),
-                p * 0.5f
-            ),
-            targetBottomBg = lerp(
-                Color(0xFFF0EAE4).copy(alpha = 0.94f),
-                Color(0xFFFDE0DA).copy(alpha = 0.96f),
-                p * 0.5f
-            ),
-            targetBorder = lerp(t.ob.copy(alpha = 0.20f), t.err.copy(alpha = 0.65f), p),
+            targetTopBg = lerp(baseTop, Color(0xFFFFEDE9).copy(alpha = 0.96f), p * 0.5f),
+            targetBottomBg = lerp(baseBot, Color(0xFFFDE0DA).copy(alpha = 0.96f), p * 0.5f),
+            targetBorder = lerp(t.ob.copy(alpha = 0.18f), t.err.copy(alpha = 0.65f), p),
             iconTint = lerp(t.ob.copy(alpha = 0.86f), t.err, p * 0.7f),
             haloColor = t.err,
-            labelBg = Color(0xFFF8F4F0).copy(alpha = 0.92f),
+            labelBg = baseTop.copy(alpha = 0.94f),
             labelBorder = lerp(t.ob.copy(alpha = 0.14f), t.err.copy(alpha = 0.32f), p),
             labelText = t.ob
         )
     } else {
         val scrimBottom = lerp(
-            Color(0xFF161018).copy(alpha = 0.30f),
+            Color(0xFF0A0E16).copy(alpha = 0.30f),
             Color(0xFF3A0E12).copy(alpha = 0.46f),
             p
         )
         DismissZoneVisual(
             scrimMid = scrimBottom.copy(alpha = scrimBottom.alpha * 0.36f),
             scrimBottom = scrimBottom,
-            targetTopBg = lerp(
-                Color(0xFF2D2430).copy(alpha = 0.94f),
-                Color(0xFF421F24).copy(alpha = 0.96f),
-                p * 0.55f
-            ),
-            targetBottomBg = lerp(
-                Color(0xFF211A24).copy(alpha = 0.94f),
-                Color(0xFF32161B).copy(alpha = 0.96f),
-                p * 0.55f
-            ),
+            targetTopBg = lerp(baseTop, Color(0xFF421F24).copy(alpha = 0.96f), p * 0.55f),
+            targetBottomBg = lerp(baseBot, Color(0xFF32161B).copy(alpha = 0.96f), p * 0.55f),
             targetBorder = lerp(Color.White.copy(alpha = 0.24f), t.err.copy(alpha = 0.70f), p),
             iconTint = lerp(Color.White.copy(alpha = 0.90f), ErrorRedLight, p * 0.6f),
             haloColor = t.err,
-            labelBg = Color(0xFF28202A).copy(alpha = 0.92f),
+            labelBg = baseTop.copy(alpha = 0.94f),
             labelBorder = lerp(Color.White.copy(alpha = 0.18f), t.err.copy(alpha = 0.38f), p),
             labelText = Color.White.copy(alpha = 0.94f)
         )

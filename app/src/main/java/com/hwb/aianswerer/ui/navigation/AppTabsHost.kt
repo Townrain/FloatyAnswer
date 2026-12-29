@@ -36,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.CompositingStrategy
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -54,6 +56,7 @@ import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.rememberThemeBackdropDrawer
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.flow.first
@@ -222,28 +225,20 @@ internal fun AppTabsHost(
                 if (height > 0) IntRect(0, 0, constraints.maxWidth, height) else null
             }
         }
-        // 共享底板的渐变使用整屏像素尺寸作为终点：同一个 Brush 既铺在静态底板上，
-        // 也在 topBackdrop.onDraw（采集层坐标系只有顶部条带高）里补画，两处几何完全一致。
-        val tabBaseBrush = remember(
-            t.bg1, t.bg2, t.bg3, t.bg4, t.bg5, constraints.maxWidth, constraints.maxHeight
-        ) {
-            Brush.linearGradient(
-                listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
-                start = Offset(0f, 0f),
-                end = if (constraints.maxWidth > 0 && constraints.maxHeight > 0) {
-                    Offset(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
-                } else {
-                    Offset(Float.POSITIVE_INFINITY, Float.POSITIVE_INFINITY)
-                }
-            )
-        }
+        // 共享静态光学柔光底板绘制器：同一个绘制器既铺在静态底板上，也在
+        // topBackdrop.onDraw 里以整屏尺寸补画，保证顶栏渐进模糊与底板像素级对齐、无接缝。
+        val stageSize = Size(
+            constraints.maxWidth.toFloat().coerceAtLeast(1f),
+            constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        )
+        val drawBackdropBg = rememberThemeBackdropDrawer(t)
 
         val stageWidthPx = constraints.maxWidth.toFloat()
         Box(Modifier.fillMaxSize()) {
             // 静态底板与内容层同属一个 layerBackdrop 节点：底部浮岛采集到的是“底板 + 当前页面”，
             // 而底板位于页面列表之外，不会随旧页面淡出。
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
-                Box(Modifier.fillMaxSize().background(tabBaseBrush))
+                Box(Modifier.fillMaxSize().drawBehind { drawBackdropBg(stageSize) })
                 // 页面层都用 graphicsLayer.translationX 平移，不会令外层 layerBackdrop 失效；
                 // 这里在绘制阶段订阅横移进度，让底部浮岛的采集条带随横移逐帧重录。
                 // 自定义 Layout：始终 measure 所有常驻页（复用布局缓存），只 place 当前页与
@@ -260,7 +255,8 @@ internal fun AppTabsHost(
                                     initialEntranceCompleted = inspection ||
                                         (!renderedOnce[0] && tab == selectedTab),
                                     topCaptureBounds = topCaptureBounds,
-                                    tabBaseBrush = tabBaseBrush,
+                                    stageSize = stageSize,
+                                    drawBackdropBg = drawBackdropBg,
                                     transition = transition,
                                     widthPx = stageWidthPx,
                                     bottomInset = bottomInset,
@@ -308,7 +304,8 @@ private fun TabPage(
     isTarget: Boolean,
     initialEntranceCompleted: Boolean,
     topCaptureBounds: IntRect?,
-    tabBaseBrush: Brush,
+    stageSize: Size,
+    drawBackdropBg: DrawScope.(Size) -> Unit,
     transition: TabTransitionState,
     widthPx: Float,
     bottomInset: Dp,
@@ -319,12 +316,13 @@ private fun TabPage(
         compositingStrategy = CompositingStrategy.Offscreen
         clip = true
     }
-    val baseBrushState = rememberUpdatedState(tabBaseBrush)
+    val drawBgState = rememberUpdatedState(drawBackdropBg)
+    val stageSizeState = rememberUpdatedState(stageSize)
     val topBackdropOnDraw = remember {
-        // 标签模式下页面根节点是透明的：采集层里必须先补画主题渐变再录页面内容，
-        // 否则顶部渐进模糊会采到透明像素，折叠后出现一块灰黑色遮罩。
+        // 标签模式下页面根节点是透明的：采集层里必须先补画主题背景（纯色或同相位流体光场）
+        // 再录页面内容，否则顶部渐进模糊会采到透明像素，折叠后出现灰黑遮罩。
         val onDraw: ContentDrawScope.() -> Unit = {
-            drawRect(brush = baseBrushState.value)
+            drawBgState.value.invoke(this, stageSizeState.value)
             drawContent()
         }
         onDraw

@@ -72,6 +72,7 @@ internal fun SettingsSwitchRow(
     subtitle: String,
     checked: Boolean,
     t: Th,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit
 ) {
     Row(
@@ -80,11 +81,26 @@ internal fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 13.sp))
+            Text(
+                title,
+                style = DW.BodyMedium.copy(
+                    color = if (enabled) t.ob else t.osv.copy(alpha = 0.6f),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+            )
             Spacer(Modifier.height(2.dp))
-            Text(subtitle, style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp, lineHeight = 15.sp, letterSpacing = 0.sp))
+            Text(
+                subtitle,
+                style = DW.LabelSmall.copy(
+                    color = if (enabled) t.osv else t.osv.copy(alpha = 0.55f),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    letterSpacing = 0.sp
+                )
+            )
         }
-        V19Switch(checked = checked, t = t, onCheckedChange = onCheckedChange)
+        V19Switch(checked = checked, t = t, enabled = enabled, onCheckedChange = onCheckedChange)
     }
 }
 

@@ -55,13 +55,13 @@ import com.hwb.aianswerer.ui.theme.ImageCollectingPurple
 import com.hwb.aianswerer.ui.theme.ImageCollectingPurpleDark
 import com.hwb.aianswerer.ui.theme.ImageCollectingPurpleLight
 import com.hwb.aianswerer.ui.theme.LH
-import com.hwb.aianswerer.ui.theme.PremiumPrimary
 import com.hwb.aianswerer.ui.theme.RecordingRed
 import com.hwb.aianswerer.ui.theme.RecordingRedDark
 import com.hwb.aianswerer.ui.theme.SuccessGreen
 import com.hwb.aianswerer.ui.theme.SuccessGreenLight
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.sandboxTheme
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -471,11 +471,12 @@ internal fun PillButton(
 
 @Composable
 internal fun StatusDot(status: FloatingStatus) {
+    val t = sandboxTheme()
     Box(Modifier.size(6.dp).clip(CircleShape).background(
         when (status) {
-            FloatingStatus.Success -> SuccessGreen
-            FloatingStatus.Error -> RecordingRed
-            else -> PremiumPrimary
+            FloatingStatus.Success -> t.ok
+            FloatingStatus.Error -> t.err
+            else -> t.p
         }
     ))
 }

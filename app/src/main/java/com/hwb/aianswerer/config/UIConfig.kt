@@ -175,14 +175,6 @@ internal object UIConfig {
         return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_THEME_PRESET, ConfigStorage.DEFAULT_THEME_PRESET) ?: ConfigStorage.DEFAULT_THEME_PRESET
     }
 
-    fun saveCustomThemes(json: String) {
-        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_CUSTOM_THEMES, json)
-    }
-
-    fun getCustomThemes(): String {
-        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_CUSTOM_THEMES, "") ?: ""
-    }
-
     /** 长按触发时长（毫秒），默认 1000ms，范围 300~3000 */
     fun getLongPressDuration(): Int {
         return ConfigStorage.requireMmkv().decodeInt(ConfigStorage.KEY_LONG_PRESS_DURATION, 1000)

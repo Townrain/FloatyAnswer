@@ -150,8 +150,6 @@ object AppConfig {
     // ── Theme ──
     fun saveThemePresetId(id: String) = write { UIConfig.saveThemePresetId(id) }
     fun getThemePresetId(): String = UIConfig.getThemePresetId()
-    fun saveCustomThemes(json: String) = write { UIConfig.saveCustomThemes(json) }
-    fun getCustomThemes(): String = UIConfig.getCustomThemes()
 
     // ── Debug ──
     fun isDebugLogEnabled(): Boolean = UIConfig.isDebugLogEnabled()

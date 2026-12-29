@@ -43,9 +43,10 @@ fun AppTextField(
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     modifier: Modifier = Modifier
 ) {
-    val isDark = LocalIsDarkMode.current
-    val textColor = if (isDark) TextDarkPrimary else TextDark
-    val placeholderColor = if (isDark) TextDarkSecondary else TextTertiary
+    val t = sandboxTheme()
+    val isDark = !t.isLight
+    val textColor = t.ob
+    val placeholderColor = t.osv
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -86,7 +87,7 @@ fun AppTextField(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = singleLine,
                     textStyle = MaterialTheme.typography.bodyMedium.copy(color = textColor),
-                    cursorBrush = SolidColor(PremiumPrimary)
+                    cursorBrush = SolidColor(t.p)
                 )
             }
         }
@@ -100,21 +101,15 @@ fun PremiumRadioOption(
     onClick: () -> Unit,
     enabled: Boolean = true
 ) {
-    val isDark = LocalIsDarkMode.current
+    val t = sandboxTheme()
 
     val indicatorColor by animateColorAsState(
-        targetValue = if (selected) PremiumPrimary else Color.Transparent,
+        targetValue = if (selected) t.p else Color.Transparent,
         animationSpec = spring(dampingRatio = 0.35f, stiffness = 450f),
         label = "radio_color"
     )
-    val borderColor = if (selected) PremiumPrimary else {
-        if (isDark) GlassDarkBorder else InputBorder
-    }
-    val textColor = when {
-        !enabled -> if (isDark) TextDarkTertiary else TextTertiary
-        isDark -> TextDarkPrimary
-        else -> TextDark
-    }
+    val borderColor = if (selected) t.p else t.osv.copy(alpha = 0.35f)
+    val textColor = if (!enabled) t.osv.copy(alpha = 0.5f) else t.ob
 
     Row(
         modifier = Modifier

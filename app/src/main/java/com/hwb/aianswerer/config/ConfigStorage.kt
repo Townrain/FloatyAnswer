@@ -55,7 +55,6 @@ internal object ConfigStorage {
     internal const val KEY_QUICK_BUTTON_LAYOUT = "quick_button_layout"
     internal const val KEY_THEME_PRESET = "theme_preset"
     internal const val KEY_LONG_PRESS_DURATION = "long_press_duration"
-    internal const val KEY_CUSTOM_THEMES = "custom_themes"
     internal const val KEY_DEBUG_LOG = "debug_log"
 
     // 语言代码常量 — OCR 支持的语言（zh/en/ja/fr/de/es/pt/ko 本地 OCR，ru/ar 需 VLM）
@@ -85,8 +84,8 @@ internal object ConfigStorage {
     internal const val QUICK_BUTTON_LAYOUT_ARC = "arc"           // 半圆弧形排列
     internal const val QUICK_BUTTON_LAYOUT_HORIZONTAL = "horizontal"  // 横向排列
 
-    // 默认主题预设 ID（与 ui.theme.ThemePresets.DEEP_CREAM 共享单一真源，避免 config 反向依赖 ui）
-    internal const val DEFAULT_THEME_PRESET = "deep_cream"
+    // 默认主题预设 ID（与 ui.theme.ThemePresets.LIQUID_GLASS 共享单一真源，避免 config 反向依赖 ui）
+    internal const val DEFAULT_THEME_PRESET = "liquid_glass"
 
     // 深度思考强度档位（5 档）
     internal const val REASONING_OFF = "off"

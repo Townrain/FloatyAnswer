@@ -1,7 +1,7 @@
 package com.hwb.aianswerer
 
+import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.providers.DynamicApiClient
-import com.hwb.aianswerer.ui.theme.SerializableThemeColors
 import com.hwb.aianswerer.ui.theme.ThemePresets
 import com.hwb.aianswerer.utils.ImageCropUtil
 import org.junit.Assert.*
@@ -51,25 +51,23 @@ class MaintenanceSecurityRegressionTest {
     }
 
     @Test
-    fun `SerializableThemeColors fromTh exports valid 32-bit ARGB longs and round-trips`() {
-        val serialized = SerializableThemeColors.fromTh(ThemePresets.DeepCreamLight)
-        val allValues = listOf(
-            serialized.bg1, serialized.bg2, serialized.bg3, serialized.bg4, serialized.bg5,
-            serialized.primary, serialized.primaryEnd, serialized.primaryDim,
-            serialized.primaryContainer, serialized.onPrimaryContainer,
-            serialized.success, serialized.onBg, serialized.onBgVariant,
-            serialized.glassTop, serialized.glassBorder, serialized.glassDarkPrimary,
-            serialized.headerTop, serialized.headerDarkPrimary,
-            serialized.accent, serialized.uiAccent, serialized.uiAccentLight,
-            serialized.trackOff, serialized.error, serialized.white
+    fun `single static Liquid Glass theme migrates all legacy preset IDs cleanly`() {
+        assertEquals(setOf(ThemePresets.LIQUID_GLASS), ThemePresets.BUILT_IN.keys)
+        assertEquals("liquid_glass", AppConfig.DEFAULT_THEME_PRESET)
+        assertTrue(ThemePresets.LiquidGlassLight.isLight)
+        assertTrue(ThemePresets.LiquidGlassLight.isLiquidGlass)
+        assertFalse(ThemePresets.LiquidGlassDark.isLight)
+        assertTrue(ThemePresets.LiquidGlassDark.isLiquidGlass)
+
+        // 所有已移除旧主题 ID（含历史 8 套与临时 ksu_miuix）均平滑迁移至唯一液态玻璃主题
+        val legacyIds = listOf(
+            "ksu_miuix", "deep_cream", "aurora_flux", "soft_coral", "ocean_depths",
+            "forest_calm", "rose_gold", "claude_warm", "midnight_slate", "", null
         )
-        for (value in allValues) {
-            assertTrue("导出的 ARGB 值应在 [1, 0xFFFFFFFF] 范围内，实际: $value", value in 1L..0xFFFFFFFFL)
+        for (legacy in legacyIds) {
+            assertEquals("旧主题 $legacy 应平滑迁移到液态玻璃", ThemePresets.LIQUID_GLASS, ThemePresets.normalizePresetId(legacy))
         }
-        val restored = serialized.toTh(isLight = true)
-        assertEquals(ThemePresets.DeepCreamLight.bg1, restored.bg1)
-        assertEquals(ThemePresets.DeepCreamLight.p, restored.p)
-        assertEquals(ThemePresets.DeepCreamLight.w, restored.w)
+        assertEquals(ThemePresets.LIQUID_GLASS, ThemePresets.normalizePresetId(ThemePresets.LIQUID_GLASS))
     }
 
     @Test

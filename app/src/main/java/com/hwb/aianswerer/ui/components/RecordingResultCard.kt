@@ -60,6 +60,8 @@ import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.floatingPanelBorder
+import com.hwb.aianswerer.ui.theme.floatingPanelBrush
 import kotlinx.coroutines.delay
 
 // ===== extracted from FloatingWindowContent.kt =====
@@ -157,13 +159,10 @@ internal fun RecordingResultCard(
 
     Box(
         Modifier
-            .shadow(12.dp, cardShape, spotColor = Color.Black.copy(alpha = 0.12f))
+            .shadow(12.dp, cardShape, spotColor = Color.Black.copy(alpha = if (t.isLight) 0.14f else 0.30f))
             .clip(cardShape)
-            .background(
-                if (t.isLight) Brush.verticalGradient(listOf(Color(0xFFF8F4F0), Color(0xFFF0EAE4)), endY = Float.POSITIVE_INFINITY)
-                else Brush.verticalGradient(listOf(Color(0xFF28202A), Color(0xFF201822)), endY = Float.POSITIVE_INFINITY)
-            )
-            .border(0.5.dp, t.ac.copy(alpha = if (t.isLight) 0.10f else 0.06f), cardShape)
+            .background(t.floatingPanelBrush())
+            .border(if (t.isLiquidGlass) 1.dp else 0.75.dp, t.floatingPanelBorder(), cardShape)
     ) {
         Column {
             // Header: title + copy all + page nav + close

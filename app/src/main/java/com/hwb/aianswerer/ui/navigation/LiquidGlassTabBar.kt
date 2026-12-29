@@ -100,9 +100,18 @@ internal fun LiquidGlassTabBar(
     val selectedIndex = tabs.indexOf(selectedTab).coerceAtLeast(0)
     val isLightTheme = t.isLight
     val accentColor = t.p
-    val containerColor =
-        if (isLightTheme) Color(0xFFFAFAFA).copy(0.4f)
-        else Color(0xFF121212).copy(0.4f)
+    val containerColor = when {
+        t.isLiquidGlass && isLightTheme -> Color.White.copy(alpha = 0.56f)
+        t.isLiquidGlass -> Color(0xFF0E1A2E).copy(alpha = 0.54f)
+        isLightTheme -> Color(0xFFFAFAFA).copy(alpha = 0.62f)
+        else -> Color(0xFF18181A).copy(alpha = 0.68f)
+    }
+    val pillIndicatorRestColor = when {
+        t.isLiquidGlass && isLightTheme -> t.p.copy(alpha = 0.13f)
+        t.isLiquidGlass -> Color.White.copy(alpha = 0.14f)
+        isLightTheme -> Color.Black.copy(alpha = 0.07f)
+        else -> Color.White.copy(alpha = 0.12f)
+    }
     val tabsBackdrop = rememberLayerBackdrop()
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
@@ -295,8 +304,7 @@ internal fun LiquidGlassTabBar(
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
                         drawRect(
-                            if (isLightTheme) Color.Black.copy(0.1f)
-                            else Color.White.copy(0.1f),
+                            pillIndicatorRestColor,
                             alpha = 1f - progress
                         )
                         drawRect(Color.Black.copy(alpha = 0.03f * progress))

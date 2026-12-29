@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,16 +69,33 @@ internal fun HomeHeroCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ksuRunning = isRunning && t.isMiuix
     val bgBrush = when {
-        isRunning -> Brush.linearGradient(listOf(Color(0xFF2D8A56), Color(0xFF4BB574)), Offset.Zero, Offset(900f, 360f))
-        !modelConfigured -> Brush.linearGradient(listOf(Color(0xFF7C7E85), Color(0xFF999BA3)), Offset.Zero, Offset(900f, 360f))
+        ksuRunning -> {
+            val mintBg = if (t.isLight) Color(0xFFDFFAE4) else Color(0xFF122D1E)
+            Brush.linearGradient(listOf(mintBg, mintBg))
+        }
+        isRunning -> Brush.linearGradient(listOf(Color(0xFF159B62), Color(0xFF34C484)), Offset.Zero, Offset(900f, 360f))
+        !modelConfigured -> {
+            val mutedA = if (t.isLight) Color(0xFF747982) else Color(0xFF2C2E33)
+            val mutedB = if (t.isLight) Color(0xFF8E939D) else Color(0xFF3A3D45)
+            Brush.linearGradient(listOf(mutedA, mutedB), Offset.Zero, Offset(900f, 360f))
+        }
+        t.isMiuix -> Brush.linearGradient(listOf(t.p, t.p), Offset.Zero, Offset(900f, 360f))
         else -> Brush.linearGradient(listOf(t.p, t.pe), Offset.Zero, Offset(900f, 360f))
     }
     val fg = when {
+        ksuRunning -> if (t.isLight) Color(0xFF0E2918) else Color(0xFFE6FCEF)
         isRunning || !modelConfigured -> Color.White
         else -> t.p.contrastOnColor()
     }
+    val iconTileBg = when {
+        ksuRunning -> if (t.isLight) Color(0xFF22C55E).copy(alpha = 0.22f) else Color(0xFF34D399).copy(alpha = 0.24f)
+        else -> fg.copy(alpha = 0.20f)
+    }
+    val iconFg = if (ksuRunning) (if (t.isLight) Color(0xFF15803D) else Color(0xFF4ADE80)) else fg
     val statusDotColor = when {
+        ksuRunning -> if (t.isLight) Color(0xFF22C55E) else Color(0xFF4ADE80)
         isRunning -> Color(0xFF7CF7A0)
         !modelConfigured -> Color(0xFFF87171)
         allPermissionsReady -> fg
@@ -89,14 +107,25 @@ internal fun HomeHeroCard(
         allPermissionsReady -> "就绪"
         else -> "待授权"
     }
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(if (t.isMiuix) 20.dp else 24.dp)
+    val heroShadow = when {
+        !modelConfigured && !isRunning -> 0.dp
+        t.isMiuix -> 0.dp
+        else -> 14.dp
+    }
+    val heroBorderMod = if (t.isLiquidGlass) {
+        Modifier.border(1.dp, Color.White.copy(alpha = 0.34f), shape)
+    } else {
+        Modifier
+    }
 
     Row(
         modifier
             .fillMaxWidth()
-            .shadow(if (!modelConfigured && !isRunning) 0.dp else 10.dp, shape, spotColor = Color.Black.copy(alpha = 0.22f))
+            .shadow(heroShadow, shape, ambientColor = t.p.copy(alpha = 0.32f), spotColor = t.p.copy(alpha = 0.38f))
             .clip(shape)
             .background(bgBrush)
+            .then(heroBorderMod)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -106,12 +135,12 @@ internal fun HomeHeroCard(
             Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(fg.copy(alpha = 0.20f)),
+                .background(iconTileBg),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = if (isRunning) "■" else "▶",
-                style = DW.TitleMedium.copy(color = fg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                style = DW.TitleMedium.copy(color = iconFg, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -163,7 +192,7 @@ internal fun HomePermissionCard(
         label = "permChev"
     )
     val warnBg = if (!readiness.allReady) t.warnColor().copy(alpha = 0.12f) else null
-    val border = if (!readiness.allReady) t.warnColor().copy(alpha = 0.36f) else t.hairlineBorder()
+    val border = if (!readiness.allReady) t.warnColor().copy(alpha = 0.36f) else null
 
     V19FlushCard(
         t = t,

@@ -52,6 +52,7 @@ import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import com.hwb.aianswerer.ui.theme.themeBackdrop
 
 // =============================================================================
 // Previews
@@ -74,16 +75,11 @@ fun AboutPage(
     val scrollState = rememberScrollState()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bgBrush = Brush.linearGradient(
-        listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
-        start = Offset.Zero,
-        end = Offset(1200f, 2400f)
-    )
 
     Column(
         Modifier
             .fillMaxSize()
-            .background(bgBrush)
+            .themeBackdrop(t)
     ) {
         // Subpage Top Bar
         Row(

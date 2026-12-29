@@ -34,6 +34,8 @@ import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.providers.ModelCapacityFormat
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.floatingPanelBorder
+import com.hwb.aianswerer.ui.theme.floatingPanelBrush
 
 /**
  * 手动填写模型弹窗 — 直接填写自定义模型 ID 与基础能力，
@@ -66,11 +68,8 @@ internal fun ManualAddModelDialog(
         ) {
             Column(
                 Modifier.clip(RoundedCornerShape(24.dp))
-                    .background(
-                        if (t.isLight) Brush.verticalGradient(listOf(Color(0xFFF8F4F0), Color(0xFFF0EAE4)), endY = Float.POSITIVE_INFINITY)
-                        else Brush.verticalGradient(listOf(Color(0xFF2A2030), Color(0xFF221A26)), endY = Float.POSITIVE_INFINITY)
-                    )
-                    .border(1.dp, if (t.isLight) Color(0xFFE0D8D0) else Color(0x40FFFFFF), RoundedCornerShape(24.dp))
+                    .background(t.floatingPanelBrush())
+                    .border(1.dp, t.floatingPanelBorder(), RoundedCornerShape(24.dp))
                     .padding(22.dp)
                     .verticalScroll(rememberScrollState())
             ) {
@@ -195,11 +194,8 @@ internal fun AddCustomProviderDialog(
         ) {
             Column(
                 Modifier.clip(RoundedCornerShape(24.dp))
-                    .background(
-                        if (t.isLight) Brush.verticalGradient(listOf(Color(0xFFF8F4F0), Color(0xFFF0EAE4)), endY = Float.POSITIVE_INFINITY)
-                        else Brush.verticalGradient(listOf(Color(0xFF2A2030), Color(0xFF221A26)), endY = Float.POSITIVE_INFINITY)
-                    )
-                    .border(1.dp, if (t.isLight) Color(0xFFE0D8D0) else Color(0x40FFFFFF), RoundedCornerShape(24.dp))
+                    .background(t.floatingPanelBrush())
+                    .border(1.dp, t.floatingPanelBorder(), RoundedCornerShape(24.dp))
                     .padding(22.dp)
             ) {
                 Text("新增自定义厂商", style = DW.TitleMedium.copy(color = t.ob))

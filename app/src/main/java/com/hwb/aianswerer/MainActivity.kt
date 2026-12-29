@@ -9,9 +9,13 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
@@ -148,6 +152,22 @@ class MainActivity : BaseActivity() {
 
         setContent {
             val t = sandboxTheme()
+            // 深浅色外观实时切换时同步更新系统状态栏与导航栏图标明暗
+            DisposableEffect(t.isLight) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (t.isLight) {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (t.isLight) {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    }
+                )
+                onDispose {}
+            }
             var lastSubpage by remember { mutableStateOf<MainSubpage?>(null) }
             if (activeSubpage != null) lastSubpage = activeSubpage
 
@@ -155,7 +175,8 @@ class MainActivity : BaseActivity() {
                 if (activeSubpage != null) activeSubpage = null
                 else onAppTabSelected(AppTab.HOME)
             }
-            Box(Modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalIsDarkMode provides !t.isLight) {
+                Box(Modifier.fillMaxSize()) {
                 AppTabsHost(t, appTab, { onAppTabSelected(it) }) { tab, bottomInset ->
                     when (tab) {
                         AppTab.HOME -> HomePage(
@@ -296,6 +317,7 @@ class MainActivity : BaseActivity() {
                         }
                     )
                 }
+            }
             }
         }
     }

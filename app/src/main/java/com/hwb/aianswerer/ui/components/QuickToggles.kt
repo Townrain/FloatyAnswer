@@ -25,6 +25,9 @@ import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.floatingPanelBorder
+import com.hwb.aianswerer.ui.theme.floatingPanelBottom
+import com.hwb.aianswerer.ui.theme.floatingPanelTop
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -45,27 +48,27 @@ internal data class QuickPanelVisual(
 
 /**
  * 为长按呼出的快捷功能条提供高不透明度、跨明暗第三方应用都清晰可读的视觉配色。
- * 与浮动答案卡片（AnswerCard）保持同一套暖浅/深紫高对比底板，避免在浅色或深色页面上隐形。
+ * 与浮动答案卡片（AnswerCard）保持同一套主题高对比底板，避免在浅色或深色页面上隐形。
  */
 internal fun resolveQuickPanelVisual(t: Th): QuickPanelVisual =
     if (t.isLight) {
         QuickPanelVisual(
-            panelTop = Color(0xFFF8F4F0).copy(alpha = 0.96f),
-            panelBottom = Color(0xFFF0EAE4).copy(alpha = 0.96f),
-            panelBorder = t.ac.copy(alpha = 0.32f),
-            idleBtnBg = Color(0xFFE7DFD7),
-            idleBtnBorder = t.ob.copy(alpha = 0.20f),
+            panelTop = t.floatingPanelTop(),
+            panelBottom = t.floatingPanelBottom(),
+            panelBorder = t.floatingPanelBorder(),
+            idleBtnBg = if (t.isLiquidGlass) Color(0xFFE4ECF8) else Color(0xFFECEDF1),
+            idleBtnBorder = t.ob.copy(alpha = 0.14f),
             idleIconTint = t.ob.copy(alpha = 0.88f),
-            enabledBorder = Color.White.copy(alpha = 0.40f),
+            enabledBorder = Color.White.copy(alpha = 0.45f),
             enabledIconTint = Color.White
         )
     } else {
         QuickPanelVisual(
-            panelTop = Color(0xFF28202A).copy(alpha = 0.96f),
-            panelBottom = Color(0xFF201822).copy(alpha = 0.96f),
-            panelBorder = Color.White.copy(alpha = 0.20f),
-            idleBtnBg = Color(0xFF3A3140),
-            idleBtnBorder = Color.White.copy(alpha = 0.20f),
+            panelTop = t.floatingPanelTop(),
+            panelBottom = t.floatingPanelBottom(),
+            panelBorder = t.floatingPanelBorder(),
+            idleBtnBg = if (t.isLiquidGlass) Color(0xFF1D2C45) else Color(0xFF2B2B2F),
+            idleBtnBorder = Color.White.copy(alpha = 0.18f),
             idleIconTint = Color.White.copy(alpha = 0.90f),
             enabledBorder = Color.White.copy(alpha = 0.35f),
             enabledIconTint = Color.White

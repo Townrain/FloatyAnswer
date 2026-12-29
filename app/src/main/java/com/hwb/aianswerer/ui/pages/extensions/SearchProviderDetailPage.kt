@@ -52,6 +52,7 @@ import com.hwb.aianswerer.ui.pages.models.ModelConfigField
 import com.hwb.aianswerer.ui.pages.models.ModelLinkButton
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.themeBackdrop
 import kotlinx.coroutines.launch
 
 @Composable
@@ -112,11 +113,6 @@ fun SearchProviderDetailPage(
     }
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val bgBrush = Brush.linearGradient(
-        listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
-        start = Offset.Zero,
-        end = Offset(1200f, 2400f)
-    )
 
     fun saveConfig(toastText: String? = null) {
         if (!isPreview) {
@@ -142,7 +138,7 @@ fun SearchProviderDetailPage(
         else -> "FREE"
     }
 
-    Column(Modifier.fillMaxSize().background(bgBrush)) {
+    Column(Modifier.fillMaxSize().themeBackdrop(t)) {
         ExtensionSubpageTopHeader(
             title = entry.name,
             checked = enabled,

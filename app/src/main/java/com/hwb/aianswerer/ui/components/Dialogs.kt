@@ -46,8 +46,8 @@ fun PremiumDialog(
     onDismissAction: (() -> Unit)? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
-    val isDark = LocalIsDarkMode.current
-    val density = LocalDensity.current.density
+    val t = sandboxTheme()
+    val cardShape = RoundedCornerShape(CardRadius)
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -57,24 +57,19 @@ fun PremiumDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(PremiumBgDark.copy(alpha = 0.50f))
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = if (t.isLight) 0.42f else 0.62f))
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }
                 ) { onDismiss() },
             contentAlignment = Alignment.Center
         ) {
-            // Card with enter animation
             Box(
                 modifier = Modifier
                     .fillMaxWidth(0.90f)
-                    .then(
-                        if (isDark) Modifier
-                            .clip(RoundedCornerShape(CardRadius))
-                            .background(GlassDarkBorder)
-                            .border(Spacing.xs / 8, GlassDarkBorder, RoundedCornerShape(CardRadius))
-                        else Modifier.glassOverlay(shape = RoundedCornerShape(CardRadius))
-                    )
+                    .clip(cardShape)
+                    .background(t.floatingPanelBrush())
+                    .border(1.dp, t.floatingPanelBorder(), cardShape)
                     .clickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() }
@@ -85,14 +80,14 @@ fun PremiumDialog(
                         text = title,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
-                        color = if (isDark) TextDarkPrimary else TextDark
+                        color = t.ob
                     )
                     if (message != null) {
                         Spacer(Modifier.height(Spacing.sm))
                         Text(
                             text = message,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = if (isDark) TextDarkSecondary else TextSecondary
+                            color = t.osv
                         )
                     }
                     if (content != null) {

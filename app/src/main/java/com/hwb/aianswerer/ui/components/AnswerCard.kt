@@ -55,6 +55,8 @@ import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.floatingPanelBorder
+import com.hwb.aianswerer.ui.theme.floatingPanelBrush
 import kotlinx.coroutines.delay
 
 // ===== extracted from FloatingWindowContent.kt =====
@@ -89,13 +91,10 @@ internal fun Card(
 
     Box(
         Modifier
-            .shadow(12.dp, shape, spotColor = Color.Black.copy(alpha = 0.12f))
+            .shadow(12.dp, shape, spotColor = Color.Black.copy(alpha = if (t.isLight) 0.14f else 0.30f))
             .clip(shape)
-            .background(
-                if (t.isLight) Brush.verticalGradient(listOf(Color(0xFFF8F4F0), Color(0xFFF0EAE4)), endY = Float.POSITIVE_INFINITY)
-                else Brush.verticalGradient(listOf(Color(0xFF28202A), Color(0xFF201822)), endY = Float.POSITIVE_INFINITY)
-            )
-            .border(0.5.dp, t.ac.copy(alpha = if (t.isLight) 0.10f else 0.06f), shape)
+            .background(t.floatingPanelBrush())
+            .border(if (t.isLiquidGlass) 1.dp else 0.75.dp, t.floatingPanelBorder(), shape)
     ) {
         Column {
             // Header
@@ -223,8 +222,13 @@ internal fun CloseBtn(t: com.hwb.aianswerer.ui.theme.Th, onClose: () -> Unit, is
 private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
     val sections = remember(text) { parseSections(text) }
     val bodyShape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = FWDims.cardCornerRadius, bottomEnd = FWDims.cardCornerRadius)
-    val bg = if (t.isLight) Color.White.copy(alpha = 0.75f) else Color.White.copy(alpha = 0.04f)
-    val border = if (t.isLight) t.ac.copy(alpha = 0.10f) else Color.White.copy(alpha = 0.05f)
+    val bg = when {
+        t.isLiquidGlass && t.isLight -> Color.White.copy(alpha = 0.68f)
+        t.isLiquidGlass -> Color.White.copy(alpha = 0.05f)
+        t.isLight -> Color(0xFFF7F7F9)
+        else -> Color.White.copy(alpha = 0.04f)
+    }
+    val border = t.floatingPanelBorder().copy(alpha = if (t.isLight) 0.5f else 0.35f)
 
     Box(
         Modifier.fillMaxWidth().clip(bodyShape).drawBehind {
@@ -250,18 +254,18 @@ private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
                 when {
                     sec.isAnswer -> {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF34C759).copy(alpha = 0.04f))
+                            .background(t.ok.copy(alpha = if (t.isLight) 0.08f else 0.12f))
                             .padding(start = 0.dp)) {
-                            Box(Modifier.width(4.dp).heightIn(min = 32.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF34C759)))
+                            Box(Modifier.width(4.dp).heightIn(min = 32.dp).clip(RoundedCornerShape(2.dp)).background(t.ok))
                             Spacer(Modifier.width(10.dp))
                             Text(sec.content, style = DW.BodyMedium.copy(fontWeight = FontWeight.SemiBold, color = t.ob), modifier = Modifier.weight(1f).padding(vertical = 10.dp))
                         }
                     }
                     sec.isExplanation -> {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(if (t.isLight) Color(0xFF6C5CE7).copy(alpha = 0.05f) else Color(0xFF6C5CE7).copy(alpha = 0.08f))
+                            .background(t.p.copy(alpha = if (t.isLight) 0.06f else 0.11f))
                             .padding(10.dp)) {
-                            Box(Modifier.width(3.dp).heightIn(min = 32.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF6C5CE7)))
+                            Box(Modifier.width(3.dp).heightIn(min = 32.dp).clip(RoundedCornerShape(2.dp)).background(t.p))
                             Spacer(Modifier.width(8.dp))
                             Text(sec.content, style = DW.LabelLarge.copy(color = t.osv), modifier = Modifier.weight(1f))
                         }
@@ -269,9 +273,10 @@ private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
                     else -> Column {
                         sec.content.split("\n").filter { it.isNotBlank() }.forEach { line ->
                             val ok = line.contains("✓") || line.contains("√")
+                            val neutralOptionBg = if (t.isLight) t.ob.copy(alpha = 0.045f) else Color.White.copy(alpha = 0.04f)
                             Box(Modifier.fillMaxWidth().padding(vertical = 1.5.dp).clip(RoundedCornerShape(10.dp))
-                                .background(if (ok) Color(0xFF34C759).copy(alpha = 0.07f) else if (t.isLight) Color(0xFFF0EDF5) else Color.White.copy(alpha = 0.03f))
-                                .then(if (ok) Modifier.border(0.5.dp, Color(0xFF34C759).copy(alpha = 0.12f), RoundedCornerShape(10.dp)) else Modifier)
+                                .background(if (ok) t.ok.copy(alpha = 0.10f) else neutralOptionBg)
+                                .then(if (ok) Modifier.border(0.5.dp, t.ok.copy(alpha = 0.22f), RoundedCornerShape(10.dp)) else Modifier)
                                 .padding(horizontal = 10.dp, vertical = 6.dp)) {
                                 Text(line.trim(), style = DW.LabelLarge.copy(fontWeight = if (ok) FontWeight.SemiBold else FontWeight.Normal, color = if (ok) t.ob else t.osv))
                             }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -28,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -42,6 +45,7 @@ import com.hwb.aianswerer.FloatingWindowService
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.hairlineBorder
+import com.hwb.aianswerer.ui.components.solidCardSurface
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
 import com.hwb.aianswerer.ui.navigation.LocalTabPageActive
@@ -196,8 +200,8 @@ fun SettingsPage(
                     Modifier
                         .size(34.dp)
                         .clip(CircleShape)
-                        .background(t.gt)
-                        .border(1.dp, t.hairlineBorder(), CircleShape)
+                        .background(if (t.isLiquidGlass) t.solidCardSurface() else t.gt)
+                        .border(1.dp, if (t.isLiquidGlass) t.gb else t.hairlineBorder(), CircleShape)
                         .clickable(onClick = onOpenAbout),
                     contentAlignment = Alignment.Center
                 ) {
@@ -230,9 +234,40 @@ fun SettingsPage(
 
 @Composable
 internal fun Sep(t: Th) {
-    HorizontalDivider(
-        color = t.hairlineBorder().copy(alpha = 0.75f),
-        thickness = 0.5.dp,
-        modifier = Modifier.padding(vertical = 2.dp)
-    )
+    if (t.isLiquidGlass) {
+        // CY Liquid Glass 柔和光学虹彩分割细线
+        val sheen = if (t.isLight) {
+            listOf(
+                Color.Transparent,
+                Color(0x88FFFFFF),
+                t.p.copy(alpha = 0.24f),
+                Color(0x557CE2FF),
+                Color(0x88FFFFFF),
+                Color.Transparent
+            )
+        } else {
+            listOf(
+                Color.Transparent,
+                Color(0x28FFFFFF),
+                t.p.copy(alpha = 0.34f),
+                Color(0x3866D9FF),
+                Color(0x28FFFFFF),
+                Color.Transparent
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 3.dp)
+                .height(1.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Brush.horizontalGradient(sheen))
+        )
+    } else {
+        HorizontalDivider(
+            color = t.hairlineBorder(),
+            thickness = 0.5.dp,
+            modifier = Modifier.padding(vertical = 2.dp)
+        )
+    }
 }

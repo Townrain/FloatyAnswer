@@ -56,8 +56,7 @@ class FloatingWindowServiceTest {
             every { AppConfig.init(any()) } just runs
             every { AppConfig.initSecurePrefs(any()) } just runs
             every { AppConfig.getLanguage() } returns AppConfig.LANGUAGE_ZH
-            every { AppConfig.getThemePresetId() } returns "deep_cream"
-            every { AppConfig.getCustomThemes() } returns ""
+            every { AppConfig.getThemePresetId() } returns AppConfig.DEFAULT_THEME_PRESET
             every { AppConfig.saveThemePresetId(any()) } just runs
 
             mockkObject(ProviderStorage)
