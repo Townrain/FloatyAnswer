@@ -2,6 +2,9 @@ package com.hwb.aianswerer.config
 
 import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.providers.ProviderConfigResolver
+import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.providers.ResolvedModelRoute
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 /**
  * API URL / Key / Model 配置
  */
@@ -20,14 +23,7 @@ internal object ApiConfig {
      * 获取API URL
      * @return API URL，优先返回BuildConfig配置，其次返回用户设置值，最后返回默认值
      */
-    fun getApiUrl(): String {
-        val stored = ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_API_URL, BuildConfig.API_URL) ?: ""
-        // If user hasn't explicitly set a custom URL, try provider system
-        if (stored == BuildConfig.API_URL || stored.isBlank()) {
-            return ProviderConfigResolver.resolveApiUrl() ?: stored
-        }
-        return stored
-    }
+    fun getApiUrl(): String = resolveRoute()?.apiUrl.orEmpty()
 
 
     /**
@@ -47,16 +43,13 @@ internal object ApiConfig {
      * 获取API Key（优先从加密存储读取，降级时从MMKV读取）
      * @return API Key，如果未配置则返回空字符串
      */
-    fun getApiKey(): String {
+    fun getApiKey(): String = resolveRoute()?.apiKey.orEmpty()
+
+    private fun readLegacyKey(): String {
         val prefs = ConfigStorage.getSecurePrefs()
         val stored = prefs?.getString(ConfigStorage.KEY_API_KEY, null)
             ?: ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_API_KEY, null)
-        val result = stored?.takeIf { it.isNotEmpty() } ?: ""
-        // If no API key set in old config, try provider system
-        if (result.isBlank()) {
-            return ProviderConfigResolver.resolveApiKey()
-        }
-        return result
+        return stored.orEmpty()
     }
 
     /**
@@ -73,6 +66,12 @@ internal object ApiConfig {
         ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_LLM_PROVIDER_ID, providerId.trim())
     }
 
+    @Synchronized
+    fun saveSelection(modelId: String, providerId: String) {
+        saveModelName(modelId.trim())
+        saveLlmProviderId(providerId)
+    }
+
     /**
      * 获取当前主推理模型所属厂商 ID（空字符串表示未指定，回退按模型名匹配）
      */
@@ -84,35 +83,40 @@ internal object ApiConfig {
      * 获取模型名称
      * @return 模型名称，优先返回BuildConfig配置，其次返回用户设置值，最后返回默认值
      */
-    fun getModelName(): String {
-        val stored = ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_MODEL_NAME, BuildConfig.API_MODEL) ?: ""
-        // If user hasn't explicitly set a model, try provider system
-        if (stored == BuildConfig.API_MODEL || stored.isBlank()) {
-            return ProviderConfigResolver.resolveModelName().ifEmpty { stored }
-        }
-        return stored
-    }
+    fun getModelName(): String = resolveRoute()?.modelId.orEmpty()
+
+    @Synchronized
+    fun readSelectedModel(): String =
+        ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_MODEL_NAME, BuildConfig.API_MODEL).orEmpty()
 
     /**
      * 验证API配置是否完整
      * @return true表示配置完整，false表示缺少必要配置
      */
-    fun isApiConfigValid(
-        url: String = getApiUrl(),
-        key: String = getApiKey(),
-        model: String = getModelName()
-    ): Boolean {
-        // 旧系统：检查 AppConfig 里的 api_url / api_key / model_name
-        if (url.isNotBlank() && key.isNotBlank() && model.isNotBlank() && url.startsWith("http")) return true
-        // 新系统：直接检查 ProviderStorage 里的用户配置
-        return try {
-            val result = ProviderConfigResolver.isAnyProviderConfigured()
-            android.util.Log.d("AppConfig", "isApiConfigValid: ProviderStorage check = $result")
-            result
-        } catch (e: Exception) {
-            android.util.Log.e("AppConfig", "isApiConfigValid: ProviderStorage check failed", e)
-            false
-        }
+    @Synchronized
+    fun resolveRoute(): ResolvedModelRoute? = runCatching {
+        val preferredId = getLlmProviderId()
+        ProviderConfigResolver.resolveLlmRoute(
+            providers = runCatching { ProviderStorage.getEnabledProvidersFromUserConfigs() }.getOrDefault(emptyList()),
+            modelId = readSelectedModel(),
+            preferredProviderId = preferredId,
+            legacyUrl = if (preferredId.isBlank()) {
+                ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_API_URL, BuildConfig.API_URL).orEmpty()
+            } else "",
+            legacyKey = if (preferredId.isBlank()) readLegacyKey() else ""
+        )
+    }.getOrNull()
+
+    fun isApiConfigValid(): Boolean = resolveRoute() != null
+
+    fun isApiConfigValid(url: String, key: String, model: String): Boolean {
+        val endpoint = url.trim().toHttpUrlOrNull() ?: return false
+        if (model.isBlank()) return false
+        if (key.isNotBlank()) return true
+        return resolveRoute()?.let {
+            it.providerType.equals("ollama", ignoreCase = true) &&
+                it.apiUrl == endpoint.toString() && it.modelId == model && it.apiKey.isBlank()
+        } == true
     }
 
     // ========== 并发答题设置相关 ==========

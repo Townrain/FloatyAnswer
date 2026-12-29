@@ -1,7 +1,9 @@
 package com.hwb.aianswerer
 
 import androidx.compose.runtime.mutableStateOf
+import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.utils.AppLog
 
 /**
@@ -12,9 +14,7 @@ import com.hwb.aianswerer.utils.AppLog
  */
 class SettingsService {
     val visionEnabled = mutableStateOf(AppConfig.isVisionEnabled())
-    val searchEnabled = mutableStateOf(
-        com.hwb.aianswerer.providers.WebSearchStorage.isSearchEnabled()
-    )
+    val searchEnabled = mutableStateOf(isWebSearchEnabled())
     val reasoningEnabled = mutableStateOf(AppConfig.getReasoningEffort() != null)
     val imageEnabled = mutableStateOf(false)  // TODO: 接入图片功能时改为从 AppConfig 读取
     val quickModes = mutableStateOf(AppConfig.getQuickModes())
@@ -32,8 +32,7 @@ class SettingsService {
     /** Re-read every setting from persistent storage and push to state holders. */
     fun refresh() {
         visionEnabled.value = AppConfig.isVisionEnabled()
-        searchEnabled.value =
-            com.hwb.aianswerer.providers.WebSearchStorage.isSearchEnabled()
+        searchEnabled.value = isWebSearchEnabled()
         reasoningEnabled.value = AppConfig.getReasoningEffort() != null
         stealthMode.value = AppConfig.isStealthModeEnabled()
         autoExpandAnswer.value = AppConfig.isAutoExpandAnswerEnabled()
@@ -46,4 +45,8 @@ class SettingsService {
         quickModes.value = AppConfig.getQuickModes()
         AppLog.d("SettingsService", "settings refreshed from app")
     }
+
+    private fun isWebSearchEnabled(): Boolean =
+        WebSearchSelection.isEnabled(WebSearchStorage.isSearchEnabled(), AppConfig.getWebSearchProvider()) &&
+            WebSearchStorage.getEnabledProviders().isNotEmpty()
 }

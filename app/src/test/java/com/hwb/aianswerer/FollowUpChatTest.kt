@@ -4,8 +4,7 @@ import com.google.gson.JsonParser
 import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.FollowUpTurn
-import com.hwb.aianswerer.providers.ProviderConfigResolver
-import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 import io.mockk.Runs
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -70,20 +69,11 @@ class FollowUpChatTest {
         val baseUrl = mockServer.url("/v1/chat/completions").toString()
 
         mockkObject(AppConfig)
-        every { AppConfig.getApiUrl() } returns baseUrl
-        every { AppConfig.getApiKey() } returns "test-api-key"
-        every { AppConfig.getModelName() } returns "test-model"
-        every { AppConfig.isApiConfigValid() } returns configValid
-        every { AppConfig.isApiConfigValid(any(), any(), any()) } returns configValid
+        val route = ResolvedModelRoute("provider", "Provider", "openai", baseUrl, "test-api-key", "test-model", false, false)
+        every { AppConfig.resolveLlmRoute() } returns route.takeIf { configValid }
         every { AppConfig.getLlmTemperature() } returns 0.6
         every { AppConfig.getReasoningEffort() } returns null
         every { AppConfig.getOutputLanguage() } returns outputLang
-
-        mockkObject(ProviderConfigResolver)
-        every { ProviderConfigResolver.resolveApiProvider() } returns null
-
-        mockkObject(ProviderStorage)
-        every { ProviderStorage.findModelConfig(any(), any()) } returns null
 
         mockkObject(MyApplication.Companion)
         every { MyApplication.getString(any<Int>()) } returns "mocked_error"
@@ -121,6 +111,9 @@ class FollowUpChatTest {
         val bodyStr = recorded.body.readUtf8()
         val reqJson = JsonParser.parseString(bodyStr).asJsonObject
 
+        assertEquals("/v1/chat/completions", recorded.path)
+        assertEquals("Bearer test-api-key", recorded.getHeader("Authorization"))
+        assertEquals("test-model", reqJson.get("model").asString)
         assertTrue("stream must be enabled", reqJson.get("stream").asBoolean)
         assertFalse("response_format must not be serialized", reqJson.has("response_format"))
         assertFalse("request must not force json_object", bodyStr.contains("json_object"))

@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -42,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -93,7 +95,8 @@ internal fun LiquidGlassTabBar(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
     backdrop: Backdrop,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    interactive: Boolean = true
 ) {
     val tabs = AppTab.entries
     val tabsCount = tabs.size
@@ -113,6 +116,8 @@ internal fun LiquidGlassTabBar(
         else -> Color.White.copy(alpha = 0.12f)
     }
     val tabsBackdrop = rememberLayerBackdrop()
+    val currentInteractionEnabled by rememberUpdatedState(interactive)
+    val currentOnSelectTab by rememberUpdatedState(onSelectTab)
 
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
         val density = LocalDensity.current
@@ -166,8 +171,11 @@ internal fun LiquidGlassTabBar(
                 .drop(1)
                 .collectLatest { index ->
                     dampedDragAnimation.animateToValue(index.toFloat())
-                    onSelectTab(tabs[index])
+                    if (currentInteractionEnabled) currentOnSelectTab(tabs[index])
                 }
+        }
+        LaunchedEffect(interactive, selectedIndex) {
+            if (!interactive) currentIndex = selectedIndex
         }
 
         val interactiveHighlight = remember(animationScope) {
@@ -208,7 +216,7 @@ internal fun LiquidGlassTabBar(
                 .padding(4f.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlassTabRowContent(t, selectedTab, onSelectTab)
+            GlassTabRowContent(t, selectedTab, onSelectTab, interactive = interactive)
         }
 
         CompositionLocalProvider(
@@ -266,8 +274,7 @@ internal fun LiquidGlassTabBar(
                         if (isLtr) dampedDragAnimation.value * tabWidth + panelOffset
                         else size.width - (dampedDragAnimation.value + 1f) * tabWidth + panelOffset
                 }
-                .then(interactiveHighlight.gestureModifier)
-                .then(dampedDragAnimation.modifier)
+                .then(if (interactive) interactiveHighlight.gestureModifier.then(dampedDragAnimation.modifier) else Modifier)
                 .drawBackdrop(
                     backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
                     shape = { CircleShape },
@@ -365,7 +372,7 @@ private fun RowScope.GlassTabRowContent(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = tab.label,
+                text = stringResource(tab.labelRes),
                 style = DW.LabelSmall.copy(
                     color = labelTint,
                     fontSize = 10.sp,

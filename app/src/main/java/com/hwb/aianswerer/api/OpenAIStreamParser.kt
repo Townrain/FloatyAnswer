@@ -5,6 +5,7 @@ import com.hwb.aianswerer.MyApplication
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.JsonUtil
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
@@ -90,7 +91,7 @@ internal object OpenAIStreamParser {
         val requestBody = requestJson.toRequestBody("application/json; charset=utf-8".toMediaType())
         return Request.Builder()
             .url(apiUrl)
-            .addHeader("Authorization", "Bearer $apiKey")
+            .apply { if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey") }
             .addHeader("Content-Type", "application/json")
             .post(requestBody)
             .build()
@@ -257,6 +258,8 @@ internal object OpenAIStreamParser {
     /**
      * 将 OkHttp 异步 Call 转换为可取消的挂起函数（非流式，用于连通性与并发诊断）。
      */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Suppress("DEPRECATION") // Keep the cancellation handler compatible with coroutines 1.7.
     suspend fun awaitCancellable(call: Call): Response =
         suspendCancellableCoroutine { cont ->
             cont.invokeOnCancellation {
@@ -275,7 +278,7 @@ internal object OpenAIStreamParser {
                 override fun onResponse(call: Call, response: Response) {
                     AppLog.net("API", "onResponse code=${response.code}")
                     if (!cont.isCancelled) {
-                        cont.resume(response)
+                        cont.resume(response) { response.close() }
                     } else {
                         AppLog.w("API", "onResponse but cont already cancelled")
                         response.close()

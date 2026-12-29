@@ -3,7 +3,40 @@
     <string name="app_name">FloatyAnswer</string>
 
     <!-- 主界面 -->
+    <string name="tab_home">首页</string>
+    <string name="tab_models">模型</string>
+    <string name="tab_extensions">扩展</string>
+    <string name="tab_settings">设置</string>
+    <string name="button_start_mode">开启答题模式</string>
+    <string name="button_start_mode_disabled">请先配置模型</string>
     <string name="button_stop_mode">退出答题模式</string>
+    <string name="home_action_start_short">开启</string>
+    <string name="home_action_stop_short">停止</string>
+    <string name="home_action_configure_short">配置</string>
+    <string name="home_status_running">运行中</string>
+    <string name="home_status_not_configured">未配置</string>
+    <string name="home_status_ready">就绪</string>
+    <string name="home_status_permission_required">待授权</string>
+    <string name="home_configure_model_hint">请前往「模型」页选择已配置的厂商和模型</string>
+    <string name="home_capture_shizuku_direct_vlm">Shizuku 直截 (降级 VLM)</string>
+    <string name="home_capture_shizuku_direct_ocr">Shizuku 直截 (降级 OCR)</string>
+    <string name="home_capture_shizuku_read_vlm">Shizuku 读屏优先 (降级 VLM)</string>
+    <string name="home_capture_shizuku_read_ocr">Shizuku 读屏优先 (降级 OCR)</string>
+    <string name="home_capture_accessibility">默认 · 屏幕读取</string>
+    <string name="home_capture_screenshot_vlm">默认 · 截图 (VLM)</string>
+    <string name="home_capture_screenshot_ocr">默认 · 截图 (OCR)</string>
+    <string name="home_same_model_answer">同模型直答</string>
+    <string name="models_vision_unavailable">暂不可用</string>
+    <string name="models_vision_disabled">已关闭</string>
+    <string name="models_vision_local_ocr">仅本地 OCR</string>
+    <string name="models_provider_configure">点击配置</string>
+    <string name="models_provider_ready">已就绪</string>
+    <string name="models_provider_key_required">待填 API Key</string>
+    <string name="models_provider_url_required">请填写有效的 Base URL</string>
+    <string name="models_provider_select_model">请选择模型</string>
+    <string name="home_availability_check_failed">自检未完成，请重试</string>
+    <string name="detail_pane_title">详情</string>
+    <string name="mcp_token_save_failed">无法保存 MCP 配置。若填写了令牌，请确认设备加密存储可用，或清空令牌后重试。</string>
     <string name="stop_confirm_title">停止答题</string>
     <string name="stop_confirm_message">确定要退出答题模式吗？悬浮窗和截图服务将停止。</string>
 
@@ -21,6 +54,7 @@
     <string name="float_toggle_reasoning_on">深度思考已启用</string>
     <string name="float_toggle_reasoning_off">深度思考已关闭</string>
     <string name="float_toggle_search_no_provider">请先在设置中启用至少一个搜索服务商</string>
+    <string name="float_toggle_search_select_provider">联网搜索已关闭，请先在首页选择搜索源</string>
 
     <!-- 悬浮窗卡片与按钮 -->
     <string name="float_answer_title">答案</string>

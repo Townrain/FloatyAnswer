@@ -1,8 +1,8 @@
 package com.hwb.aianswerer.api.search
 
 import com.hwb.aianswerer.config.AppConfig
-import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 import com.hwb.aianswerer.providers.WebSearchStorage
 import io.mockk.coEvery
 import io.mockk.every
@@ -30,7 +30,9 @@ class WebSearchToolExecutorTest {
         mockkObject(WebSearchStorage)
         mockkObject(AppConfig)
         mockkObject(WebSearchClientFactory)
-        mockkObject(ModelCapabilityChecker)
+        every { WebSearchStorage.isSearchEnabled() } returns true
+        every { AppConfig.getWebSearchProvider() } returns ""
+        every { AppConfig.resolveLlmRoute() } returns route(supportsTools = true)
     }
 
     @After
@@ -43,6 +45,11 @@ class WebSearchToolExecutorTest {
         url = "", requiresApiKey = true, requiresHost = false,
         supportsBasicAuth = false, websites = null,
         apiKey = apiKey, enabled = true
+    )
+
+    private fun route(supportsTools: Boolean) = ResolvedModelRoute(
+        "model-provider", "Model Provider", "openai", "https://model.example.com/v1/chat/completions",
+        "sk-model", "model", supportsTools, false
     )
 
     // ── execute ─────────────────────────────────────────────────────
@@ -124,8 +131,7 @@ class WebSearchToolExecutorTest {
     fun `tool mode inactive when model explicitly does not support function calling`() {
         every { WebSearchStorage.isSearchEnabled() } returns true
         every { WebSearchStorage.getEnabledProviders() } returns listOf(provider("tavily", "Tavily"))
-        every { AppConfig.getModelName() } returns "deepseek-r1-0528"
-        every { ModelCapabilityChecker.isFunctionCallingModel(any()) } returns false
+        every { AppConfig.resolveLlmRoute() } returns route(supportsTools = false)
         assertFalse(WebSearchToolExecutor.isToolModeActive())
     }
 
@@ -133,16 +139,14 @@ class WebSearchToolExecutorTest {
     fun `tool mode active when all conditions met`() {
         every { WebSearchStorage.isSearchEnabled() } returns true
         every { WebSearchStorage.getEnabledProviders() } returns listOf(provider("tavily", "Tavily"))
-        every { AppConfig.getModelName() } returns "deepseek-chat"
-        every { ModelCapabilityChecker.isFunctionCallingModel(any()) } returns true
         assertTrue(WebSearchToolExecutor.isToolModeActive())
     }
 
     @Test
-    fun `tool mode active for unknown model name (defaults to supported)`() {
+    fun `tool mode inactive without a resolved model route`() {
         every { WebSearchStorage.isSearchEnabled() } returns true
         every { WebSearchStorage.getEnabledProviders() } returns listOf(provider("tavily", "Tavily"))
-        every { AppConfig.getModelName() } returns ""
-        assertTrue(WebSearchToolExecutor.isToolModeActive())
+        every { AppConfig.resolveLlmRoute() } returns null
+        assertFalse(WebSearchToolExecutor.isToolModeActive())
     }
 }

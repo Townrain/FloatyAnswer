@@ -259,6 +259,45 @@ class CaptureHandlerShizukuTest {
     }
 
     @Test
+    fun `Shizuku multi-image collection keeps text-only material without a question`() = runBlocking {
+        val material = "第一段阅读材料讲述了地球和月球的形成过程。"
+        every { cb.isImageCollecting() } returns true
+        every { cb.beginImageCapture() } returns 123L
+        every { pipeline.looksLikeQuestion(material) } returns false
+        coEvery { shizukuReader.readScreen("com.hwb.aianswerer", null) } returns ShizukuScreenReadResult(
+            status = ScreenReadStatus.OK,
+            text = material
+        )
+
+        createHandler().handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { cb.onImageText(material, 123L) }
+        coVerify(exactly = 0) { shizukuBackend.captureScreen() }
+    }
+
+    @Test
+    fun `Shizuku multi-image collection still takes a screenshot for incomplete text`() = runBlocking {
+        val material = "这段阅读材料只读到了最后一句。"
+        every { cb.isImageCollecting() } returns true
+        every { cb.beginImageCapture() } returns 123L
+        every { pipeline.looksLikeQuestion(material) } returns false
+        coEvery { shizukuReader.readScreen("com.hwb.aianswerer", null) } returns ShizukuScreenReadResult(
+            status = ScreenReadStatus.OK,
+            text = material,
+            textSelectionIncomplete = true
+        )
+        coEvery { shizukuBackend.captureScreen() } returns bitmap
+
+        createHandler().handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { shizukuBackend.captureScreen() }
+        verify(exactly = 1) { cb.onImageBitmap(bitmap, 123L) }
+        verify(exactly = 0) { cb.onImageText(any(), any()) }
+    }
+
+    @Test
     fun `Shizuku image collection mode falls back to silent screenshot when image detected`() = runBlocking {
         every { cb.isImageCollecting() } returns true
         coEvery { shizukuReader.readScreen("com.hwb.aianswerer", null) } returns ShizukuScreenReadResult(

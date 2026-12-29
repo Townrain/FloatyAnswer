@@ -42,7 +42,8 @@ import kotlin.coroutines.resumeWithException
  */
 class ScreenCaptureManager(
     private val context: Context,
-    private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT }
+    private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
+    private val onReadinessChanged: (Boolean) -> Unit = {}
 ) : ScreenCaptureBackend {
 
     internal data class DisplaySpec(
@@ -51,7 +52,33 @@ class ScreenCaptureManager(
         val densityDpi: Int
     )
 
+    private val projectionLock = Any()
+
+    @Volatile
     private var mediaProjection: MediaProjection? = null
+
+    private fun updateMediaProjection(next: MediaProjection?) {
+        synchronized(projectionLock) {
+            val previouslyReady = mediaProjection != null
+            mediaProjection = next
+            if (previouslyReady != (next != null)) onReadinessChanged(next != null)
+        }
+    }
+
+    private fun clearMediaProjectionIfSame(expected: MediaProjection): Boolean =
+        synchronized(projectionLock) {
+            if (mediaProjection !== expected) return false
+            mediaProjection = null
+            onReadinessChanged(false)
+            true
+        }
+
+    private fun takeMediaProjection(): MediaProjection? = synchronized(projectionLock) {
+        val taken = mediaProjection
+        mediaProjection = null
+        if (taken != null) onReadinessChanged(false)
+        taken
+    }
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var virtualDisplayWidth: Int = 0
@@ -103,7 +130,7 @@ class ScreenCaptureManager(
             AppLog.w("CAP", "Android 14+ MediaProjection token 已消费，不能复用，需要重新授权")
             savedResultCode = null
             savedData = null
-            mediaProjection = null
+            updateMediaProjection(null)
             return
         }
 
@@ -124,30 +151,30 @@ class ScreenCaptureManager(
             val projection = projectionManager.getMediaProjection(resultCode, data)
             if (projection == null) {
                 AppLog.e("CAP", "getMediaProjection 返回 null，权限可能已失效")
-                mediaProjection = null
+                updateMediaProjection(null)
                 return
             }
-            mediaProjection = projection.also {
-                // 注册回调以管理资源（Android 14+ 强制要求先 registerCallback 再 createVirtualDisplay）
-                it.registerCallback(object : MediaProjection.Callback() {
-                    override fun onStop() {
-                        super.onStop()
-                        AppLog.w("CAP", "MediaProjection onStop fired")
-                        mediaProjection = null
-                        cleanUpVirtualDisplay()
-                    }
+            // 注册回调以管理资源（Android 14+ 强制要求先 registerCallback 再 createVirtualDisplay）
+            projection.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    super.onStop()
+                    // 旧投影的异步回调不得清除已经重新授权的新投影。
+                    if (!clearMediaProjectionIfSame(projection)) return
+                    AppLog.w("CAP", "MediaProjection onStop fired")
+                    cleanUpVirtualDisplay()
+                }
 
-                    override fun onCapturedContentResize(width: Int, height: Int) {
-                        super.onCapturedContentResize(width, height)
-                        AppLog.d("CAP", "MediaProjection onCapturedContentResize: ${width}x$height")
-                    }
-                }, Handler(Looper.getMainLooper()))
-            }
+                override fun onCapturedContentResize(width: Int, height: Int) {
+                    super.onCapturedContentResize(width, height)
+                    AppLog.d("CAP", "MediaProjection onCapturedContentResize: ${width}x$height")
+                }
+            }, Handler(Looper.getMainLooper()))
+            updateMediaProjection(projection)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             AppLog.e("CAP", "创建MediaProjection失败", e)
-            mediaProjection = null
+            updateMediaProjection(null)
         }
     }
 
@@ -244,9 +271,10 @@ class ScreenCaptureManager(
             virtualDisplayDensity = spec.densityDpi
         } catch (e: RuntimeException) {
             reader.close()
-            cleanUpVirtualDisplay()
-            mediaProjection?.stop()
-            mediaProjection = null
+            if (clearMediaProjectionIfSame(projection)) {
+                cleanUpVirtualDisplay()
+            }
+            projection.stop()
             throw Exception("截图权限已失效，请在主页重新授权截图权限", e)
         }
     }
@@ -413,8 +441,7 @@ class ScreenCaptureManager(
      */
     fun release() {
         cleanUpVirtualDisplay()
-        mediaProjection?.stop()
-        mediaProjection = null
+        takeMediaProjection()?.stop()
     }
 
     /**

@@ -1,8 +1,8 @@
 package com.hwb.aianswerer.api.diagnostics
 
 import com.hwb.aianswerer.mcp.McpServerConfig
-import com.hwb.aianswerer.providers.LocalProviderConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 
 enum class AvailabilityCheckId {
     ENVIRONMENT,
@@ -52,18 +52,14 @@ data class AvailabilityReport(
 /**
  * 全链路可用性检查的不可变输入快照（纯数据，便于单测，不反向依赖 UI 层）。
  */
-data class AvailabilitySnapshot(
+internal data class AvailabilitySnapshot(
     val missingPermissionTitles: List<String>,
     val readyPermissionCount: Int,
     val totalPermissionCount: Int,
-    val enabledProviders: List<LocalProviderConfig>,
-    val llmModelId: String,
-    val llmProviderId: String,
-    val legacyLlmUrl: String,
-    val legacyLlmKey: String,
-    val visionEnabled: Boolean,
-    val vlmModelId: String,
-    val vlmProviderId: String,
+    val llmTarget: ResolvedModelRoute?,
+    val visionRequested: Boolean,
+    val vlmTarget: ResolvedModelRoute?,
+    val visionJsonMode: Boolean,
     val outputLanguage: String,
     val searchGlobalEnabled: Boolean,
     val selectedSearchName: String,
@@ -71,21 +67,3 @@ data class AvailabilitySnapshot(
     val enabledMcpServers: List<McpServerConfig>,
     val mcpClientReady: Boolean
 )
-
-/**
- * 解析后的模型探测目标。
- */
-data class ResolvedModelTarget(
-    val providerName: String,
-    val providerType: String,
-    val apiHost: String,
-    val apiKey: String,
-    val modelId: String,
-    val supportsTools: Boolean,
-    val isLegacyStandalone: Boolean = false
-)
-
-internal sealed class ModelTargetResolution {
-    data class Ready(val target: ResolvedModelTarget) : ModelTargetResolution()
-    data class Missing(val badge: String, val detail: String) : ModelTargetResolution()
-}

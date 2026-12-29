@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,13 +50,14 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.hwb.aianswerer.BuildConfig
+import com.hwb.aianswerer.R
+import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpServerStorage
 import com.hwb.aianswerer.mcp.McpToolPolicy
-import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.WebSearchProviderEntry
 import com.hwb.aianswerer.providers.WebSearchProviders
 import com.hwb.aianswerer.providers.WebSearchStorage
@@ -123,7 +125,7 @@ fun ExtensionsPage(
     var searchGlobalEnabled by remember { mutableStateOf(if (isPreview) true else WebSearchStorage.isSearchEnabled()) }
     var defaultSearchName by remember { mutableStateOf(if (isPreview) "Tavily" else AppConfig.getWebSearchProvider()) }
     var toolPolicy by remember { mutableStateOf(if (isPreview) McpToolPolicy.AUTO else McpServerStorage.getToolPolicy()) }
-    var currentModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getModelName()) }
+    var currentRoute by remember { mutableStateOf(if (isPreview) null else AppConfig.resolveLlmRoute()) }
     var searchRows by remember { mutableStateOf<List<SearchRowModel>>(emptyList()) }
     var mcpServers by remember { mutableStateOf<List<McpServerConfig>>(emptyList()) }
     var scopeFilter by rememberSaveable { mutableStateOf(ExtScope.ALL) }
@@ -139,7 +141,7 @@ fun ExtensionsPage(
         searchGlobalEnabled = WebSearchStorage.isSearchEnabled()
         defaultSearchName = AppConfig.getWebSearchProvider()
         toolPolicy = McpServerStorage.getToolPolicy()
-        currentModel = AppConfig.getModelName()
+        currentRoute = AppConfig.resolveLlmRoute()
         searchRows = WebSearchProviders.PROVIDERS.map { entry ->
             val cfg = WebSearchStorage.getUserConfig(entry.id)
             val credOk = when {
@@ -197,7 +199,8 @@ fun ExtensionsPage(
     val visibleSearch = if (scopeFilter == ExtScope.ENABLED) searchRows.filter { it.enabled } else searchRows
     val visibleMcp = if (scopeFilter == ExtScope.ENABLED) mcpServers.filter { it.enabled } else mcpServers
 
-    val modelSupportsTools = currentModel.isBlank() || ModelCapabilityChecker.isFunctionCallingModel(currentModel)
+    val currentModel = if (isPreview) "deepseek-flash" else currentRoute?.modelId.orEmpty()
+    val modelSupportsTools = isPreview || currentRoute?.supportsTools == true
     val mcpClientReady = McpRegistry.isClientReady()
 
     Box(Modifier.fillMaxSize()) {
@@ -228,7 +231,17 @@ fun ExtensionsPage(
                             t = t,
                             onCheckedChange = { enabled ->
                                 searchGlobalEnabled = enabled
-                                writeConfig { WebSearchStorage.saveSearchEnabled(enabled) }
+                                val restoredName = if (enabled) {
+                                    WebSearchSelection.restoredProviderName(
+                                        defaultSearchName,
+                                        searchRows.filter { it.enabled }.map { it.entry.name }
+                                    )
+                                } else null
+                                if (restoredName != null) defaultSearchName = restoredName
+                                writeConfig {
+                                    if (restoredName != null) AppConfig.saveWebSearchProvider(restoredName)
+                                    WebSearchStorage.saveSearchEnabled(enabled)
+                                }
                             }
                         )
                     }
@@ -255,7 +268,8 @@ fun ExtensionsPage(
                         )
                     } else {
                         V19WarnBanner(
-                            text = "当前主模型 $currentModel 不支持 Tools，联网搜索与 MCP 扩展将被自动旁路",
+                            text = if (currentModel.isBlank()) "请先配置主模型"
+                            else "当前主模型 $currentModel 不支持 Tools，联网搜索与 MCP 扩展将被自动旁路",
                             tone = BadgeTone.WARN,
                             t = t
                         )
@@ -385,7 +399,7 @@ fun ExtensionsPage(
                                             val saved = WebSearchStorage.getUserConfig(row.entry.id)
                                             writeConfig {
                                                 WebSearchStorage.saveUserConfig(row.entry.id, saved.copy(enabled = enable))
-                                                if (enable && defaultSearchName.isBlank()) {
+                                                if (enable && (defaultSearchName.isBlank() || defaultSearchName == WebSearchSelection.DISABLED_PROVIDER)) {
                                                     AppConfig.saveWebSearchProvider(row.entry.name)
                                                 }
                                             }
@@ -538,7 +552,7 @@ fun ExtensionsPage(
 
         CollapsingTopAppBar(
             t = t,
-            title = "扩展",
+            title = stringResource(R.string.tab_extensions),
             subtitle = "管理联网搜索源与通用 MCP 扩展能力",
             state = topBarState,
             backdrop = topBackdrop,
@@ -553,7 +567,7 @@ fun ExtensionsPage(
                 onSave = { name, transport, endpoint, token ->
                     val newId = "mcp_${System.currentTimeMillis()}"
                     if (!isPreview) {
-                        McpServerStorage.saveServer(
+                        val saved = McpServerStorage.saveServer(
                             McpServerConfig(
                                 id = newId,
                                 name = name,
@@ -563,6 +577,10 @@ fun ExtensionsPage(
                                 enabled = true
                             )
                         )
+                        if (!saved) {
+                            Toast.makeText(context, R.string.mcp_token_save_failed, Toast.LENGTH_LONG).show()
+                            return@AddMcpServerSheet
+                        }
                         reloadAll()
                         Toast.makeText(context, "已保存 MCP 配置：$name", Toast.LENGTH_SHORT).show()
                     }

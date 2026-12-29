@@ -19,7 +19,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 工程防护：
  * - 仅收窄豁免 `Landroid/view/View;`、`Landroid/view/ViewRootImpl;`、`Landroid/view/SurfaceControl`，
  *   避免全局 `"L"` 放开隐藏 API；
- * - API < 31 或反射在部分定制 ROM 失效时静默降级，不崩溃。
+ * - API < 31 或反射在部分定制 ROM 失效时，窗口仍由调用方设置的 FLAG_SECURE 保护。
  */
 object AntiScreenshotHelper {
     private const val TAG = "AntiScreenshot"

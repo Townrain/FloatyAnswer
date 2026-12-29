@@ -10,7 +10,7 @@ package com.hwb.aianswerer.models
 private val CHOICE_PREFIX = Regex(
     """^\s*(?:(?:(?:参考|标准|正确|最佳|最终|本题)?答案\s*(?:应该是|应该为|应当是|应当为|应为|应是|应该|应当|是|为|应)?\s*[：:]?\s*(?:选择题|选择|选项|选)?\s*[：:]?)|(?:(?:正确)?\s*(?:应该|应当|应|本题|故|所以|因此)?\s*(?:选择题|选择|选项|选)\s*(?:应该是|应该为|应当是|应当为|应为|应是|应该|应当|是|为|应)?\s*[：:]?))\s*"""
 )
-private val ENGLISH_AND = Regex("""\s+(?:and|AND)\s+""")
+private val ENGLISH_AND = Regex("""(?:[,，、]\s*|\s+)and\s+""", RegexOption.IGNORE_CASE)
 
 /**
  * 选项字母只认 A-H：可避免把 DNA 里的 N 等无关字母算进来。
@@ -62,7 +62,7 @@ fun buildAutoCopyText(answers: List<AIAnswer>): String =
 
 private fun extractChoiceLetters(text: String): String? {
     var candidate = stripChoicePrefix(text).ifEmpty { text }
-    // 英文连接词不是选项字母：先归一为分隔符，避免 "A and C" 被当成 AANDC。
+    // 一并归一英文连接词前的可选逗号，避免 "A, C, and E" 产生两个相邻分隔符。
     candidate = ENGLISH_AND.replace(candidate, "、")
     candidate = stripTrailingQualifier(candidate)
 

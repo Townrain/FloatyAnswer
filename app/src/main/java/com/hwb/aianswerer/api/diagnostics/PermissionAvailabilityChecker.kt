@@ -3,7 +3,7 @@ package com.hwb.aianswerer.api.diagnostics
 /**
  * 运行环境与系统权限可用性检测器（纯逻辑，不直接依赖 Android Context）。
  */
-object PermissionAvailabilityChecker {
+internal object PermissionAvailabilityChecker {
 
     fun check(snapshot: AvailabilitySnapshot): AvailabilityCheckItem {
         return if (snapshot.missingPermissionTitles.isEmpty()) {

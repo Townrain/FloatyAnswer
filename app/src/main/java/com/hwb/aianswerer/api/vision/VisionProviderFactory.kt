@@ -1,8 +1,6 @@
 package com.hwb.aianswerer.api.vision
 
 import com.hwb.aianswerer.config.AppConfig
-import com.hwb.aianswerer.providers.ProviderStorage
-import com.hwb.aianswerer.utils.AppLog
 
 /**
  * 视觉模型 Provider 工厂
@@ -38,35 +36,9 @@ object VisionProviderFactory {
      * @return VisionProvider 或 null（如果视觉过滤未启用）
      */
     fun create(): VisionProvider? {
-        if (!AppConfig.isVisionEnabled()) return null
-
-        val providerId = AppConfig.getVisionProviderId()
-
-        return when (providerId) {
-            "openai_compat", "custom" -> {
-                val visionModel = AppConfig.getVisionModelName()
-                val activeProviderId = com.hwb.aianswerer.providers.ProviderConfigResolver.resolveVisionProvider()?.id
-                val modelOverride = ProviderStorage.findModelConfig(visionModel, activeProviderId)
-                val config = OpenAIVisionConfig(
-                    baseUrl = AppConfig.getVisionBaseUrl(),
-                    apiKey = AppConfig.getVisionApiKey(),
-                    modelName = visionModel,
-                    temperature = modelOverride?.temperature ?: AppConfig.getVisionTemperature(),
-                    maxTokens = modelOverride?.maxTokens ?: AppConfig.getVisionMaxTokens(),
-                    useJsonMode = AppConfig.getVisionJsonMode(),
-                )
-                OpenAIVisionProvider.getInstance(config)
-            }
-            else -> {
-                AppLog.w("未知 VisionProvider: $providerId，降级为 OpenAI 兼容")
-                val config = OpenAIVisionConfig(
-                    baseUrl = AppConfig.getVisionBaseUrl(),
-                    apiKey = AppConfig.getVisionApiKey(),
-                    modelName = AppConfig.getVisionModelName(),
-                )
-                OpenAIVisionProvider.getInstance(config)
-            }
-        }
+        if (!AppConfig.isVisionRequested()) return null
+        val config = OpenAIVisionConfig.fromAppConfig() ?: return null
+        return OpenAIVisionProvider.getInstance(config)
     }
 
     /**

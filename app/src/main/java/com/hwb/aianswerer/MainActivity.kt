@@ -20,13 +20,20 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
@@ -37,10 +44,13 @@ import com.hwb.aianswerer.ui.dialogs.LanguageSelectionDialog
 import com.hwb.aianswerer.ui.dialogs.ModelSetupReminderDialog
 import com.hwb.aianswerer.ui.navigation.AppTab
 import com.hwb.aianswerer.ui.navigation.AppTabsHost
+import com.hwb.aianswerer.ui.navigation.isolateTabPageWhenInactive
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import com.hwb.aianswerer.ui.pages.AboutPage
 import com.hwb.aianswerer.ui.pages.ExtensionsPage
 import com.hwb.aianswerer.ui.pages.HomePage
@@ -71,6 +81,27 @@ private sealed interface MainSubpage {
     data class ProviderDetail(val providerId: String) : MainSubpage
     data class SearchDetail(val searchProviderId: String) : MainSubpage
     data class McpDetail(val mcpServerId: String) : MainSubpage
+}
+
+@Composable
+private fun DetailFocusPane(page: MainSubpage?, content: @Composable () -> Unit) {
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    val title = stringResource(R.string.detail_pane_title)
+    LaunchedEffect(page) {
+        if (page != null) {
+            focusManager.clearFocus(force = true)
+            withFrameNanos { }
+            focusRequester.requestFocus()
+        }
+    }
+    Box(
+        Modifier.fillMaxSize()
+            .isolateTabPageWhenInactive(page == null)
+            .semantics { paneTitle = title }
+            .focusRequester(focusRequester)
+            .focusGroup()
+    ) { content() }
 }
 
 class MainActivity : BaseActivity() {
@@ -171,13 +202,15 @@ class MainActivity : BaseActivity() {
             var lastSubpage by remember { mutableStateOf<MainSubpage?>(null) }
             if (activeSubpage != null) lastSubpage = activeSubpage
 
-            BackHandler(enabled = activeSubpage != null || appTab != AppTab.HOME) {
+            val subpageVisibility = updateTransition(activeSubpage != null, label = "Main subpage")
+            val tabsCovered = subpageVisibility.currentState || subpageVisibility.targetState || subpageVisibility.isRunning
+            BackHandler(enabled = tabsCovered || appTab != AppTab.HOME) {
                 if (activeSubpage != null) activeSubpage = null
-                else onAppTabSelected(AppTab.HOME)
+                else if (!tabsCovered) onAppTabSelected(AppTab.HOME)
             }
             CompositionLocalProvider(LocalIsDarkMode provides !t.isLight) {
                 Box(Modifier.fillMaxSize()) {
-                AppTabsHost(t, appTab, { onAppTabSelected(it) }) { tab, bottomInset ->
+                AppTabsHost(t, appTab, { onAppTabSelected(it) }, coveredByDetail = tabsCovered) { tab, bottomInset ->
                     when (tab) {
                         AppTab.HOME -> HomePage(
                             t = t,
@@ -216,12 +249,13 @@ class MainActivity : BaseActivity() {
                 }
 
                 // Unified full-screen slide-in subpage stack (covers bottom liquid glass tab bar cleanly)
-                AnimatedVisibility(
-                    visible = activeSubpage != null,
+                subpageVisibility.AnimatedVisibility(
+                    visible = { it },
                     enter = slideInHorizontally(initialOffsetX = { it }),
                     exit = slideOutHorizontally(targetOffsetX = { it })
                 ) {
-                    when (val page = activeSubpage ?: lastSubpage) {
+                    DetailFocusPane(activeSubpage) {
+                      when (val page = activeSubpage ?: lastSubpage) {
                         is MainSubpage.About -> AboutPage(
                             t = t,
                             onBack = { activeSubpage = null }
@@ -242,6 +276,7 @@ class MainActivity : BaseActivity() {
                             onBack = { activeSubpage = null }
                         )
                         null -> Unit
+                      }
                     }
                 }
 

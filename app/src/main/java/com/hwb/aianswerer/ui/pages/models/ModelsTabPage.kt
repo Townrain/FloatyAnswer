@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,10 +53,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.hwb.aianswerer.BuildConfig
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.models.ModelCapabilityChecker
+import com.hwb.aianswerer.providers.LocalProviderConfig
 import com.hwb.aianswerer.providers.ProviderCatalogPolicy
+import com.hwb.aianswerer.providers.ProviderConfigResolver
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.providers.ProviderSyncManager
 import com.hwb.aianswerer.ui.components.BadgeTone
@@ -86,6 +90,25 @@ import com.hwb.aianswerer.ui.theme.Themed
 import kotlinx.coroutines.launch
 
 private enum class ModelsScope { ENABLED, CATALOG }
+
+internal fun ProviderState.toRoutingProviderConfig(
+    catalogModels: List<com.hwb.aianswerer.providers.ModelEntry> = emptyList()
+): LocalProviderConfig = LocalProviderConfig(
+    id = def.id,
+    name = def.name,
+    type = providerTypeToCode(def.type),
+    apiHost = customHost.ifBlank { def.apiHost },
+    anthropicApiHost = null,
+    models = catalogModels,
+    websites = null,
+    apiKey = apiKey,
+    enabled = enabled,
+    selectedModels = selectedModels,
+    modelConfigs = modelConfigs
+)
+
+internal fun ProviderState.isUsableForModelRouting(): Boolean =
+    ProviderConfigResolver.isProviderUsable(toRoutingProviderConfig())
 
 /**
  * 纯过滤函数：支持按「已启用 / 厂商库」筛选，以及按厂商名、厂商 ID 或模型 ID 模糊检索（便于单测）。
@@ -144,11 +167,27 @@ fun ModelsTabPage(
     var routeSheet by remember { mutableStateOf<ModelsRouteSheet?>(null) }
     var showAddProviderDialog by remember { mutableStateOf(false) }
 
-    var llmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getModelName()) }
-    var llmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else AppConfig.getLlmProviderId()) }
-    var vlmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getVisionModelName()) }
-    var vlmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else AppConfig.getVlmProviderId()) }
-    var visionEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
+    val initialLlm = remember { if (isPreview) null else AppConfig.resolveLlmRoute() }
+    val initialVlm = remember { if (isPreview) null else AppConfig.resolveVlmRoute() }
+    var llmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else initialLlm?.modelId.orEmpty()) }
+    var llmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else initialLlm?.providerId.orEmpty()) }
+    var vlmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else initialVlm?.modelId.orEmpty()) }
+    var vlmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else initialVlm?.providerId.orEmpty()) }
+    var visionRequested by remember { mutableStateOf(isPreview || AppConfig.isVisionRequested()) }
+    var sameRuntimeTarget by remember {
+        mutableStateOf(initialVlm != null && initialLlm?.hasSameTarget(initialVlm) == true)
+    }
+
+    fun refreshActiveRoutes() {
+        val llm = AppConfig.resolveLlmRoute()
+        val vlm = AppConfig.resolveVlmRoute()
+        llmModel = llm?.modelId.orEmpty()
+        llmProviderId = llm?.providerId.orEmpty()
+        vlmModel = vlm?.modelId.orEmpty()
+        vlmProviderId = vlm?.providerId.orEmpty()
+        visionRequested = AppConfig.isVisionRequested()
+        sameRuntimeTarget = vlm != null && llm?.hasSameTarget(vlm) == true
+    }
 
     fun reloadFromStorage() {
         if (isPreview) return
@@ -156,11 +195,7 @@ fun ModelsTabPage(
         providers.clear()
         providers.addAll(refreshed)
         catalogMeta = try { ProviderStorage.getProviderData() } catch (_: Exception) { null }
-        llmModel = AppConfig.getModelName()
-        llmProviderId = AppConfig.getLlmProviderId()
-        vlmModel = AppConfig.getVisionModelName()
-        vlmProviderId = AppConfig.getVlmProviderId()
-        visionEnabled = AppConfig.isVisionEnabled()
+        refreshActiveRoutes()
         handledRevision.intValue = ConfigRevision.current
     }
 
@@ -196,13 +231,13 @@ fun ModelsTabPage(
 
     val allRoutableModels = remember(providerSnapshot, isPreview) {
         providerSnapshot
-            .filter { it.enabled }
+            .filter { if (isPreview) it.enabled else it.isUsableForModelRouting() }
             .flatMap { ps ->
                 ps.selectedModels.filter { it.isNotBlank() }.map { mid ->
                     val cfg = ps.modelConfigs[mid]
-                    val isVis = cfg?.inputModalities?.takeIf { it.isNotEmpty() }
-                        ?.any { it.equals("image", ignoreCase = true) }
-                        ?: ModelCapabilityChecker.isVisionModel(mid)
+                    val isVis = ModelCapabilityChecker.supportsVision(
+                        mid, cfg, ProviderStorage.findCatalogModel(mid, ps.def.id)
+                    )
                     RoutableModel(
                         providerId = ps.def.id,
                         providerName = ps.def.name,
@@ -216,16 +251,22 @@ fun ModelsTabPage(
     val visionRoutableModels = remember(allRoutableModels) { allRoutableModels.filter { it.isVision } }
 
     val activeLlm = allRoutableModels.firstOrNull {
-        it.modelId == llmModel && (llmProviderId.isBlank() || it.providerId == llmProviderId)
-    } ?: allRoutableModels.firstOrNull { it.modelId == llmModel } ?: allRoutableModels.firstOrNull()
+        it.modelId == llmModel && it.providerId == llmProviderId
+    } ?: llmModel.takeIf { it.isNotBlank() && llmProviderId.isBlank() }?.let {
+        RoutableModel("", "自定义配置", it, isVision = false)
+    }
 
-    val activeVlm = if (!visionEnabled || visionRoutableModels.isEmpty()) null
+    val activeVlm = if (!visionRequested) null
     else visionRoutableModels.firstOrNull {
-        it.modelId == vlmModel && (vlmProviderId.isBlank() || it.providerId == vlmProviderId)
-    } ?: visionRoutableModels.firstOrNull { it.modelId == vlmModel } ?: visionRoutableModels.firstOrNull()
+        it.modelId == vlmModel && it.providerId == vlmProviderId
+    } ?: vlmModel.takeIf { it.isNotBlank() && vlmProviderId.isBlank() }?.let {
+        RoutableModel("", "自定义配置", it, isVision = true)
+    }
 
-    val sameDirect = activeLlm != null && activeVlm != null &&
-        activeLlm.modelId == activeVlm.modelId && activeLlm.providerId == activeVlm.providerId
+    val sameDirect = visionRequested && if (isPreview) {
+        activeLlm != null && activeVlm != null &&
+            activeLlm.modelId == activeVlm.modelId && activeLlm.providerId == activeVlm.providerId
+    } else sameRuntimeTarget
 
     val listState = rememberLazyListState()
     val dummyScroll = androidx.compose.foundation.rememberScrollState()
@@ -272,7 +313,7 @@ fun ModelsTabPage(
                                     "当前生效路由",
                                     style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                 )
-                                if (sameDirect) V19MicroBadge("同模型直答", t, tone = BadgeTone.OK)
+                                if (sameDirect) V19MicroBadge(stringResource(R.string.home_same_model_answer), t, tone = BadgeTone.OK)
                             }
                             val isSyncing = catalogSync is CatalogSyncState.Checking
                             Row(
@@ -328,11 +369,13 @@ fun ModelsTabPage(
                             )
                             V19SelectionTile(
                                 topLabel = "视觉 VLM",
-                                value = activeVlm?.modelId ?: "已关闭",
-                                subtitle = activeVlm?.providerName ?: "仅本地 OCR",
+                                value = activeVlm?.modelId ?: stringResource(
+                                    if (visionRequested) R.string.models_vision_unavailable else R.string.models_vision_disabled
+                                ),
+                                subtitle = activeVlm?.providerName ?: stringResource(R.string.models_vision_local_ocr),
                                 t = t,
                                 onClick = {
-                                    if (visionRoutableModels.isNotEmpty()) routeSheet = ModelsRouteSheet.VLM
+                                    if (visionRequested || visionRoutableModels.isNotEmpty()) routeSheet = ModelsRouteSheet.VLM
                                     else scopeFilter = ModelsScope.CATALOG
                                 },
                                 modifier = Modifier.weight(1f).fillMaxHeight()
@@ -437,7 +480,18 @@ fun ModelsTabPage(
                     items(items = filtered, key = { it.def.id }) { ps ->
                         val isLegacy = ProviderCatalogPolicy.isExcluded(ps.def.id)
                         val hasKey = ps.apiKey.isNotBlank() || ps.def.type == ModelProviderType.OLLAMA
-                        val ready = ps.enabled && hasKey && ps.selectedModels.isNotEmpty()
+                        val hasSelectedModel = ps.selectedModels.any(String::isNotBlank)
+                        val usable = ps.isUsableForModelRouting()
+                        val ready = usable && hasSelectedModel
+                        val status = stringResource(
+                            when {
+                                !ps.enabled -> R.string.models_provider_configure
+                                ready -> R.string.models_provider_ready
+                                !hasKey -> R.string.models_provider_key_required
+                                !usable -> R.string.models_provider_url_required
+                                else -> R.string.models_provider_select_model
+                            }
+                        )
                         V19Card(t = t, cornerRadius = 17.dp, contentPadding = 12.dp) {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -500,14 +554,10 @@ fun ModelsTabPage(
                                                 if (ps.def.availableModels.isNotEmpty()) {
                                                     append(" / ${ps.def.availableModels.size} 模型")
                                                 }
-                                                if (ps.enabled) {
-                                                    append(if (hasKey) " · 已就绪" else " · 待填 Key")
-                                                } else {
-                                                    append(" · 点击配置")
-                                                }
+                                                append(" · ").append(status)
                                             },
                                             style = DW.LabelSmall.copy(
-                                                color = if (ps.enabled && !hasKey) t.ac else t.osv,
+                                                color = if (ps.enabled && !ready) t.ac else t.osv,
                                                 fontFamily = FontFamily.Monospace,
                                                 fontSize = 10.sp
                                             ),
@@ -565,7 +615,7 @@ fun ModelsTabPage(
 
         CollapsingTopAppBar(
             t = t,
-            title = "模型",
+            title = stringResource(R.string.tab_models),
             subtitle = "配置厂商密钥、拉取模型并一键指派主/视槽位",
             state = topBarState,
             backdrop = topBackdrop,
@@ -581,27 +631,27 @@ fun ModelsTabPage(
             visionRoutableModels = visionRoutableModels,
             activeLlm = activeLlm,
             activeVlm = activeVlm,
-            visionEnabled = visionEnabled,
+            visionEnabled = visionRequested,
             onSelectLlm = { rm ->
                 llmModel = rm.modelId
                 llmProviderId = rm.providerId
                 writeConfig {
-                    AppConfig.saveModelName(rm.modelId)
-                    AppConfig.saveLlmProviderId(rm.providerId)
+                    AppConfig.saveLlmSelection(rm.modelId, rm.providerId)
+                    refreshActiveRoutes()
                 }
             },
             onDisableVlm = {
-                visionEnabled = false
+                visionRequested = false
                 writeConfig { AppConfig.saveVisionEnabled(false) }
             },
             onSelectVlm = { rm ->
                 vlmModel = rm.modelId
                 vlmProviderId = rm.providerId
-                visionEnabled = true
+                visionRequested = true
                 writeConfig {
-                    AppConfig.saveVisionModelName(rm.modelId)
-                    AppConfig.saveVlmProviderId(rm.providerId)
+                    AppConfig.saveVlmSelection(rm.modelId, rm.providerId)
                     AppConfig.saveVisionEnabled(true)
+                    refreshActiveRoutes()
                 }
             },
             onDismiss = { routeSheet = null }

@@ -1,8 +1,8 @@
 package com.hwb.aianswerer.config
 
-import com.hwb.aianswerer.models.ModelCapabilityChecker
-import com.hwb.aianswerer.providers.LocalProviderConfig
 import com.hwb.aianswerer.providers.ProviderConfigResolver
+import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 /**
  * Vision / VLM 视觉模型配置
  */
@@ -10,71 +10,29 @@ internal object VisionConfig {
 
     // ========== 视觉模型统一配置 ==========
 
-    /**
-     * 是否启用视觉过滤
-     */
-    fun isVisionEnabled(): Boolean {
-        // 必须先有明确选中且可用的视觉模型。旧实现仅凭文本厂商回退出的 URL/Key
-        // 就默认开启，导致只配置文本模型时也可能向该厂商发送截图。
-        if (!isVisionConfigValid()) return false
-        return ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_VISION_ENABLED, true)
-    }
+    fun isVisionEnabled(): Boolean = isVisionRequested() && resolveRoute() != null
 
-    /**
-     * 检查视觉模型配置是否完整可用：
-     * 1. 用户显式保存过视觉模型，且该模型具备图片输入能力；
-     * 2. 模型归属于一个已启用且已配置 Key 的厂商，或旧配置里完整保存了独立的 URL + Key；
-     * 3. 最终解析出的 URL / Key / 模型名非空，且不会把文本厂商的地址/密钥拼接给视觉模型。
-     */
-    fun isVisionConfigValid(): Boolean = try {
-        val storedModel = readStoredVisionModelName().orEmpty()
-        val provider = ProviderConfigResolver.resolveVisionProvider()
-        val providerBaseUrl = if (provider != null) ProviderConfigResolver.resolveVisionBaseUrl() else ""
-        isVisionSelectionUsable(
-            storedModel = storedModel,
-            storedBaseUrl = readStoredVisionBaseUrl(),
-            storedApiKey = readStoredVisionApiKey(),
-            provider = provider,
-            providerBaseUrl = providerBaseUrl,
-            isVisionCapable = ModelCapabilityChecker.isVisionModel(storedModel)
+    fun isVisionRequested(): Boolean = runCatching {
+        ConfigStorage.requireMmkv().decodeBool(
+            ConfigStorage.KEY_VISION_ENABLED,
+            !readSelectedModel().isNullOrBlank()
         )
-    } catch (_: Exception) {
-        false
-    }
+    }.getOrDefault(false)
 
-    /** 纯函数校验，便于单元测试覆盖“只配置文本模型”等边界。 */
-    internal fun isVisionSelectionUsable(
-        storedModel: String,
-        storedBaseUrl: String,
-        storedApiKey: String,
-        provider: LocalProviderConfig?,
-        providerBaseUrl: String,
-        isVisionCapable: Boolean
-    ): Boolean {
-        val model = storedModel.trim()
-        val baseUrl = storedBaseUrl.trim()
-        val apiKey = storedApiKey.trim()
-        if (model.isEmpty() || !isVisionCapable) return false
+    fun isVisionConfigValid(): Boolean = resolveRoute() != null
 
-        val providerOwnsModel = provider != null &&
-            provider.enabled &&
-            provider.apiKey.isNotBlank() &&
-            provider.apiHost.isNotBlank() &&
-            provider.selectedModels.any { it.equals(model, ignoreCase = true) }
-        val hasStandaloneConfig = baseUrl.isNotBlank() && apiKey.isNotBlank()
-        if (!providerOwnsModel && !hasStandaloneConfig) return false
-
-        // 只保存了旧配置的一部分时，必须与当前视觉模型所属厂商一致，避免混用别家的地址/密钥。
-        if (providerOwnsModel && (baseUrl.isBlank() || apiKey.isBlank())) {
-            if (baseUrl.isNotBlank() &&
-                normalizeChatEndpoint(baseUrl) != normalizeChatEndpoint(providerBaseUrl)) return false
-            if (apiKey.isNotBlank() && apiKey != provider.apiKey) return false
-        }
-
-        val effectiveUrl = if (baseUrl.isNotBlank()) baseUrl else providerBaseUrl
-        val effectiveKey = if (apiKey.isNotBlank()) apiKey else provider?.apiKey.orEmpty()
-        return effectiveUrl.isNotBlank() && effectiveKey.isNotBlank()
-    }
+    @Synchronized
+    fun resolveRoute(): ResolvedModelRoute? = runCatching {
+        val modelId = readSelectedModel()?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val preferredId = getVlmProviderId()
+        ProviderConfigResolver.resolveVlmRoute(
+            providers = runCatching { ProviderStorage.getEnabledProvidersFromUserConfigs() }.getOrDefault(emptyList()),
+            modelId = modelId,
+            preferredProviderId = preferredId,
+            legacyUrl = if (preferredId.isBlank()) readStoredVisionBaseUrl() else "",
+            legacyKey = if (preferredId.isBlank()) readStoredVisionApiKey() else ""
+        )
+    }.getOrNull()
 
     /**
      * 保存视觉过滤启用状态
@@ -100,12 +58,7 @@ internal object VisionConfig {
     /**
      * 获取视觉模型 API 地址
      */
-    fun getVisionBaseUrl(): String {
-        val saved = readStoredVisionBaseUrl()
-        if (!saved.isNullOrBlank()) return saved
-        // Fallback to provider system — resolve by vision model name
-        return ProviderConfigResolver.resolveVisionBaseUrl()
-    }
+    fun getVisionBaseUrl(): String = resolveRoute()?.apiUrl.orEmpty()
 
     /**
      * 保存视觉模型 API 地址
@@ -117,12 +70,7 @@ internal object VisionConfig {
     /**
      * 获取视觉模型 API Key（加密存储）
      */
-    fun getVisionApiKey(): String {
-        val result = readStoredVisionApiKey()
-        if (result.isNotBlank()) return result
-        // Fallback to provider system
-        return ProviderConfigResolver.resolveVisionApiKey()
-    }
+    fun getVisionApiKey(): String = resolveRoute()?.apiKey.orEmpty()
 
     /**
      * 保存视觉模型 API Key（加密存储）
@@ -139,12 +87,7 @@ internal object VisionConfig {
     /**
      * 获取视觉模型名称
      */
-    fun getVisionModelName(): String {
-        val saved = readStoredVisionModelName()
-        if (!saved.isNullOrBlank()) return saved
-        // Fallback to provider default metadata
-        return ProviderConfigResolver.resolveVisionModelName()
-    }
+    fun getVisionModelName(): String = resolveRoute()?.modelId.orEmpty()
 
     /**
      * 保存视觉模型名称
@@ -158,6 +101,12 @@ internal object VisionConfig {
      */
     fun saveVlmProviderId(providerId: String) {
         ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_VLM_PROVIDER_ID, providerId.trim())
+    }
+
+    @Synchronized
+    fun saveSelection(modelId: String, providerId: String) {
+        saveVisionModelName(modelId.trim())
+        saveVlmProviderId(providerId)
     }
 
     /**
@@ -212,64 +161,22 @@ internal object VisionConfig {
     /**
      * 一键重置视觉模型配置到当前 Provider 默认值
      */
+    @Synchronized
     fun resetVisionToProviderDefaults() {
-        saveVisionBaseUrl(ProviderConfigResolver.resolveVisionDefaultBaseUrl())
-        saveVisionModelName(ProviderConfigResolver.resolveVisionDefaultModel())
+        val providerId = getVisionProviderId()
+        saveVisionBaseUrl(ProviderConfigResolver.defaultVisionBaseUrl(providerId))
+        saveSelection(ProviderConfigResolver.defaultVisionModel(providerId), "")
     }
 
     /**
-     * 判断当前视觉模型与语言模型是否指向完全相同的后端、密钥与模型 ID。
-     * 为 true 且开启视觉功能时，可直接单次多模态直答，避免“VLM 提字 → 再转发同一 LLM 答题”的双重往返。
+     * 同一端点、凭据与模型 ID 可使用单次多模态直答。
      */
-    fun isSameModelAsLlm(): Boolean = try {
-        isVisionConfigValid() && isSameModelConfig(
-            llmUrl = ApiConfig.getApiUrl(),
-            llmKey = ApiConfig.getApiKey(),
-            llmModel = ApiConfig.getModelName(),
-            visionUrl = getVisionBaseUrl(),
-            visionKey = getVisionApiKey(),
-            visionModel = getVisionModelName()
-        )
-    } catch (_: Exception) {
-        false
+    fun isSameModelAsLlm(): Boolean {
+        val vision = resolveRoute() ?: return false
+        return ApiConfig.resolveRoute()?.hasSameTarget(vision) == true
     }
 
-    internal fun normalizeChatEndpoint(url: String): String {
-        val trimmed = url.trim().trimEnd('/')
-        if (trimmed.isEmpty()) return ""
-        return when {
-            trimmed.endsWith("/chat/completions", ignoreCase = true) -> trimmed.lowercase()
-            trimmed.matches(Regex(".*/v\\d+\\w*(?:/openai)?$", RegexOption.IGNORE_CASE)) ->
-                "${trimmed.lowercase()}/chat/completions"
-            else -> "${trimmed.lowercase()}/v1/chat/completions"
-        }
-    }
-
-    internal fun isSameModelConfig(
-        llmUrl: String,
-        llmKey: String,
-        llmModel: String,
-        visionUrl: String,
-        visionKey: String,
-        visionModel: String
-    ): Boolean {
-        val normLlmModel = llmModel.trim()
-        val normVisionModel = visionModel.trim()
-        if (normLlmModel.isEmpty() || normVisionModel.isEmpty()) return false
-        if (!normLlmModel.equals(normVisionModel, ignoreCase = true)) return false
-
-        val normLlmUrl = normalizeChatEndpoint(llmUrl)
-        val normVisionUrl = normalizeChatEndpoint(visionUrl)
-        if (normLlmUrl.isEmpty() || normVisionUrl.isEmpty()) return false
-        if (normLlmUrl != normVisionUrl) return false
-
-        val normLlmKey = llmKey.trim()
-        val normVisionKey = visionKey.trim()
-        if (normLlmKey.isEmpty() || normVisionKey.isEmpty()) return false
-        return normLlmKey == normVisionKey
-    }
-
-    private fun readStoredVisionModelName(): String? =
+    fun readSelectedModel(): String? =
         ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, null)
 
     private fun readStoredVisionBaseUrl(): String =

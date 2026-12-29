@@ -67,6 +67,13 @@ class AnswerCopyFormatterTest {
     }
 
     @Test
+    fun `English option lists accept an Oxford comma and mixed-case conjunction`() {
+        assertEquals("ACE", answer("A, C, and E", "multiple choice").toPureCopyAnswer())
+        assertEquals("ACE", answer("A, C, And E are correct.", "multiple choice").toPureCopyAnswer())
+        assertEquals("AC", answer("A And C", "multiple choice").toPureCopyAnswer())
+    }
+
+    @Test
     fun `选择题提取不到字母时原样保留`() {
         assertEquals("正确", answer("正确").toPureCopyAnswer())
         assertEquals("Apple", answer("Apple").toPureCopyAnswer())

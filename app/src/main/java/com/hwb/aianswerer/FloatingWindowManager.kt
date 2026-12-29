@@ -32,7 +32,7 @@ class FloatingWindowManager(
     val windowManager: WindowManager =
         context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
 
-    /** Android 12+ 优先采用 SurfaceControl.setSkipScreenshot，避免与 FLAG_SECURE 叠加出黑块 */
+    /** Android 12+ 可尝试让系统直接省略悬浮层。截屏保护始终由 FLAG_SECURE 提供。 */
     val usesSkipScreenshotForStealth: Boolean
         get() = AntiScreenshotHelper.isSupported(sdkIntProvider())
 
@@ -98,9 +98,8 @@ class FloatingWindowManager(
         isStealth: Boolean
     ): WindowManager.LayoutParams {
         val density = context.resources.displayMetrics.density
-        // Android 12+ 改用 setSkipScreenshot（在 attach 后施加），避免与 FLAG_SECURE 叠加出现黑块；
-        // Android 10–11 保留原有 FLAG_SECURE 降级保护。
-        val secureFlag = if (isStealth && !usesSkipScreenshotForStealth) WindowManager.LayoutParams.FLAG_SECURE else 0
+        // SurfaceControl 可能尚未就绪或被系统替换。布局必须从首次挂载起就受保护。
+        val secureFlag = if (isStealth) WindowManager.LayoutParams.FLAG_SECURE else 0
 
         if (windowId == WindowId.E) {
             val eFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -174,6 +173,7 @@ class FloatingWindowManager(
         applySkipScreenshot: Boolean = false
     ) {
         // 先 addView 成功后赋值，避免 addView 失败后字段残留导致状态不一致（S4）
+        if (applySkipScreenshot) params.flags = params.flags or WindowManager.LayoutParams.FLAG_SECURE
         windowManager.addView(view, params)
         val target = slot(id)
         target.view = view
@@ -356,18 +356,16 @@ class FloatingWindowManager(
 
     /**
      * 统一的悬浮窗防截屏隐藏切换：
-     * - Android 12+：清除 FLAG_SECURE（防黑块）并对每个已挂载窗口调用 setSkipScreenshot(enabled)
-     * - Android 10–11：回退到 FLAG_SECURE
+     * FLAG_SECURE 随窗口保留，保护刚挂载或 Surface 更换期间的内容。
+     * Android 12+ 另行尝试 setSkipScreenshot，以便支持的设备从截图中直接省略悬浮层。
      */
     fun setAllStealthProtection(enabled: Boolean) {
+        setAllFlagSecure(enabled)
         if (usesSkipScreenshotForStealth) {
-            setAllFlagSecure(false)
             slots.values.forEach { target ->
                 val view = target.view ?: return@forEach
                 skipScreenshotApplier(view, enabled)
             }
-        } else {
-            setAllFlagSecure(enabled)
         }
     }
 

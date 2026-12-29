@@ -162,7 +162,7 @@ internal class ShizukuCaptureFlow(
             return false
         }
 
-        val screenText = tryReadScreenTextForBatch()
+        val screenText = tryReadScreenTextForBatch(requireQuestion = false)
         if (screenText != null) {
             callbacks.setCaptureInProgress(false)
             if (!callbacks.isImageCollecting()) return false
@@ -185,7 +185,7 @@ internal class ShizukuCaptureFlow(
         return true
     }
 
-    private suspend fun tryReadScreenTextForBatch(): String? {
+    private suspend fun tryReadScreenTextForBatch(requireQuestion: Boolean = true): String? {
         val cropMode = callbacks.getCropMode() ?: AppConfig.CROP_MODE_FULL
         val skipReason = ShizukuScreenReadAdvisor.shouldSkipScreenRead(
             forceVision = AppConfig.isShizukuForceVisionEnabled(),
@@ -203,7 +203,8 @@ internal class ShizukuCaptureFlow(
             looksLikeQuestion = { pipeline.looksLikeQuestion(it) },
             vlmEnabled = callbacks.isVisionEnabled(),
             vlmConfigured = AppConfig.isVisionConfigValid(),
-            outputLanguage = AppConfig.getOutputLanguage()
+            outputLanguage = AppConfig.getOutputLanguage(),
+            requireQuestion = requireQuestion
         )
         return (decision as? ShizukuScreenReadAdvisor.Decision.UseScreenText)?.text
     }
@@ -254,8 +255,8 @@ internal class ShizukuCaptureFlow(
                 backend.captureScreen()
             }
         } finally {
-            callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
             if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
+            callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
             callbacks.setCaptureInProgress(false)
         }
     }

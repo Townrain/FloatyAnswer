@@ -1,237 +1,134 @@
 package com.hwb.aianswerer.providers
 
-import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.api.vision.VisionProviderFactory
-import com.hwb.aianswerer.config.ConfigStorage
-import com.tencent.mmkv.MMKV
+import com.hwb.aianswerer.models.ModelCapabilityChecker
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-/**
- * Centralizes fallback resolution logic for API/Vision config methods,
- * keeping cross-layer dependencies (providers, api) out of the config files.
- */
-object ProviderConfigResolver {
+internal data class ResolvedModelRoute(
+    val providerId: String,
+    val providerName: String,
+    val providerType: String,
+    val apiUrl: String,
+    val apiKey: String,
+    val modelId: String,
+    val supportsTools: Boolean,
+    val supportsVision: Boolean,
+    val modelConfig: CustomModelConfig? = null
+) {
+    fun hasSameTarget(other: ResolvedModelRoute): Boolean =
+        apiUrl == other.apiUrl && apiKey == other.apiKey && modelId == other.modelId
 
-    // ============================================================
-    //  API (LLM) fallback resolution
-    // ============================================================
+    override fun toString(): String =
+        "ResolvedModelRoute(providerId=$providerId, modelId=$modelId)"
+}
 
-    private fun isCompleteProvider(p: LocalProviderConfig): Boolean =
-        p.apiHost.isNotBlank() && (p.apiKey.isNotBlank() || p.type.equals("ollama", ignoreCase = true))
+/** Resolves the provider and model as one route, keeping endpoint, credentials and overrides together. */
+internal object ProviderConfigResolver {
 
-    /**
-     * Find the enabled provider that owns the currently selected model.
-     * Prefers explicitly persisted [ConfigStorage.KEY_LLM_PROVIDER_ID] when valid and owning [modelName],
-     * eliminating cross-provider ambiguity when multiple providers enable the same model ID.
-     * Falls back to the first enabled provider if no match.
-     */
-    fun resolveApiProvider(): LocalProviderConfig? {
-        return try {
-            val modelName = readRawModelName()
-            val preferredProviderId = readRawLlmProviderId()
-            val mergedProviders = ProviderStorage.getMergedProviders()
-                .filter { it.enabled && (it.apiKey.isNotBlank() || it.type.equals("ollama", ignoreCase = true)) }
-            val userConfigs = ProviderStorage.getEnabledProvidersFromUserConfigs()
-
-            if (modelName.isNotBlank()) {
-                // 1. 优先精确匹配已记录的 llmProviderId（解决同名模型跨厂商歧义）
-                if (preferredProviderId.isNotBlank()) {
-                    val preferredUser = userConfigs.firstOrNull {
-                        it.id == preferredProviderId && it.selectedModels.contains(modelName)
-                    }
-                    if (preferredUser != null) {
-                        val resolvedPreferred = mergedProviders.firstOrNull { it.id == preferredUser.id }
-                            ?: preferredUser.takeIf { isCompleteProvider(it) }
-                        if (resolvedPreferred != null) return resolvedPreferred
-                    }
-                }
-
-                val target = userConfigs.firstOrNull { it.selectedModels.contains(modelName) }
-                if (target != null) {
-                    // 目标厂商配置完整时直接用
-                    val resolved = mergedProviders.firstOrNull { it.id == target.id }
-                        ?: target.takeIf { isCompleteProvider(it) }
-                    if (resolved != null) return resolved
-                    // 目标厂商不完整时，只允许回退到同样持有该模型的有效厂商（兼容内置目录与自定义厂商）：
-                    // 否则会拿别的厂商的 Host/Key 去请求一个它并未选择的模型
-                    mergedProviders.firstOrNull { it.selectedModels.contains(modelName) }
-                        ?.let { return it }
-                    userConfigs.firstOrNull {
-                        it.selectedModels.contains(modelName) && isCompleteProvider(it)
-                    }?.let { return it }
-                    return null
-                }
-            }
-            mergedProviders.firstOrNull()
-                ?: userConfigs.firstOrNull { isCompleteProvider(it) }
-        } catch (_: Exception) { null }
-    }
-
-    /**
-     * Resolve API URL from the first enabled provider in the provider system.
-     * @return resolved URL or null if no provider is available
-     */
-    fun resolveApiUrl(): String? {
-        return try {
-            val provider = resolveApiProvider() ?: return null
-            val host = provider.apiHost.trimEnd('/')
-            when {
-                host.endsWith("/chat/completions") -> host
-                host.matches(Regex(".*/v\\d+\\w*(?:/openai)?$")) -> "$host/chat/completions"
-                else -> "$host/v1/chat/completions"
-            }
-        } catch (_: Exception) { null }
-    }
-
-    /**
-     * Resolve API Key from the first enabled provider in the provider system.
-     * @return API Key or empty string
-     */
-    fun resolveApiKey(): String {
-        return try {
-            resolveApiProvider()?.apiKey ?: ""
-        } catch (_: Exception) { "" }
-    }
-
-    /**
-     * Resolve the selected model using the same provider as the API URL and key.
-     * @return model name or empty string
-     */
-    fun resolveModelName(): String {
-        return try {
-            val provider = resolveApiProvider() ?: return ""
-            val modelName = readRawModelName()
-            modelName.takeIf { it in provider.selectedModels }
-                ?: provider.selectedModels.firstOrNull() ?: ""
-        } catch (_: Exception) { "" }
-    }
-
-    /**
-     * Delegate to ProviderStorage to check if any provider is configured.
-     */
-    fun isAnyProviderConfigured(): Boolean {
-        return try {
-            ProviderStorage.isAnyProviderConfigured()
-        } catch (e: Exception) {
-            false
+    fun resolveLlmRoute(
+        providers: List<LocalProviderConfig>,
+        modelId: String,
+        preferredProviderId: String,
+        legacyUrl: String,
+        legacyKey: String
+    ): ResolvedModelRoute? {
+        // Legacy standalone settings are a separate route. An explicit provider selection supersedes them.
+        if (preferredProviderId.isBlank()) {
+            standaloneRoute(modelId, legacyUrl, legacyKey)?.let { return it }
         }
+
+        val usable = providers.filter { isProviderUsable(it) && it.selectedModels.any(String::isNotBlank) }
+        val selected = if (preferredProviderId.isNotBlank()) {
+            // A pinned provider is also the user-approved data destination.
+            usable.firstOrNull { it.id == preferredProviderId }
+        } else {
+            usable.firstOrNull { modelId in it.selectedModels } ?: usable.firstOrNull()
+        } ?: return null
+        val effectiveModel = modelId.takeIf { it.isNotBlank() && it in selected.selectedModels }
+            ?: selected.selectedModels.first { it.isNotBlank() }
+        return providerRoute(selected, effectiveModel)
     }
 
-    // ============================================================
-    //  Vision fallback resolution
-    // ============================================================
-
-    /**
-     * Find the enabled provider whose selectedModels match the current vision model name.
-     * Prefers explicitly persisted [ConfigStorage.KEY_VLM_PROVIDER_ID] when valid and owning [visionModel].
-     * Falls back to the first enabled provider if no match.
-     */
-    fun resolveVisionProvider(): LocalProviderConfig? {
-        return try {
-            val visionModel = readRawVisionModelName()
-            val preferredVlmId = readRawVlmProviderId()
-            val userConfigs = ProviderStorage.getEnabledProvidersFromUserConfigs()
-            val allProviders = ProviderStorage.getMergedProviders()
-                .filter { it.enabled && (it.apiKey.isNotBlank() || it.type.equals("ollama", ignoreCase = true)) }
-            if (visionModel.isNotBlank()) {
-                // 1. 优先精确匹配已记录的 vlmProviderId
-                if (preferredVlmId.isNotBlank()) {
-                    val preferredUser = userConfigs.firstOrNull {
-                        it.id == preferredVlmId && it.selectedModels.contains(visionModel)
-                    }
-                    if (preferredUser != null) {
-                        val resolvedPreferred = allProviders.firstOrNull { it.id == preferredUser.id }
-                            ?: preferredUser.takeIf { isCompleteProvider(it) }
-                        if (resolvedPreferred != null) return resolvedPreferred
-                    }
-                }
-
-                val target = userConfigs.firstOrNull { it.selectedModels.contains(visionModel) }
-                if (target != null) {
-                    val resolved = allProviders.firstOrNull { it.id == target.id }
-                        ?: target.takeIf { isCompleteProvider(it) }
-                    if (resolved != null) return resolved
-                    allProviders.firstOrNull { it.selectedModels.contains(visionModel) }
-                        ?.let { return it }
-                    userConfigs.firstOrNull {
-                        it.selectedModels.contains(visionModel) && isCompleteProvider(it)
-                    }?.let { return it }
-                    return null
-                }
-            }
-            allProviders.firstOrNull()
-                ?: userConfigs.firstOrNull { isCompleteProvider(it) }
-        } catch (_: Exception) { null }
-    }
-
-    /**
-     * Resolve vision base URL from provider system, falling back to VisionProviderFactory defaults.
-     */
-    fun resolveVisionBaseUrl(): String {
-        val provider = resolveVisionProvider()
-        if (provider != null) {
-            val host = provider.apiHost.trimEnd('/')
-            return when {
-                host.endsWith("/chat/completions") -> host
-                host.matches(Regex(".*/v\\d+\\w*(?:/openai)?$")) -> "$host/chat/completions"
-                else -> "$host/v1/chat/completions"
-            }
+    fun resolveVlmRoute(
+        providers: List<LocalProviderConfig>,
+        modelId: String,
+        preferredProviderId: String,
+        legacyUrl: String,
+        legacyKey: String
+    ): ResolvedModelRoute? {
+        if (modelId.isBlank()) return null
+        if (preferredProviderId.isNotBlank()) {
+            // If an explicit route stops working, never redirect screenshots to another provider or legacy URL.
+            val provider = providers.firstOrNull { it.id == preferredProviderId && isProviderUsable(it) }
+                ?: return null
+            val effectiveModel = provider.selectedModels.firstOrNull { it == modelId } ?: return null
+            return providerRoute(provider, effectiveModel)?.takeIf { it.supportsVision }
         }
-        val meta = VisionProviderFactory.REGISTERED_PROVIDERS[readVisionProviderId()]
-        return meta?.defaultBaseUrl ?: "https://api.deepseek.com/v1/chat/completions"
+
+        standaloneRoute(modelId, legacyUrl, legacyKey)?.let { return it.takeIf { it.supportsVision } }
+
+        return providers.asSequence()
+            .filter { isProviderUsable(it) && modelId in it.selectedModels }
+            .mapNotNull { providerRoute(it, modelId) }
+            .firstOrNull {
+                it.supportsVision &&
+                    (legacyUrl.isBlank() || normalizeChatEndpoint(legacyUrl) == it.apiUrl) &&
+                    (legacyKey.isBlank() || legacyKey.trim() == it.apiKey)
+            }
     }
 
-    /**
-     * Resolve vision API key from the first enabled provider.
-     */
-    fun resolveVisionApiKey(): String {
-        return resolveVisionProvider()?.apiKey ?: ""
+    private fun providerRoute(provider: LocalProviderConfig, modelId: String): ResolvedModelRoute? {
+        val endpoint = normalizeChatEndpoint(provider.apiHost) ?: return null
+        val override = provider.modelConfigs[modelId]
+        val catalogEntry = provider.models.firstOrNull { it.id.equals(modelId, ignoreCase = true) }
+        return ResolvedModelRoute(
+            providerId = provider.id,
+            providerName = provider.name,
+            providerType = provider.type,
+            apiUrl = endpoint,
+            apiKey = provider.apiKey.trim(),
+            modelId = modelId,
+            supportsTools = ModelCapabilityChecker.supportsTools(modelId, override),
+            supportsVision = ModelCapabilityChecker.supportsVision(modelId, override, catalogEntry),
+            modelConfig = override
+        )
     }
 
-    /**
-     * Resolve vision model name from VisionProviderFactory defaults.
-     */
-    fun resolveVisionModelName(): String {
-        val meta = VisionProviderFactory.REGISTERED_PROVIDERS[readVisionProviderId()]
-        return meta?.defaultModel ?: "deepseek-chat"
+    private fun standaloneRoute(modelId: String, url: String, key: String): ResolvedModelRoute? {
+        if (modelId.isBlank() || key.isBlank()) return null
+        val endpoint = url.trim().toHttpUrlOrNull() ?: return null
+        return ResolvedModelRoute(
+            providerId = "",
+            providerName = "自定义配置",
+            providerType = "openai",
+            apiUrl = endpoint.toString(),
+            apiKey = key.trim(),
+            modelId = modelId,
+            supportsTools = ModelCapabilityChecker.isFunctionCallingModel(modelId, ""),
+            supportsVision = ModelCapabilityChecker.isVisionModel(modelId, "")
+        )
     }
 
-    /**
-     * Resolve default vision base URL from VisionProviderFactory.
-     */
-    fun resolveVisionDefaultBaseUrl(): String {
-        val meta = VisionProviderFactory.REGISTERED_PROVIDERS[readVisionProviderId()]
-        return meta?.defaultBaseUrl ?: "https://api.deepseek.com/v1/chat/completions"
+    fun isProviderUsable(provider: LocalProviderConfig): Boolean = provider.enabled &&
+        provider.apiHost.trim().toHttpUrlOrNull() != null &&
+        (provider.apiKey.isNotBlank() || provider.type.equals("ollama", ignoreCase = true))
+
+    internal fun normalizeChatEndpoint(host: String): String? {
+        val url = host.trim().toHttpUrlOrNull() ?: return null
+        val path = url.encodedPath.trimEnd('/')
+        if (path.endsWith("/chat/completions", ignoreCase = true)) {
+            return url.newBuilder().encodedPath(path).build().toString()
+        }
+        val suffix = if (VERSION_PATH.matches(path)) "/chat/completions" else "/v1/chat/completions"
+        return url.newBuilder().encodedPath(path + suffix).build().toString()
     }
 
-    /**
-     * Resolve default vision model name from VisionProviderFactory.
-     */
-    fun resolveVisionDefaultModel(): String {
-        val meta = VisionProviderFactory.REGISTERED_PROVIDERS[readVisionProviderId()]
-        return meta?.defaultModel ?: "deepseek-chat"
-    }
+    fun defaultVisionBaseUrl(visionProviderId: String): String =
+        VisionProviderFactory.REGISTERED_PROVIDERS[visionProviderId]?.defaultBaseUrl
+            ?: "https://api.deepseek.com/v1/chat/completions"
 
-    // ============================================================
-    //  Raw MMKV reads (avoid circular calls with config getters)
-    // ============================================================
+    fun defaultVisionModel(visionProviderId: String): String =
+        VisionProviderFactory.REGISTERED_PROVIDERS[visionProviderId]?.defaultModel ?: "deepseek-chat"
 
-    private fun readRawModelName(): String {
-        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_MODEL_NAME, BuildConfig.API_MODEL) ?: ""
-    }
-
-    private fun readRawLlmProviderId(): String {
-        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, "") ?: ""
-    }
-
-    private fun readRawVisionModelName(): String {
-        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, null) ?: ""
-    }
-
-    private fun readRawVlmProviderId(): String {
-        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_VLM_PROVIDER_ID, "") ?: ""
-    }
-
-    private fun readVisionProviderId(): String {
-        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, "openai_compat") ?: "openai_compat"
-    }
+    private val VERSION_PATH = Regex(".*/v\\d+\\w*(?:/openai)?$", RegexOption.IGNORE_CASE)
 }

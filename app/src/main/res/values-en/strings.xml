@@ -3,7 +3,40 @@
     <string name="app_name">FloatyAnswer</string>
 
     <!-- Main screen -->
+    <string name="tab_home">Home</string>
+    <string name="tab_models">Models</string>
+    <string name="tab_extensions">Extensions</string>
+    <string name="tab_settings">Settings</string>
+    <string name="button_start_mode">Start Answer Mode</string>
+    <string name="button_start_mode_disabled">Configure AI Model First</string>
     <string name="button_stop_mode">Stop Answer Mode</string>
+    <string name="home_action_start_short">Start</string>
+    <string name="home_action_stop_short">Stop</string>
+    <string name="home_action_configure_short">Configure</string>
+    <string name="home_status_running">Running</string>
+    <string name="home_status_not_configured">Unconfigured</string>
+    <string name="home_status_ready">Ready</string>
+    <string name="home_status_permission_required">Needs access</string>
+    <string name="home_configure_model_hint">Choose a configured provider and model in Models</string>
+    <string name="home_capture_shizuku_direct_vlm">Shizuku direct capture (VLM)</string>
+    <string name="home_capture_shizuku_direct_ocr">Shizuku direct capture (OCR)</string>
+    <string name="home_capture_shizuku_read_vlm">Shizuku screen reading (VLM fallback)</string>
+    <string name="home_capture_shizuku_read_ocr">Shizuku screen reading (OCR fallback)</string>
+    <string name="home_capture_accessibility">Screen reading</string>
+    <string name="home_capture_screenshot_vlm">Screenshot (VLM)</string>
+    <string name="home_capture_screenshot_ocr">Screenshot (OCR)</string>
+    <string name="home_same_model_answer">Single-model answer</string>
+    <string name="models_vision_unavailable">Unavailable</string>
+    <string name="models_vision_disabled">Off</string>
+    <string name="models_vision_local_ocr">Local OCR only</string>
+    <string name="models_provider_configure">Configure</string>
+    <string name="models_provider_ready">Ready</string>
+    <string name="models_provider_key_required">API key required</string>
+    <string name="models_provider_url_required">Enter a valid base URL</string>
+    <string name="models_provider_select_model">Choose a model</string>
+    <string name="home_availability_check_failed">The check could not finish. Try again.</string>
+    <string name="detail_pane_title">Details</string>
+    <string name="mcp_token_save_failed">Could not save the MCP configuration. If you entered a token, check that encrypted storage is available or clear the token and try again.</string>
     <string name="stop_confirm_title">Stop Answering</string>
     <string name="stop_confirm_message">Exit answer mode? The floating window and screen capture service will stop.</string>
 
@@ -21,6 +54,7 @@
     <string name="float_toggle_reasoning_on">Reasoning enabled</string>
     <string name="float_toggle_reasoning_off">Reasoning disabled</string>
     <string name="float_toggle_search_no_provider">Please enable at least one search provider in settings</string>
+    <string name="float_toggle_search_select_provider">Search is off. Choose a search provider on Home first.</string>
 
     <!-- Floating window card and buttons -->
     <string name="float_answer_title">Answer</string>

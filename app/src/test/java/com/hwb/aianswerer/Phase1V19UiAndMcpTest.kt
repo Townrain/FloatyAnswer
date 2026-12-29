@@ -14,7 +14,7 @@ import com.hwb.aianswerer.mcp.McpTransport
 import com.hwb.aianswerer.ui.pages.ReadinessItemId
 import com.hwb.aianswerer.ui.pages.ReadinessSeverity
 import com.hwb.aianswerer.ui.pages.computeHomeReadiness
-import com.hwb.aianswerer.ui.pages.formatCaptureChannelLabel
+import com.hwb.aianswerer.ui.pages.captureChannelLabelRes
 import com.hwb.aianswerer.ui.pages.formatReasoningLevelLabel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -128,9 +128,9 @@ class Phase1V19UiAndMcpTest {
 
     @Test
     fun `capture channel label reflects shizuku direct and default modes`() {
-        assertEquals("Shizuku 直截 (降级 VLM)", formatCaptureChannelLabel(shizukuMode = true, accessibilityCaptureMode = false, visionEnabled = true, shizukuForceVision = true))
-        assertEquals("Shizuku 读屏优先 (降级 OCR)", formatCaptureChannelLabel(shizukuMode = true, accessibilityCaptureMode = false, visionEnabled = false, shizukuForceVision = false))
-        assertEquals("默认 · 屏幕读取", formatCaptureChannelLabel(shizukuMode = false, accessibilityCaptureMode = true, visionEnabled = false, shizukuForceVision = false))
-        assertEquals("默认 · 截图 (VLM)", formatCaptureChannelLabel(shizukuMode = false, accessibilityCaptureMode = false, visionEnabled = true, shizukuForceVision = false))
+        assertEquals(R.string.home_capture_shizuku_direct_vlm, captureChannelLabelRes(shizukuMode = true, accessibilityCaptureMode = false, visionEnabled = true, shizukuForceVision = true))
+        assertEquals(R.string.home_capture_shizuku_read_ocr, captureChannelLabelRes(shizukuMode = true, accessibilityCaptureMode = false, visionEnabled = false, shizukuForceVision = false))
+        assertEquals(R.string.home_capture_accessibility, captureChannelLabelRes(shizukuMode = false, accessibilityCaptureMode = true, visionEnabled = false, shizukuForceVision = false))
+        assertEquals(R.string.home_capture_screenshot_vlm, captureChannelLabelRes(shizukuMode = false, accessibilityCaptureMode = false, visionEnabled = true, shizukuForceVision = false))
     }
 }

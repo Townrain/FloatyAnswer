@@ -31,18 +31,18 @@ class AntiScreenshotWindowManagerTest {
     }
 
     @Test
-    fun `API 31+ stealth layout omits FLAG_SECURE to prevent black box conflict`() {
+    fun `API 31+ stealth layout is protected before its surface exists`() {
         val (ctx, _) = createContext()
         val wm = FloatingWindowManager(ctx, sdkIntProvider = { 34 })
 
         assertTrue(wm.usesSkipScreenshotForStealth)
         val params = wm.createLayoutParams(FloatingWindowManager.WindowId.A, 40, isStealth = true)
-        assertEquals(0, params.flags and WindowManager.LayoutParams.FLAG_SECURE)
+        assertTrue(isSecure(params))
     }
 
     @Test
     fun `API 31+ attach applies skipScreenshot when requested`() {
-        val (ctx, _) = createContext()
+        val (ctx, windowManager) = createContext()
         val applied = mutableListOf<Pair<View, Boolean>>()
         val wm = FloatingWindowManager(
             context = ctx,
@@ -51,7 +51,8 @@ class AntiScreenshotWindowManagerTest {
         )
 
         val view = mockk<View>(relaxed = true)
-        val params = wm.createLayoutParams(FloatingWindowManager.WindowId.A, 40, isStealth = true)
+        val params = wm.createLayoutParams(FloatingWindowManager.WindowId.A, 40, isStealth = false)
+        every { windowManager.addView(view, params) } answers { assertTrue(isSecure(params)) }
         wm.attachA(view, params, applySkipScreenshot = true)
 
         assertEquals(1, applied.size)
@@ -60,7 +61,7 @@ class AntiScreenshotWindowManagerTest {
     }
 
     @Test
-    fun `API 31+ setAllStealthProtection clears FLAG_SECURE and toggles skipScreenshot on all attached views`() {
+    fun `API 31+ remains secure when surface omission is unavailable and toggles for own capture`() {
         val (ctx, _) = createContext()
         val applied = mutableListOf<Pair<View, Boolean>>()
         val wm = FloatingWindowManager(
@@ -71,17 +72,30 @@ class AntiScreenshotWindowManagerTest {
 
         val viewA = mockk<View>(relaxed = true)
         val viewD = mockk<View>(relaxed = true)
-        val paramsA = WindowManager.LayoutParams(100, 100, 0, WindowManager.LayoutParams.FLAG_SECURE, 0)
-        val paramsD = WindowManager.LayoutParams(200, 200, 0, WindowManager.LayoutParams.FLAG_SECURE, 0)
+        val paramsA = wm.createLayoutParams(FloatingWindowManager.WindowId.A, 40, isStealth = false)
+        val paramsD = wm.createLayoutParams(FloatingWindowManager.WindowId.D, 40, isStealth = false)
         wm.attachA(viewA, paramsA)
         wm.attachD(viewD, paramsD)
 
         wm.setAllStealthProtection(true)
 
-        assertEquals(0, paramsA.flags and WindowManager.LayoutParams.FLAG_SECURE)
-        assertEquals(0, paramsD.flags and WindowManager.LayoutParams.FLAG_SECURE)
-        assertEquals(2, applied.size)
-        assertTrue(applied.all { it.second })
+        assertTrue(isSecure(paramsA))
+        assertTrue(isSecure(paramsD))
+
+        wm.setAllAlpha(0f)
+        wm.setAllStealthProtection(false)
+        assertFalse(isSecure(paramsA))
+        assertFalse(isSecure(paramsD))
+        assertEquals(0f, paramsA.alpha, 0f)
+        assertEquals(0f, paramsD.alpha, 0f)
+
+        wm.setAllStealthProtection(true)
+        assertTrue(isSecure(paramsA))
+        assertTrue(isSecure(paramsD))
+        assertEquals(
+            listOf(viewA to true, viewD to true, viewA to false, viewD to false, viewA to true, viewD to true),
+            applied
+        )
     }
 
     @Test
@@ -101,7 +115,10 @@ class AntiScreenshotWindowManagerTest {
 
         wm.setAllStealthProtection(true)
 
-        assertTrue((paramsA.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0)
+        assertTrue(isSecure(paramsA))
         assertTrue(applied.isEmpty())
     }
+
+    private fun isSecure(params: WindowManager.LayoutParams) =
+        params.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
 }

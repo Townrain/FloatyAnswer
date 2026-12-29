@@ -114,6 +114,22 @@ class ModelCustomizationTest {
         assertTrue(ModelCapabilityChecker.isReasoningModel("catalog-vlm-x"))
     }
 
+    @Test
+    fun `a model row with no metadata never inherits another providers flags`() {
+        val modelId = "custom-local-model"
+        val otherConfig = CustomModelConfig(
+            id = modelId, inputModalities = listOf("image"), reasoningEffort = "high"
+        )
+        mockkObject(ProviderStorage)
+        every { ProviderStorage.findModelConfig(modelId) } returns otherConfig
+        assertTrue(ModelCapabilityChecker.supportsReasoning(modelId, otherConfig, null))
+        assertFalse(ModelCapabilityChecker.supportsReasoning(modelId, null, null))
+        assertFalse(ModelCapabilityChecker.supportsVision(modelId, null, null))
+        val catalog = ModelEntry(modelId, "Local", "Custom", reasoning = true)
+        assertTrue(ModelCapabilityChecker.supportsReasoning(modelId, null, catalog))
+        assertFalse(ModelCapabilityChecker.supportsReasoning(modelId, otherConfig.copy(reasoningEffort = "off"), catalog))
+    }
+
     // ── ProviderSyncManager 统计与防降级校验 ───────────────────────────────────
 
     @Test

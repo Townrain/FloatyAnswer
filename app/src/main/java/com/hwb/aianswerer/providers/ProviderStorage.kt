@@ -298,13 +298,18 @@ object ProviderStorage {
     /**
      * 从已加载的上游 provider_data.json 目录中查找指定模型的元数据（O(1) 哈希索引，支持 provider/model 后缀匹配）。
      */
-    fun findCatalogModel(modelId: String): ModelEntry? {
+    fun findCatalogModel(modelId: String, providerId: String? = null): ModelEntry? {
         if (modelId.isBlank()) return null
         return try {
             if (cachedProviderData == null) {
                 getProviderData() ?: return null
             }
             val targetLower = modelId.lowercase()
+            if (providerId != null) {
+                val provider = cachedProviderData?.providers?.firstOrNull { it.id == providerId }
+                    ?: ProviderCatalogPolicy.legacyProvider(providerId)
+                return provider?.models?.firstOrNull { it.id.lowercase() == targetLower }
+            }
             cachedExactModels[targetLower] ?: cachedSuffixModels[targetLower.substringAfterLast("/")]
         } catch (_: Exception) {
             null
@@ -429,7 +434,9 @@ object ProviderStorage {
      * 获取已启用的厂商列表（需要目录数据）
      */
     fun getEnabledProviders(): List<LocalProviderConfig> {
-        return getMergedProviders().filter { it.enabled && it.apiKey.isNotBlank() }
+        return getMergedProviders().filter {
+            it.enabled && (it.apiKey.isNotBlank() || it.type.equals("ollama", ignoreCase = true))
+        }
     }
 
     /**
@@ -467,19 +474,16 @@ object ProviderStorage {
     }
 
     /**
-     * 轻量级检查：是否有任何已启用且配置了 API Key 的厂商
-     * 不依赖目录数据，用于 AppConfig.isApiConfigValid() 快速判断
+     * 是否有启用的厂商具备完整的连接配置和至少一个选中模型。
      */
     fun isAnyProviderConfigured(): Boolean {
-        val allConfigs = loadAllUserConfigs()
-        android.util.Log.d("ProviderStorage", "isAnyProviderConfigured: ${allConfigs.size} configs found, ids=${allConfigs.keys}")
-        for ((id, config) in allConfigs) {
-            if (!config.enabled) continue
-            val apiKey = getUserApiKey(id)
-            android.util.Log.d("ProviderStorage", "  $id: enabled=${config.enabled}, apiKey=${if (apiKey.isNotBlank()) "present" else "absent"}")
-            if (apiKey.isNotBlank()) return true
-        }
-        return false
+        return ProviderConfigResolver.resolveLlmRoute(
+            providers = getEnabledProvidersFromUserConfigs(),
+            modelId = "",
+            preferredProviderId = "",
+            legacyUrl = "",
+            legacyKey = ""
+        ) != null
     }
 
     /**

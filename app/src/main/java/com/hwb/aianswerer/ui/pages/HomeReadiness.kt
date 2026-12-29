@@ -1,5 +1,8 @@
 package com.hwb.aianswerer.ui.pages
 
+import androidx.annotation.StringRes
+import com.hwb.aianswerer.R
+import com.hwb.aianswerer.api.diagnostics.AvailabilityReport
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
 
@@ -30,6 +33,18 @@ internal data class HomeReadinessSummary(
     val totalCount: Int get() = items.size
     val readyCount: Int get() = items.count { it.severity == ReadinessSeverity.OK }
     val allReady: Boolean get() = readyCount == totalCount
+}
+
+internal data class HomeAvailabilityVersion(
+    val configRevision: Int,
+    val readiness: HomeReadinessSummary
+)
+
+internal data class CheckedHomeAvailability(
+    val report: AvailabilityReport,
+    val version: HomeAvailabilityVersion
+) {
+    fun isStale(current: HomeAvailabilityVersion): Boolean = version != current
 }
 
 /**
@@ -118,16 +133,18 @@ internal fun formatReasoningLevelLabel(level: String): String = when (level.lowe
 }
 
 /** 构建首页 Hero 副标题中使用的采集方式摘要。 */
-internal fun formatCaptureChannelLabel(
+@StringRes
+internal fun captureChannelLabelRes(
     shizukuMode: Boolean,
     accessibilityCaptureMode: Boolean,
     visionEnabled: Boolean,
     shizukuForceVision: Boolean
-): String {
-    if (shizukuMode) {
-        val fb = if (visionEnabled) "降级 VLM" else "降级 OCR"
-        return if (shizukuForceVision) "Shizuku 直截 ($fb)" else "Shizuku 读屏优先 ($fb)"
-    }
-    if (accessibilityCaptureMode) return "默认 · 屏幕读取"
-    return if (visionEnabled) "默认 · 截图 (VLM)" else "默认 · 截图 (OCR)"
+): Int = when {
+    shizukuMode && shizukuForceVision && visionEnabled -> R.string.home_capture_shizuku_direct_vlm
+    shizukuMode && shizukuForceVision -> R.string.home_capture_shizuku_direct_ocr
+    shizukuMode && visionEnabled -> R.string.home_capture_shizuku_read_vlm
+    shizukuMode -> R.string.home_capture_shizuku_read_ocr
+    accessibilityCaptureMode -> R.string.home_capture_accessibility
+    visionEnabled -> R.string.home_capture_screenshot_vlm
+    else -> R.string.home_capture_screenshot_ocr
 }

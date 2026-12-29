@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntRect
@@ -104,6 +105,7 @@ internal fun AppTabsHost(
     t: Th,
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
+    coveredByDetail: Boolean = false,
     content: @Composable (tab: AppTab, bottomInset: Dp) -> Unit
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -178,7 +180,7 @@ internal fun AppTabsHost(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().isolateTabPageWhenInactive(coveredByDetail)) {
         // Crop the page capture to the only strip the liquid-glass bar can sample. A full-screen
         // backdrop layer made scrolling invalidate/repaint page content far outside the glass.
         val captureBounds = remember(density, navBottom, constraints.maxWidth, constraints.maxHeight) {
@@ -251,6 +253,7 @@ internal fun AppTabsHost(
                                 TabPage(
                                     tab = tab,
                                     active = active,
+                                    pageInteractive = active && !coveredByDetail,
                                     isTarget = tab == transition.currentTab,
                                     initialEntranceCompleted = inspection ||
                                         (!renderedOnce[0] && tab == selectedTab),
@@ -282,6 +285,7 @@ internal fun AppTabsHost(
                 t = t,
                 selectedTab = selectedTab,
                 onSelectTab = selectTab,
+                interactive = !coveredByDetail,
                 backdrop = backdrop,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -301,6 +305,7 @@ internal fun AppTabsHost(
 private fun TabPage(
     tab: AppTab,
     active: Boolean,
+    pageInteractive: Boolean,
     isTarget: Boolean,
     initialEntranceCompleted: Boolean,
     topCaptureBounds: IntRect?,
@@ -383,7 +388,7 @@ private fun TabPage(
             .graphicsLayer { translationX = transition.offsetOf(tab) * widthPx }
     ) {
         CompositionLocalProvider(
-            LocalTabPageActive provides active,
+            LocalTabPageActive provides pageInteractive,
             LocalTabEntrance provides entrance,
             LocalTopBarBackdrop provides topBackdrop
         ) {
@@ -409,7 +414,7 @@ private fun AppTabsHostPreview() {
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(tab.label, style = DW.TitleLarge.copy(color = t.ob))
+                Text(stringResource(tab.labelRes), style = DW.TitleLarge.copy(color = t.ob))
                 Text(
                     "这是页面壳的预览占位内容。\n点击下方四个标签，观察选中态图标的线条勾勒、选中胶囊的液态拉伸，以及整页横移与区块错峰入场。",
                     style = DW.BodySmall.copy(color = t.osv, fontSize = 13.sp, lineHeight = 20.sp)

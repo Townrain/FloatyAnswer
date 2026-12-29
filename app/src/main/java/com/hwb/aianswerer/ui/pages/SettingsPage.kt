@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.hwb.aianswerer.Constants
 import com.hwb.aianswerer.FloatingWindowService
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.hairlineBorder
@@ -191,7 +193,7 @@ fun SettingsPage(
         // ── Collapsing Top Bar with About (i) Action ──
         CollapsingTopAppBar(
             t = t,
-            title = "设置",
+            title = stringResource(R.string.tab_settings),
             state = topBarState,
             backdrop = topBackdrop,
             modifier = Modifier.align(Alignment.TopCenter).zIndex(10f),

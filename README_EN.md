@@ -65,7 +65,7 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
 ## Practical Boundaries
 
 - **Shizuku Mode**: wireless-debugging Shizuku stops after a phone reboot and needs to be started again in the Shizuku app. Shizuku runs as shell (`uid 2000`) and **cannot bypass `FLAG_SECURE`** on protected screens (when screenshot capture returns black/empty, FloatyAnswer only falls back to screen-read text that passed the question and crop-scope checks; non-question or incomplete text is never sent to the model).
-- **Overlay hiding (`setSkipScreenshot`)**: this relies on an Android 12+ hidden API and is strictly best-effort. It has been verified on an Android 16 emulator and a HyperOS (Android 15) device, but behavior can vary across custom ROMs, and it does not override `setHideOverlayWindows(true)` (such as Android's Settings app).
+- **Overlay hiding**: stealth mode keeps Android screenshot protection enabled. On Android 12+, the app also asks the system to omit the overlay from screenshots. Devices that cannot omit the layer may show a black rectangle. Apps can still block overlays with `setHideOverlayWindows(true)`, as Android Settings does.
 - **Local OCR languages**: only ML Kit Chinese/Latin recognition is bundled; enable VLM for Russian, Arabic, complex CJK, or formula-heavy pages.
 - **Privacy & Disclaimer**: recognized text and (when VLM is enabled) screenshots are sent directly to your configured AI/search endpoints. Intended for study, self-testing, and research only—follow your local exam rules and laws.
 

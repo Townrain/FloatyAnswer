@@ -1,6 +1,8 @@
 package com.hwb.aianswerer.api
 
 import com.hwb.aianswerer.api.search.WebSearchDiagnostics
+import com.hwb.aianswerer.api.search.WebSearchToolExecutor
+import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.mcp.McpClient
 import com.hwb.aianswerer.mcp.McpHandshakeResult
 import com.hwb.aianswerer.mcp.McpRegistry
@@ -9,17 +11,27 @@ import com.hwb.aianswerer.mcp.McpToolCallResult
 import com.hwb.aianswerer.mcp.McpTransport
 import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
+import com.hwb.aianswerer.providers.WebSearchStorage
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.Credentials
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.net.SocketTimeoutException
 
 /**
  * 统一连通性诊断（[OpenAIDiagnostics.probeEndpoint] 与 [WebSearchDiagnostics.testConnectivity]）回归测试：
@@ -267,6 +279,53 @@ class ConnectivityDiagnosticsTest {
         )
         assertTrue(missingHost.isFailure)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `malformed API and local search URLs return failures without escaping the probe`() = runBlocking {
+        val invalidApiHost = searchConfig(id = "tavily").copy(customApiHost = "localhost:8080")
+        val invalidLocalUrl = searchConfig(
+            id = "local-bing", apiHost = "", url = "bad-url?q=%s", requiresApiKey = false, apiKey = ""
+        )
+
+        assertTrue(WebSearchDiagnostics.testConnectivity(invalidApiHost).isFailure)
+        assertTrue(WebSearchDiagnostics.testConnectivity(invalidLocalUrl).isFailure)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `local probe timeout returns a failure and caller timeout still cancels`() = runBlocking {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        val request = Request.Builder().url(server.url("/search")).build()
+        val client = OkHttpClient()
+
+        val timedOut = WebSearchDiagnostics.executeProbe(client, request, timeoutMs = 100L) { _, _ -> null }
+        assertTrue(timedOut.exceptionOrNull() is SocketTimeoutException)
+
+        val callerTimeout = runCatching {
+            withTimeout(100L) {
+                WebSearchDiagnostics.executeProbe(client, request, timeoutMs = 5_000L) { _, _ -> null }
+            }
+        }
+        assertTrue(callerTimeout.exceptionOrNull() is TimeoutCancellationException)
+    }
+
+    @Test
+    fun `explicit search off overrides enabled global tools and provider in live execution`() = runBlocking {
+        mockkObject(AppConfig, WebSearchStorage)
+        try {
+            every { AppConfig.getWebSearchProvider() } returns "关闭"
+            every { WebSearchStorage.isSearchEnabled() } returns true
+            every { WebSearchStorage.getEnabledProviders() } returns listOf(searchConfig(id = "tavily"))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
+
+            assertFalse(WebSearchToolExecutor.isToolModeActive(supportsTools = true))
+            assertEquals("", WebSearchToolExecutor.execute("sample search text"))
+            assertEquals(0, server.requestCount)
+        } finally {
+            unmockkObject(AppConfig, WebSearchStorage)
+        }
     }
 
     // ── Concurrency tests (model provider, web search, MCP) ──

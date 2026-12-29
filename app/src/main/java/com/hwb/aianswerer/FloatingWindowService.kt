@@ -199,7 +199,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         windowState.destroyed = false
         overlayHost.onCreate()
 
-        screenCaptureManager = ScreenCaptureManager(this)
+        screenCaptureManager = ScreenCaptureManager(this) { ready ->
+            if (!windowState.destroyed) isScreenCaptureAuthorized = ready
+        }
         shizukuCaptureBackend = ShizukuCaptureBackend()
         windowMgr = FloatingWindowManager(this)
         settings = SettingsService()
@@ -346,7 +348,6 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     } else {
                         AppLog.d("FWS", "onStartCommand: MediaProjection already ready, skip re-init")
                     }
-                    isScreenCaptureAuthorized = screenCaptureManager?.isReady == true
                 }
             }
             if (it.hasExtra("cropMode")) {

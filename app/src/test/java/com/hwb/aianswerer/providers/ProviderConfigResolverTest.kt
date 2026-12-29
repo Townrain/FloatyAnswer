@@ -1,7 +1,6 @@
 package com.hwb.aianswerer.providers
 
 import com.hwb.aianswerer.BuildConfig
-import com.hwb.aianswerer.api.vision.VisionProviderFactory
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigStorage
 import com.tencent.mmkv.MMKV
@@ -21,6 +20,7 @@ class ProviderConfigResolverTest {
         mockkObject(ConfigStorage)
         mockkObject(ProviderStorage)
         every { ConfigStorage.requireMmkv() } returns mmkvMock
+        every { ConfigStorage.getSecurePrefs() } returns null
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
     }
 
@@ -54,9 +54,9 @@ class ProviderConfigResolverTest {
 
     @Test
     fun `resolveApiProvider - no enabled providers returns null`() {
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
 
-        val result = ProviderConfigResolver.resolveApiProvider()
+        val result = AppConfig.resolveLlmRoute()
         assertNull(result)
     }
 
@@ -64,7 +64,7 @@ class ProviderConfigResolverTest {
     fun `resolveApiProvider - exact model match returns matching provider`() {
         val providerA = createTestProvider(id = "p-a", name = "Provider A", selectedModels = listOf("gpt-4"))
         val providerB = createTestProvider(id = "p-b", name = "Provider B", selectedModels = listOf("claude-3"))
-        every { ProviderStorage.getMergedProviders() } returns listOf(providerA, providerB)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(providerA, providerB)
         // UserConfig selectedModels contain "gpt-4" → targetId = "p-a"
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf<LocalProviderConfig>(
             createTestProvider(id = "p-a", selectedModels = listOf("gpt-4")),
@@ -72,10 +72,10 @@ class ProviderConfigResolverTest {
         )
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "gpt-4"
 
-        val result = ProviderConfigResolver.resolveApiProvider()
+        val result = AppConfig.resolveLlmRoute()
         assertNotNull(result)
-        assertEquals("p-a", result!!.id)
-        assertSame(providerA, result)
+        assertEquals("p-a", result!!.providerId)
+        assertEquals(providerA.id, result?.providerId)
     }
 
     @Test
@@ -86,14 +86,13 @@ class ProviderConfigResolverTest {
             apiKey = "sk-custom-key",
             selectedModels = listOf("deepseek-flash")
         )
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(customProvider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "deepseek-flash"
 
-        assertSame(customProvider, ProviderConfigResolver.resolveApiProvider())
-        assertEquals("https://api.deepseek.com/v1/chat/completions", ProviderConfigResolver.resolveApiUrl())
-        assertEquals("sk-custom-key", ProviderConfigResolver.resolveApiKey())
-        assertEquals("deepseek-flash", ProviderConfigResolver.resolveModelName())
+        assertEquals(customProvider.id, AppConfig.resolveLlmRoute()?.providerId)
+        assertEquals("https://api.deepseek.com/v1/chat/completions", AppConfig.resolveLlmRoute()?.apiUrl)
+        assertEquals("sk-custom-key", AppConfig.getApiKey())
+        assertEquals("deepseek-flash", AppConfig.getModelName())
     }
 
     @Test
@@ -105,17 +104,17 @@ class ProviderConfigResolverTest {
             apiKey = "sk-custom-key",
             selectedModels = listOf("deepseek-flash")
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(catalogProvider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(catalogProvider)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(catalogProvider, customProvider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "deepseek-flash"
 
-        assertSame(customProvider, ProviderConfigResolver.resolveApiProvider())
-        assertEquals("https://api.deepseek.com/v1/chat/completions", ProviderConfigResolver.resolveApiUrl())
-        assertEquals("sk-custom-key", ProviderConfigResolver.resolveApiKey())
+        assertEquals(customProvider.id, AppConfig.resolveLlmRoute()?.providerId)
+        assertEquals("https://api.deepseek.com/v1/chat/completions", AppConfig.resolveLlmRoute()?.apiUrl)
+        assertEquals("sk-custom-key", AppConfig.getApiKey())
     }
 
     @Test
-    fun `resolveApiProvider - incomplete selected custom provider never uses another provider credentials`() {
+    fun `incomplete selected custom provider never mixes its model with another provider credentials`() {
         val catalogProvider = createTestProvider()
         val customProvider = createTestProvider(
             id = "custom",
@@ -123,21 +122,21 @@ class ProviderConfigResolverTest {
             apiKey = "",
             selectedModels = listOf("deepseek-flash")
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(catalogProvider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(catalogProvider)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(catalogProvider, customProvider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "deepseek-flash"
 
-        assertNull(ProviderConfigResolver.resolveApiProvider())
-        assertNull(ProviderConfigResolver.resolveApiUrl())
-        assertEquals("", ProviderConfigResolver.resolveApiKey())
+        assertEquals("gpt-4", AppConfig.resolveLlmRoute()?.modelId)
+        assertEquals("https://api.test.com/v1/chat/completions", AppConfig.resolveLlmRoute()?.apiUrl)
+        assertEquals("sk-test-key", AppConfig.getApiKey())
 
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(
             catalogProvider, customProvider.copy(apiHost = "", apiKey = "sk-custom-key")
         )
 
-        assertNull(ProviderConfigResolver.resolveApiProvider())
-        assertNull(ProviderConfigResolver.resolveApiUrl())
-        assertEquals("", ProviderConfigResolver.resolveApiKey())
+        assertEquals("gpt-4", AppConfig.resolveLlmRoute()?.modelId)
+        assertEquals("https://api.test.com/v1/chat/completions", AppConfig.resolveLlmRoute()?.apiUrl)
+        assertEquals("sk-test-key", AppConfig.getApiKey())
     }
 
     @Test
@@ -147,11 +146,10 @@ class ProviderConfigResolverTest {
             apiHost = "https://api.deepseek.com",
             selectedModels = listOf("deepseek-flash")
         )
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(customProvider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        assertSame(customProvider, ProviderConfigResolver.resolveApiProvider())
+        assertEquals(customProvider.id, AppConfig.resolveLlmRoute()?.providerId)
     }
 
     @Test
@@ -169,22 +167,22 @@ class ProviderConfigResolverTest {
             apiKey = "",
             selectedModels = listOf("deepseek-flash")
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(completeProvider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(completeProvider)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(
             incompleteProvider, completeProvider
         )
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "deepseek-flash"
 
-        assertSame(completeProvider, ProviderConfigResolver.resolveApiProvider())
-        assertEquals("https://api.deepseek.com/v1/chat/completions", ProviderConfigResolver.resolveApiUrl())
-        assertEquals("sk-real-key", ProviderConfigResolver.resolveApiKey())
+        assertEquals(completeProvider.id, AppConfig.resolveLlmRoute()?.providerId)
+        assertEquals("https://api.deepseek.com/v1/chat/completions", AppConfig.resolveLlmRoute()?.apiUrl)
+        assertEquals("sk-real-key", AppConfig.getApiKey())
     }
 
     @Test
     fun `resolveApiProvider - model not matched falls back to first enabled`() {
         val providerA = createTestProvider(id = "p-a", name = "Provider A", selectedModels = listOf("gpt-4"))
         val providerB = createTestProvider(id = "p-b", name = "Provider B", selectedModels = listOf("claude-3"))
-        every { ProviderStorage.getMergedProviders() } returns listOf(providerA, providerB)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(providerA, providerB)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf<LocalProviderConfig>(
             createTestProvider(id = "p-a", selectedModels = listOf("gpt-4")),
             createTestProvider(id = "p-b", selectedModels = listOf("claude-3"))
@@ -192,28 +190,28 @@ class ProviderConfigResolverTest {
         // Model "gemini-pro" not in any user config → fallback to first
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "gemini-pro"
 
-        val result = ProviderConfigResolver.resolveApiProvider()
+        val result = AppConfig.resolveLlmRoute()
         assertNotNull(result)
-        assertEquals("p-a", result!!.id)
+        assertEquals("p-a", result!!.providerId)
     }
 
     @Test
     fun `resolveApiProvider - empty modelName returns first enabled`() {
         val providerA = createTestProvider(id = "p-a", name = "First")
         val providerB = createTestProvider(id = "p-b", name = "Second")
-        every { ProviderStorage.getMergedProviders() } returns listOf(providerA, providerB)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(providerA, providerB)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveApiProvider()
+        val result = AppConfig.resolveLlmRoute()
         assertNotNull(result)
-        assertEquals("p-a", result!!.id)
+        assertEquals("p-a", result!!.providerId)
     }
 
     @Test
     fun `resolveApiProvider - exception returns null`() {
-        every { ProviderStorage.getMergedProviders() } throws RuntimeException("Test exception")
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } throws RuntimeException("Test exception")
 
-        val result = ProviderConfigResolver.resolveApiProvider()
+        val result = AppConfig.resolveLlmRoute()
         assertNull(result)
     }
 
@@ -223,50 +221,50 @@ class ProviderConfigResolverTest {
 
     @Test
     fun `resolveApiUrl - no provider returns null`() {
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveApiUrl()
+        val result = AppConfig.resolveLlmRoute()?.apiUrl
         assertNull(result)
     }
 
     @Test
     fun `resolveApiUrl - host ends with v1 appends chat completions`() {
         val provider = createTestProvider(apiHost = "https://api.openai.com/v1")
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveApiUrl()
+        val result = AppConfig.resolveLlmRoute()?.apiUrl
         assertEquals("https://api.openai.com/v1/chat/completions", result)
     }
 
     @Test
     fun `resolveApiUrl - host contains v1 slash appends chat completions`() {
         val provider = createTestProvider(apiHost = "https://api.openai.com/v1/")
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveApiUrl()
+        val result = AppConfig.resolveLlmRoute()?.apiUrl
         assertEquals("https://api.openai.com/v1/chat/completions", result)
     }
 
     @Test
     fun `resolveApiUrl - host without v1 appends full path`() {
         val provider = createTestProvider(apiHost = "https://api.openai.com")
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveApiUrl()
+        val result = AppConfig.resolveLlmRoute()?.apiUrl
         assertEquals("https://api.openai.com/v1/chat/completions", result)
     }
 
     @Test
     fun `resolveApiUrl - host with trailing slash and v1 in path`() {
         val provider = createTestProvider(apiHost = "https://api.example.com/v1/chat")
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveApiUrl()
+        val result = AppConfig.resolveLlmRoute()?.apiUrl
         // Non-version-ending host falls back to default /v1/chat/completions append
         assertEquals("https://api.example.com/v1/chat/v1/chat/completions", result)
     }
@@ -277,20 +275,22 @@ class ProviderConfigResolverTest {
             "https://generativelanguage.googleapis.com/v1beta/openai" to "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
             "https://open.bigmodel.cn/api/paas/v4" to "https://open.bigmodel.cn/api/paas/v4/chat/completions",
             "https://ark.cn-beijing.volces.com/api/v3" to "https://ark.cn-beijing.volces.com/api/v3/chat/completions",
-            "https://api.perplexity.ai/chat/completions" to "https://api.perplexity.ai/chat/completions"
+            "https://api.example.com/V1" to "https://api.example.com/V1/chat/completions",
+            "https://api.perplexity.ai/chat/completions" to "https://api.perplexity.ai/chat/completions",
+            "https://api.perplexity.ai/CHAT/COMPLETIONS/" to "https://api.perplexity.ai/CHAT/COMPLETIONS"
         )
         for ((host, expected) in cases) {
-            every { ProviderStorage.getMergedProviders() } returns listOf(createTestProvider(apiHost = host))
+            every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(createTestProvider(apiHost = host))
             every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
-            assertEquals("Failed for host=$host", expected, ProviderConfigResolver.resolveApiUrl())
+            assertEquals("Failed for host=$host", expected, AppConfig.resolveLlmRoute()?.apiUrl)
         }
     }
 
     @Test
     fun `resolveApiUrl - exception returns null`() {
-        every { ProviderStorage.getMergedProviders() } throws RuntimeException("Test exception")
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } throws RuntimeException("Test exception")
 
-        val result = ProviderConfigResolver.resolveApiUrl()
+        val result = AppConfig.resolveLlmRoute()?.apiUrl
         assertNull(result)
     }
 
@@ -301,27 +301,27 @@ class ProviderConfigResolverTest {
     @Test
     fun `resolveApiKey - provider with key returns key`() {
         val provider = createTestProvider(apiKey = "sk-my-secret-key")
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveApiKey()
+        val result = AppConfig.getApiKey()
         assertEquals("sk-my-secret-key", result)
     }
 
     @Test
     fun `resolveApiKey - no enabled providers returns empty`() {
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveApiKey()
+        val result = AppConfig.getApiKey()
         assertEquals("", result)
     }
 
     @Test
     fun `resolveApiKey - exception returns empty`() {
-        every { ProviderStorage.getMergedProviders() } throws RuntimeException("Test exception")
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } throws RuntimeException("Test exception")
 
-        val result = ProviderConfigResolver.resolveApiKey()
+        val result = AppConfig.getApiKey()
         assertEquals("", result)
     }
 
@@ -332,26 +332,26 @@ class ProviderConfigResolverTest {
     @Test
     fun `resolveModelName - provider with selected models returns first name`() {
         val provider = createTestProvider(selectedModels = listOf("gpt-4-turbo", "gpt-4"))
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveModelName()
+        val result = AppConfig.getModelName()
         assertEquals("gpt-4-turbo", result)
     }
 
     @Test
     fun `resolveModelName - no enabled providers returns empty`() {
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
 
-        val result = ProviderConfigResolver.resolveModelName()
+        val result = AppConfig.getModelName()
         assertEquals("", result)
     }
 
     @Test
     fun `resolveModelName - exception returns empty`() {
-        every { ProviderStorage.getMergedProviders() } throws RuntimeException("Test exception")
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } throws RuntimeException("Test exception")
 
-        val result = ProviderConfigResolver.resolveModelName()
+        val result = AppConfig.getModelName()
         assertEquals("", result)
     }
 
@@ -368,7 +368,7 @@ class ProviderConfigResolverTest {
             apiKey = "sk-custom-key",
             selectedModels = listOf("custom-first-model", BuildConfig.API_MODEL)
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(catalogProvider)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(catalogProvider)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(catalogProvider, customProvider)
         every { ConfigStorage.getSecurePrefs() } returns null
         every { mmkvMock.decodeString(ConfigStorage.KEY_API_URL, any()) } returns BuildConfig.API_URL
@@ -381,31 +381,6 @@ class ProviderConfigResolverTest {
     }
 
     // ═══════════════════════════════════════════════════════════════════
-    //  isAnyProviderConfigured()
-    // ═══════════════════════════════════════════════════════════════════
-
-    @Test
-    fun `isAnyProviderConfigured - true when any enabled`() {
-        every { ProviderStorage.isAnyProviderConfigured() } returns true
-
-        assertTrue(ProviderConfigResolver.isAnyProviderConfigured())
-    }
-
-    @Test
-    fun `isAnyProviderConfigured - false when none enabled`() {
-        every { ProviderStorage.isAnyProviderConfigured() } returns false
-
-        assertFalse(ProviderConfigResolver.isAnyProviderConfigured())
-    }
-
-    @Test
-    fun `isAnyProviderConfigured - exception returns false`() {
-        every { ProviderStorage.isAnyProviderConfigured() } throws RuntimeException("Test exception")
-
-        assertFalse(ProviderConfigResolver.isAnyProviderConfigured())
-    }
-
-    // ═══════════════════════════════════════════════════════════════════
     //  resolveVisionProvider()
     // ═══════════════════════════════════════════════════════════════════
 
@@ -413,17 +388,17 @@ class ProviderConfigResolverTest {
     fun `resolveVisionProvider - exact vision model match returns provider`() {
         val providerA = createTestProvider(id = "v-a", name = "Vision A", selectedModels = listOf("gpt-4-vision"))
         val providerB = createTestProvider(id = "v-b", name = "Vision B", selectedModels = listOf("claude-vision"))
-        every { ProviderStorage.getMergedProviders() } returns listOf(providerA, providerB)
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(providerA, providerB)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf<LocalProviderConfig>(
             createTestProvider(id = "v-a", selectedModels = listOf("gpt-4-vision")),
             createTestProvider(id = "v-b", selectedModels = listOf("claude-vision"))
         )
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns "gpt-4-vision"
 
-        val result = ProviderConfigResolver.resolveVisionProvider()
+        val result = AppConfig.resolveVlmRoute()
         assertNotNull(result)
-        assertEquals("v-a", result!!.id)
-        assertSame(providerA, result)
+        assertEquals("v-a", result!!.providerId)
+        assertEquals(providerA.id, result?.providerId)
     }
 
     @Test
@@ -432,15 +407,16 @@ class ProviderConfigResolverTest {
             id = "custom",
             apiHost = "https://api.deepseek.com",
             apiKey = "sk-custom-vision-key",
-            selectedModels = listOf("deepseek-flash")
+            selectedModels = listOf("deepseek-flash"),
+            models = listOf(ModelEntry("deepseek-flash", "DeepSeek Flash", "chat", inputModalities = listOf("image")))
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(createTestProvider())
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(createTestProvider())
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(customProvider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns "deepseek-flash"
 
-        assertSame(customProvider, ProviderConfigResolver.resolveVisionProvider())
-        assertEquals("https://api.deepseek.com/v1/chat/completions", ProviderConfigResolver.resolveVisionBaseUrl())
-        assertEquals("sk-custom-vision-key", ProviderConfigResolver.resolveVisionApiKey())
+        assertEquals(customProvider.id, AppConfig.resolveVlmRoute()?.providerId)
+        assertEquals("https://api.deepseek.com/v1/chat/completions", AppConfig.getVisionBaseUrl())
+        assertEquals("sk-custom-vision-key", AppConfig.getVisionApiKey())
     }
 
     @Test
@@ -449,31 +425,30 @@ class ProviderConfigResolverTest {
             id = "custom",
             apiHost = "https://api.deepseek.com",
             apiKey = "",
-            selectedModels = listOf("deepseek-flash")
+            selectedModels = listOf("deepseek-flash"),
+            models = listOf(ModelEntry("deepseek-flash", "DeepSeek Flash", "chat", inputModalities = listOf("image")))
         )
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(customProvider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns "deepseek-flash"
 
-        assertNull(ProviderConfigResolver.resolveVisionProvider())
-        assertEquals("", ProviderConfigResolver.resolveVisionApiKey())
+        assertNull(AppConfig.resolveVlmRoute())
+        assertEquals("", AppConfig.getVisionApiKey())
     }
 
     @Test
     fun `resolveVisionProvider - no providers returns null`() {
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveVisionProvider()
+        val result = AppConfig.resolveVlmRoute()
         assertNull(result)
     }
 
     @Test
     fun `resolveVisionProvider - exception returns null`() {
-        every { ProviderStorage.getMergedProviders() } throws RuntimeException("Test exception")
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } throws RuntimeException("Test exception")
 
-        val result = ProviderConfigResolver.resolveVisionProvider()
+        val result = AppConfig.resolveVlmRoute()
         assertNull(result)
     }
 
@@ -483,53 +458,44 @@ class ProviderConfigResolverTest {
 
     @Test
     fun `resolveVisionBaseUrl - from provider host`() {
-        val provider = createTestProvider(apiHost = "https://vision.api.com/v1")
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
-        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf<LocalProviderConfig>(
-            createTestProvider(selectedModels = listOf("gpt-4-vision"))
-        )
+        val provider = createTestProvider(apiHost = "https://vision.api.com/v1", selectedModels = listOf("gpt-4-vision"))
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns "gpt-4-vision"
 
-        val result = ProviderConfigResolver.resolveVisionBaseUrl()
+        val result = AppConfig.getVisionBaseUrl()
         assertEquals("https://vision.api.com/v1/chat/completions", result)
     }
 
     @Test
     fun `resolveVisionBaseUrl - from provider host without v1`() {
-        val provider = createTestProvider(apiHost = "https://custom.vision.com")
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
-        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf<LocalProviderConfig>(
-            createTestProvider(selectedModels = listOf("custom-model"))
-        )
-        every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns "custom-model"
+        val provider = createTestProvider(apiHost = "https://custom.vision.com", selectedModels = listOf("gpt-4o"))
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
+        every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns "gpt-4o"
 
-        val result = ProviderConfigResolver.resolveVisionBaseUrl()
+        val result = AppConfig.getVisionBaseUrl()
         assertEquals("https://custom.vision.com/v1/chat/completions", result)
     }
 
     @Test
-    fun `resolveVisionBaseUrl - fallback to VisionProviderFactory default`() {
+    fun `vision route without selected model has no live endpoint`() {
         // No providers → resolveVisionProvider returns null
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns ""
         // readVisionProviderId() → "openai_compat" via default
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, any()) } returns "openai_compat"
 
-        val result = ProviderConfigResolver.resolveVisionBaseUrl()
-        assertEquals("https://api.deepseek.com/v1/chat/completions", result)
+        val result = AppConfig.getVisionBaseUrl()
+        assertEquals("", result)
     }
 
     @Test
-    fun `resolveVisionBaseUrl - fallback when REGISTERED_PROVIDERS missing entry`() {
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
+    fun `unknown vision provider type does not imply a live endpoint`() {
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns ""
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, any()) } returns "unknown_provider"
 
-        val result = ProviderConfigResolver.resolveVisionBaseUrl()
-        // Fallback to hardcoded default
-        assertEquals("https://api.deepseek.com/v1/chat/completions", result)
+        val result = AppConfig.getVisionBaseUrl()
+        assertEquals("", result)
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -538,24 +504,20 @@ class ProviderConfigResolverTest {
 
     @Test
     fun `resolveVisionApiKey - from provider api key`() {
-        val provider = createTestProvider(apiKey = "sk-vision-key")
-        every { ProviderStorage.getMergedProviders() } returns listOf(provider)
-        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf<LocalProviderConfig>(
-            createTestProvider(selectedModels = listOf("gpt-4-vision"))
-        )
+        val provider = createTestProvider(apiKey = "sk-vision-key", selectedModels = listOf("gpt-4-vision"))
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns "gpt-4-vision"
 
-        val result = ProviderConfigResolver.resolveVisionApiKey()
+        val result = AppConfig.getVisionApiKey()
         assertEquals("sk-vision-key", result)
     }
 
     @Test
     fun `resolveVisionApiKey - no provider returns empty`() {
-        every { ProviderStorage.getMergedProviders() } returns emptyList()
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns ""
 
-        val result = ProviderConfigResolver.resolveVisionApiKey()
+        val result = AppConfig.getVisionApiKey()
         assertEquals("", result)
     }
 
@@ -567,7 +529,7 @@ class ProviderConfigResolverTest {
     fun `resolveVisionModelName - from openai_compat default model`() {
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, any()) } returns "openai_compat"
 
-        val result = ProviderConfigResolver.resolveVisionModelName()
+        val result = ProviderConfigResolver.defaultVisionModel(AppConfig.getVisionProviderId())
         assertEquals("deepseek-chat", result)
     }
 
@@ -575,7 +537,7 @@ class ProviderConfigResolverTest {
     fun `resolveVisionModelName - default fallback when provider not registered`() {
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, any()) } returns "unknown"
 
-        val result = ProviderConfigResolver.resolveVisionModelName()
+        val result = ProviderConfigResolver.defaultVisionModel(AppConfig.getVisionProviderId())
         assertEquals("deepseek-chat", result)
     }
 
@@ -587,7 +549,7 @@ class ProviderConfigResolverTest {
     fun `resolveVisionDefaultBaseUrl - from openai_compat default`() {
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, any()) } returns "openai_compat"
 
-        val result = ProviderConfigResolver.resolveVisionDefaultBaseUrl()
+        val result = ProviderConfigResolver.defaultVisionBaseUrl(AppConfig.getVisionProviderId())
         assertEquals("https://api.deepseek.com/v1/chat/completions", result)
     }
 
@@ -595,7 +557,7 @@ class ProviderConfigResolverTest {
     fun `resolveVisionDefaultBaseUrl - fallback when provider not registered`() {
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, any()) } returns "unknown"
 
-        val result = ProviderConfigResolver.resolveVisionDefaultBaseUrl()
+        val result = ProviderConfigResolver.defaultVisionBaseUrl(AppConfig.getVisionProviderId())
         assertEquals("https://api.deepseek.com/v1/chat/completions", result)
     }
 
@@ -607,7 +569,7 @@ class ProviderConfigResolverTest {
     fun `resolveVisionDefaultModel - from openai_compat default`() {
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, any()) } returns "openai_compat"
 
-        val result = ProviderConfigResolver.resolveVisionDefaultModel()
+        val result = ProviderConfigResolver.defaultVisionModel(AppConfig.getVisionProviderId())
         assertEquals("deepseek-chat", result)
     }
 
@@ -615,7 +577,7 @@ class ProviderConfigResolverTest {
     fun `resolveVisionDefaultModel - fallback when provider not registered`() {
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_PROVIDER_ID, any()) } returns "unknown"
 
-        val result = ProviderConfigResolver.resolveVisionDefaultModel()
+        val result = ProviderConfigResolver.defaultVisionModel(AppConfig.getVisionProviderId())
         assertEquals("deepseek-chat", result)
     }
 }

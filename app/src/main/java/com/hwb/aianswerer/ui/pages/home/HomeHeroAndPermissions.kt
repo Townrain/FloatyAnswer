@@ -39,10 +39,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.ui.components.BadgeTone
@@ -101,12 +103,12 @@ internal fun HomeHeroCard(
         allPermissionsReady -> fg
         else -> Color(0xFFFCD34D)
     }
-    val statusLabel = when {
-        isRunning -> "运行中"
-        !modelConfigured -> "未配置"
-        allPermissionsReady -> "就绪"
-        else -> "待授权"
-    }
+    val statusLabel = stringResource(when {
+        isRunning -> R.string.home_status_running
+        !modelConfigured -> R.string.home_status_not_configured
+        allPermissionsReady -> R.string.home_status_ready
+        else -> R.string.home_status_permission_required
+    })
     val shape = RoundedCornerShape(if (t.isMiuix) 20.dp else 24.dp)
     val heroShadow = when {
         !modelConfigured && !isRunning -> 0.dp
@@ -145,11 +147,11 @@ internal fun HomeHeroCard(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                text = when {
-                    isRunning -> "答题悬浮窗运行中"
-                    !modelConfigured -> "请先配置模型与密钥"
-                    else -> "开启答题模式"
-                },
+                text = stringResource(when {
+                    isRunning -> R.string.button_stop_mode
+                    !modelConfigured -> R.string.button_start_mode_disabled
+                    else -> R.string.button_start_mode
+                }),
                 style = DW.TitleMedium.copy(color = fg, fontSize = 16.5.sp, fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

@@ -1,6 +1,7 @@
 package com.hwb.aianswerer.api.diagnostics
 
 import com.hwb.aianswerer.api.search.WebSearchDiagnostics
+import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
@@ -12,20 +13,39 @@ import kotlinx.coroutines.coroutineScope
  * 扩展能力（联网搜索 / 外部 MCP）可用性检测器：
  * 统一供首页「一键测试」与「设置 → 进阶」默认搜索连通测试复用。
  */
-object ExtensionAvailabilityChecker {
+internal object ExtensionAvailabilityChecker {
 
     suspend fun checkSearch(
         snapshot: AvailabilitySnapshot,
         llmSupportsTools: Boolean,
         probeSearch: (suspend (LocalWebSearchConfig) -> Result<Long>)? = null
     ): AvailabilityCheckItem {
-        if (!snapshot.searchGlobalEnabled || snapshot.selectedSearchName == "关闭") {
+        if (!WebSearchSelection.isEnabled(snapshot.searchGlobalEnabled, snapshot.selectedSearchName)) {
             return AvailabilityCheckItem(
                 id = AvailabilityCheckId.WEB_SEARCH,
                 title = "联网搜索",
                 status = AvailabilityStatus.SKIPPED,
                 badgeText = "已关闭",
                 detail = "当前仅依靠模型自身知识作答"
+            )
+        }
+        val active = resolveActiveSearchProvider(snapshot)
+            ?: return AvailabilityCheckItem(
+                id = AvailabilityCheckId.WEB_SEARCH,
+                title = "联网搜索",
+                status = AvailabilityStatus.MISSING,
+                badgeText = "缺搜索源",
+                detail = "扩展总开关已开启，但尚未启用任何联网搜索服务商",
+                remediation = AvailabilityRemediation.EXTENSION_CONFIG
+            )
+        if (snapshot.llmTarget == null) {
+            return AvailabilityCheckItem(
+                id = AvailabilityCheckId.WEB_SEARCH,
+                title = "联网搜索",
+                status = AvailabilityStatus.MISSING,
+                badgeText = "缺主模型",
+                detail = "尚未配置可用的主推理模型，请先在「模型」页配置支持 Tools 的模型",
+                remediation = AvailabilityRemediation.MODEL_CONFIG
             )
         }
         if (!llmSupportsTools) {
@@ -38,15 +58,6 @@ object ExtensionAvailabilityChecker {
                 remediation = AvailabilityRemediation.MODEL_CONFIG
             )
         }
-        val active = resolveActiveSearchProvider(snapshot)
-            ?: return AvailabilityCheckItem(
-                id = AvailabilityCheckId.WEB_SEARCH,
-                title = "联网搜索",
-                status = AvailabilityStatus.MISSING,
-                badgeText = "缺搜索源",
-                detail = "扩展总开关已开启，但尚未启用任何联网搜索服务商",
-                remediation = AvailabilityRemediation.EXTENSION_CONFIG
-            )
 
         validateSearchCredentials(active)?.let { (badge, detail) ->
             return AvailabilityCheckItem(
@@ -174,11 +185,12 @@ object ExtensionAvailabilityChecker {
         }
     }
 
-    private fun resolveActiveSearchProvider(snapshot: AvailabilitySnapshot): LocalWebSearchConfig? {
-        if (snapshot.enabledSearchProviders.isEmpty()) return null
-        return snapshot.enabledSearchProviders.firstOrNull { it.name == snapshot.selectedSearchName }
-            ?: snapshot.enabledSearchProviders.first()
-    }
+    private fun resolveActiveSearchProvider(snapshot: AvailabilitySnapshot): LocalWebSearchConfig? =
+        WebSearchSelection.resolve(
+            snapshot.searchGlobalEnabled,
+            snapshot.selectedSearchName,
+            snapshot.enabledSearchProviders
+        )
 
     private fun validateSearchCredentials(active: LocalWebSearchConfig): Pair<String, String>? {
         if (active.requiresApiKey && active.apiKey.isBlank()) {

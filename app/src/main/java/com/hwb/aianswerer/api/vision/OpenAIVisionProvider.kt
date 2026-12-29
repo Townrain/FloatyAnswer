@@ -108,7 +108,7 @@ class OpenAIVisionProvider(
 
                 val httpRequest = Request.Builder()
                     .url(config.baseUrl)
-                    .addHeader("Authorization", "Bearer ${config.apiKey}")
+                    .apply { if (config.apiKey.isNotBlank()) addHeader("Authorization", "Bearer ${config.apiKey}") }
                     .addHeader("Content-Type", "application/json")
                     .apply {
                         config.extraHeaders.forEach { (k, v) ->
@@ -187,7 +187,7 @@ class OpenAIVisionProvider(
     override fun validateConfig(): ConfigValidationResult {
         val errors = mutableListOf<String>()
         if (config.baseUrl.isBlank()) errors.add("API 地址不能为空")
-        if (config.apiKey.isBlank()) errors.add("API Key 不能为空")
+        if (!config.allowEmptyKey && config.apiKey.isBlank()) errors.add("API Key 不能为空")
         if (config.modelName.isBlank()) errors.add("模型名称不能为空")
         return ConfigValidationResult(errors.isEmpty(), errors)
     }
@@ -233,7 +233,7 @@ class OpenAIVisionProvider(
 
             val httpRequest = Request.Builder()
                 .url(config.baseUrl)
-                .addHeader("Authorization", "Bearer ${config.apiKey}")
+                .apply { if (config.apiKey.isNotBlank()) addHeader("Authorization", "Bearer ${config.apiKey}") }
                 .addHeader("Content-Type", "application/json")
                 .post(gson.toJson(request).toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
@@ -444,6 +444,7 @@ class OpenAIVisionProvider(
          */
         suspend fun testConcurrency(): Result<Long> {
             val config = OpenAIVisionConfig.fromAppConfig()
+                ?: return Result.failure(IllegalStateException("未配置可用的视觉模型"))
             return testConcurrency(config)
         }
 
@@ -497,7 +498,7 @@ class OpenAIVisionProvider(
             AppLog.d("VLM", "开始测试并发性能, baseUrl: ${config.baseUrl}, model: ${config.modelName}, concurrency=$concurrency")
             return withContext(Dispatchers.IO) {
                 try {
-                    if (!allowEmptyKey && config.apiKey.isBlank()) {
+                    if (!allowEmptyKey && !config.allowEmptyKey && config.apiKey.isBlank()) {
                         AppLog.e("VLM", "API Key 未配置")
                         return@withContext Result.failure(Exception("视觉模型 API Key 未配置"))
                     }
@@ -590,20 +591,23 @@ data class OpenAIVisionConfig(
     val useJsonMode: Boolean = true,
     val maxImageWidth: Int = 1024,
     val imageQuality: Int = 75,
-    val extraHeaders: Map<String, String> = emptyMap()
+    val extraHeaders: Map<String, String> = emptyMap(),
+    val allowEmptyKey: Boolean = false
 ) {
     companion object {
         /**
          * 从AppConfig创建配置实例
          */
-        fun fromAppConfig(): OpenAIVisionConfig {
+        fun fromAppConfig(): OpenAIVisionConfig? {
+            val route = com.hwb.aianswerer.config.AppConfig.resolveVlmRoute() ?: return null
             return OpenAIVisionConfig(
-                baseUrl = com.hwb.aianswerer.config.AppConfig.getVisionBaseUrl(),
-                apiKey = com.hwb.aianswerer.config.AppConfig.getVisionApiKey(),
-                modelName = com.hwb.aianswerer.config.AppConfig.getVisionModelName(),
-                temperature = com.hwb.aianswerer.config.AppConfig.getVisionTemperature(),
-                maxTokens = com.hwb.aianswerer.config.AppConfig.getVisionMaxTokens(),
-                useJsonMode = com.hwb.aianswerer.config.AppConfig.getVisionJsonMode()
+                baseUrl = route.apiUrl,
+                apiKey = route.apiKey,
+                modelName = route.modelId,
+                temperature = route.modelConfig?.temperature ?: com.hwb.aianswerer.config.AppConfig.getVisionTemperature(),
+                maxTokens = route.modelConfig?.maxTokens ?: com.hwb.aianswerer.config.AppConfig.getVisionMaxTokens(),
+                useJsonMode = com.hwb.aianswerer.config.AppConfig.getVisionJsonMode(),
+                allowEmptyKey = route.providerType.equals("ollama", ignoreCase = true)
             )
         }
     }

@@ -10,12 +10,14 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Credentials
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -55,7 +57,8 @@ object WebSearchDiagnostics {
             if (rawUrl.isBlank()) {
                 return@withContext Result.failure(IllegalArgumentException("未配置搜索端点"))
             }
-            val probeUrl = rawUrl.replace("%s", "test")
+            val probeUrl = rawUrl.replace("%s", "test").toHttpUrlOrNull()
+                ?: return@withContext Result.failure(IllegalArgumentException("搜索地址必须是有效的 HTTP 或 HTTPS URL"))
             val request = Request.Builder()
                 .url(probeUrl)
                 .get()
@@ -77,8 +80,16 @@ object WebSearchDiagnostics {
             .followSslRedirects(false)
             .build()
 
-        val (request, bodyValidator) = buildApiProbe(config, host, key)
-        executeProbe(probeClient, request, bodyValidator)
+        if (host.toHttpUrlOrNull() == null) {
+            return@withContext Result.failure(IllegalArgumentException("API Host 必须是有效的 HTTP 或 HTTPS URL"))
+        }
+        val (request, bodyValidator) = try {
+            buildApiProbe(config, host, key)
+        } catch (_: IllegalArgumentException) {
+            // OkHttp 的请求构造错误可能包含原始鉴权头，请勿把异常原文带到 UI。
+            return@withContext Result.failure(IllegalArgumentException("搜索地址或鉴权配置格式无效"))
+        }
+        executeProbe(probeClient, request, bodyValidator = bodyValidator)
     }
 
     /**
@@ -282,32 +293,32 @@ object WebSearchDiagnostics {
     private fun parseJsonObjectOrNull(raw: String): JsonObject? =
         runCatching { gson.fromJson(raw, JsonObject::class.java) }.getOrNull()
 
-    private suspend fun executeProbe(
+    internal suspend fun executeProbe(
         probeClient: OkHttpClient,
         request: Request,
+        timeoutMs: Long = PROBE_CALL_TIMEOUT_MS,
         bodyValidator: (Int, String) -> String?
     ): Result<Long> {
         val start = System.currentTimeMillis()
         return try {
-            val response = withTimeout(PROBE_CALL_TIMEOUT_MS) {
-                OpenAIStreamParser.awaitCancellable(probeClient.newCall(request))
-            }
-            response.use { resp ->
-                val ms = (System.currentTimeMillis() - start).coerceAtLeast(1L)
-                when {
-                    resp.isRedirect -> Result.failure(Exception("HTTP ${resp.code} (重定向已拦截)"))
-                    !resp.isSuccessful -> Result.failure(Exception("HTTP ${resp.code}"))
-                    else -> {
-                        val rawBody = resp.body?.string().orEmpty()
-                        val validationErr = bodyValidator(resp.code, rawBody)
-                        if (validationErr != null) {
-                            Result.failure(Exception(validationErr))
-                        } else {
-                            Result.success(ms)
+            withTimeoutOrNull(timeoutMs) {
+                OpenAIStreamParser.awaitCancellable(probeClient.newCall(request)).use { resp ->
+                    val ms = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                    when {
+                        resp.isRedirect -> Result.failure(Exception("HTTP ${resp.code} (重定向已拦截)"))
+                        !resp.isSuccessful -> Result.failure(Exception("HTTP ${resp.code}"))
+                        else -> {
+                            val rawBody = resp.body?.string().orEmpty()
+                            val validationErr = bodyValidator(resp.code, rawBody)
+                            if (validationErr != null) {
+                                Result.failure(Exception(validationErr))
+                            } else {
+                                Result.success(ms)
+                            }
                         }
                     }
                 }
-            }
+            } ?: Result.failure(SocketTimeoutException("搜索连接超时"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

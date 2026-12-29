@@ -1,6 +1,7 @@
 package com.hwb.aianswerer.config
 
 import android.content.Context
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 object AppConfig {
     // 配置写入统一入口：成功写入后推进 ConfigRevision，供常驻页面观察并刷新本地快照。
     private inline fun write(block: () -> Unit) {
@@ -56,7 +57,16 @@ object AppConfig {
     fun getModelName(): String = ApiConfig.getModelName()
     fun saveLlmProviderId(providerId: String) = write { ApiConfig.saveLlmProviderId(providerId) }
     fun getLlmProviderId(): String = ApiConfig.getLlmProviderId()
-    fun isApiConfigValid(url: String = getApiUrl(), key: String = getApiKey(), model: String = getModelName()): Boolean = ApiConfig.isApiConfigValid(url, key, model)
+    fun saveLlmSelection(modelId: String, providerId: String) = write { ApiConfig.saveSelection(modelId, providerId) }
+    internal fun resolveLlmRoute(): ResolvedModelRoute? = ApiConfig.resolveRoute()
+    internal fun matchesLlmSelection(modelId: String, providerId: String): Boolean {
+        val selectedProvider = getLlmProviderId()
+        return if (selectedProvider.isNotBlank()) {
+            selectedProvider == providerId && ApiConfig.readSelectedModel() == modelId
+        } else resolveLlmRoute()?.let { it.providerId == providerId && it.modelId == modelId } == true
+    }
+    fun isApiConfigValid(): Boolean = ApiConfig.isApiConfigValid()
+    fun isApiConfigValid(url: String, key: String, model: String): Boolean = ApiConfig.isApiConfigValid(url, key, model)
     fun saveLlmTemperature(t: Double) = write { ApiConfig.saveLlmTemperature(t) }
     fun getLlmTemperature(): Double = ApiConfig.getLlmTemperature()
     fun saveReasoningEffort(enabled: Boolean) = write { ApiConfig.saveReasoningEffort(enabled) }
@@ -76,6 +86,7 @@ object AppConfig {
 
     // ── Vision ──
     fun isVisionEnabled(): Boolean = VisionConfig.isVisionEnabled()
+    fun isVisionRequested(): Boolean = VisionConfig.isVisionRequested()
     fun isVisionConfigValid(): Boolean = VisionConfig.isVisionConfigValid()
     fun saveVisionEnabled(enabled: Boolean) = write { VisionConfig.saveVisionEnabled(enabled) }
     fun getVisionProviderId(): String = VisionConfig.getVisionProviderId()
@@ -88,6 +99,14 @@ object AppConfig {
     fun saveVisionModelName(name: String) = write { VisionConfig.saveVisionModelName(name) }
     fun getVlmProviderId(): String = VisionConfig.getVlmProviderId()
     fun saveVlmProviderId(providerId: String) = write { VisionConfig.saveVlmProviderId(providerId) }
+    fun saveVlmSelection(modelId: String, providerId: String) = write { VisionConfig.saveSelection(modelId, providerId) }
+    internal fun resolveVlmRoute(): ResolvedModelRoute? = VisionConfig.resolveRoute()
+    internal fun matchesVlmSelection(modelId: String, providerId: String): Boolean {
+        val selectedProvider = getVlmProviderId()
+        return if (selectedProvider.isNotBlank()) {
+            selectedProvider == providerId && VisionConfig.readSelectedModel() == modelId
+        } else resolveVlmRoute()?.let { it.providerId == providerId && it.modelId == modelId } == true
+    }
     fun getVisionTemperature(): Double = VisionConfig.getVisionTemperature()
     fun saveVisionTemperature(t: Double) = write { VisionConfig.saveVisionTemperature(t) }
     fun getVisionMaxTokens(): Int = VisionConfig.getVisionMaxTokens()

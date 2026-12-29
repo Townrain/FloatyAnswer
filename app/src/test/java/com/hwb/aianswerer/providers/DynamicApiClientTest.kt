@@ -1,6 +1,8 @@
 package com.hwb.aianswerer.providers
 
 import com.hwb.aianswerer.safelyInvoke
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -15,8 +17,7 @@ import kotlinx.coroutines.runBlocking
  * - Pure (no safelyInvoke): data classes, modelListPath, buildModelListUrl,
  *   tryParseOpenAI, tryParseOllama, tryParseStringArray — all use only
  *   string manipulation and Gson (JVM-compatible).
- * - Android-dependent: fetchModelList, testConnection — use OkHttp/MMKV.
- *   Wrapped in safelyInvoke; will gracefully skip in JVM environment.
+ * - Local HTTP tests use MockWebServer to verify model discovery requests.
  */
 class DynamicApiClientTest {
 
@@ -107,6 +108,33 @@ class DynamicApiClientTest {
     fun `buildModelListUrl ollama类型路径正确`() {
         val url = invokePrivateBuildModelListUrl("http://localhost:11434", "ollama")
         assertEquals("http://localhost:11434/api/tags", url)
+    }
+
+    @Test
+    fun `fetchModelList uses native Ollama tags without a blank bearer token`() = runBlocking {
+        MockWebServer().use { server ->
+            for (base in listOf("/v1", "/v1/chat/completions/", "/v1/models", "/api/tags")) {
+                server.enqueue(MockResponse().setBody("""{"models":[{"name":"qwen3:8b"}]}"""))
+                val result = DynamicApiClient.fetchModelList(server.url(base).toString(), "  ", "ollama")
+                assertEquals(listOf("qwen3:8b"), result.getOrThrow())
+                val request = server.takeRequest()
+                assertEquals("/api/tags", request.path)
+                assertNull(request.getHeader("Authorization"))
+            }
+        }
+    }
+
+    @Test
+    fun `fetchModelList preserves Ollama proxy prefix and optional credentials`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("""{"models":[{"name":"qwen3:8b"}]}"""))
+            val host = server.url("/proxy/v1/chat/completions?region=test").toString()
+            val result = DynamicApiClient.fetchModelList(host, "test-key", "ollama")
+            assertEquals(listOf("qwen3:8b"), result.getOrThrow())
+            val request = server.takeRequest()
+            assertEquals("/proxy/api/tags?region=test", request.path)
+            assertEquals("Bearer test-key", request.getHeader("Authorization"))
+        }
     }
 
     @Test

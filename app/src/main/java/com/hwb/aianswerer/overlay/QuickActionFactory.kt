@@ -7,6 +7,7 @@ import com.hwb.aianswerer.ImageCollector
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.RecordingCoordinator
 import com.hwb.aianswerer.SettingsService
+import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.IcBulb
@@ -103,13 +104,20 @@ internal class QuickActionFactory(
     }
 
     private fun toggleSearch() {
-        val hasProviders = WebSearchStorage.getEnabledProviders().isNotEmpty()
-        if (!hasProviders && !settings.searchEnabled.value) {
-            Toast.makeText(context, context.getString(R.string.float_toggle_search_no_provider), Toast.LENGTH_SHORT).show()
-            return
+        val enable = !settings.searchEnabled.value
+        if (enable) {
+            val providers = WebSearchStorage.getEnabledProviders()
+            if (providers.isEmpty()) {
+                Toast.makeText(context, R.string.float_toggle_search_no_provider, Toast.LENGTH_SHORT).show()
+                return
+            }
+            if (AppConfig.getWebSearchProvider() == WebSearchSelection.DISABLED_PROVIDER) {
+                Toast.makeText(context, R.string.float_toggle_search_select_provider, Toast.LENGTH_SHORT).show()
+                return
+            }
         }
-        settings.searchEnabled.value = !settings.searchEnabled.value
-        WebSearchStorage.saveSearchEnabled(settings.searchEnabled.value)
+        WebSearchStorage.saveSearchEnabled(enable)
+        settings.searchEnabled.value = enable
         Toast.makeText(
             context,
             if (settings.searchEnabled.value) context.getString(R.string.float_toggle_search_on)

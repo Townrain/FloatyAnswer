@@ -10,6 +10,9 @@ import com.hwb.aianswerer.mcp.McpToolPolicy
 import com.hwb.aianswerer.models.FunctionSpec
 import com.hwb.aianswerer.models.ToolSpec
 import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.hwb.aianswerer.providers.CustomModelConfig
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -35,6 +38,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
@@ -59,10 +63,9 @@ class OpenAIClientTest {
         mockkObject(MyApplication.Companion)
 
         // Default AppConfig mocks
-        every { AppConfig.getApiUrl() } returns baseUrl
-        every { AppConfig.getApiKey() } returns "test-api-key"
-        every { AppConfig.getModelName() } returns "test-model"
-        every { AppConfig.isApiConfigValid() } returns true
+        every { AppConfig.resolveLlmRoute() } returns ResolvedModelRoute(
+            "provider", "Provider", "openai", baseUrl, "test-api-key", "test-model", true, false
+        )
         every { AppConfig.isApiConfigValid(any(), any(), any()) } returns true
         every { AppConfig.getLlmTemperature() } returns 0.3
         every { AppConfig.getReasoningEffort() } returns null
@@ -80,7 +83,7 @@ class OpenAIClientTest {
 
         // function calling 工具模式默认关闭，现有用例保持原行为（tools=null）
         mockkObject(WebSearchToolExecutor)
-        every { WebSearchToolExecutor.isToolModeActive() } returns false
+        every { WebSearchToolExecutor.isToolModeActive(any()) } returns false
 
         client = OpenAIClient()
     }
@@ -98,14 +101,35 @@ class OpenAIClientTest {
 
     @Test
     fun `analyzeQuestion - config invalid returns failure`() = runBlocking {
-        every { AppConfig.isApiConfigValid() } returns false
-        every { AppConfig.isApiConfigValid(any(), any(), any()) } returns false
+        every { AppConfig.resolveLlmRoute() } returns null
         every { MyApplication.getString(R.string.error_api_config_invalid) } returns "api_config_invalid"
 
         val result = client.analyzeQuestion("test question", systemPrompt = "test")
 
         assertTrue(result.isFailure)
         assertEquals("api_config_invalid", result.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `analyzeQuestion uses resolved keyless route and its model overrides`() = runBlocking {
+        val endpoint = "/custom/v1/chat/completions"
+        every { AppConfig.resolveLlmRoute() } returns ResolvedModelRoute(
+            "ollama", "Ollama", "ollama", server.url(endpoint).toString(), "", "local-model", false, false,
+            modelConfig = CustomModelConfig(id = "local-model", temperature = 0.42, maxTokens = 1200)
+        )
+        server.enqueue(MockResponse().setResponseCode(200).setBody(answerDelta("A")))
+
+        assertTrue(client.analyzeQuestion("test", systemPrompt = "test").isSuccess)
+
+        val request = requireNotNull(server.takeRequest(5, TimeUnit.SECONDS))
+        val json = JsonParser.parseString(request.body.readUtf8()).asJsonObject
+        assertEquals(endpoint, request.path)
+        assertNull(request.getHeader("Authorization"))
+        assertEquals("local-model", json.get("model").asString)
+        assertEquals(0.42, json.get("temperature").asDouble, 0.0001)
+        assertEquals(1200, json.get("max_tokens").asInt)
+        assertFalse(json.has("tools"))
+        io.mockk.verify { WebSearchToolExecutor.isToolModeActive(false) }
     }
 
     @Test
@@ -446,7 +470,7 @@ data: [DONE]
 
     @Test
     fun `countQuestions - config invalid returns minus one`() = runBlocking {
-        every { AppConfig.isApiConfigValid() } returns false
+        every { AppConfig.resolveLlmRoute() } returns null
 
         val count = client.countQuestions("test")
 
@@ -595,7 +619,7 @@ data: [DONE]
     // ═══════════════════════════════════════════════════════════════
 
     private fun toolModeOn() {
-        every { WebSearchToolExecutor.isToolModeActive() } returns true
+        every { WebSearchToolExecutor.isToolModeActive(true) } returns true
         every { Constants.buildWebSearchToolSpec() } returns ToolSpec(
             function = FunctionSpec(name = "web_search", description = "Search",
                 parameters = JsonObject().apply {

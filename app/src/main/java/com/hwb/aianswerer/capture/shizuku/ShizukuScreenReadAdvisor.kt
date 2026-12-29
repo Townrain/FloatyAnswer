@@ -94,7 +94,8 @@ object ShizukuScreenReadAdvisor {
         looksLikeQuestion: (String) -> Boolean,
         vlmEnabled: Boolean,
         vlmConfigured: Boolean,
-        outputLanguage: String
+        outputLanguage: String,
+        requireQuestion: Boolean = true
     ): Decision {
         val effectiveVlm = vlmEnabled && vlmConfigured
         val targetTag = if (effectiveVlm) "VLM" else "OCR"
@@ -164,7 +165,8 @@ object ShizukuScreenReadAdvisor {
             )
         }
 
-        if (!looksLikeQuestion(trimmed)) {
+        // 多页阅读材料不要求每页独立成题。读屏完整性、图像和乱码检查仍适用。
+        if (requireQuestion && !looksLikeQuestion(trimmed)) {
             return Decision.FallbackToScreenshot(
                 useVlm = effectiveVlm,
                 reason = FallbackReason.NOT_A_QUESTION,

@@ -74,22 +74,19 @@ internal fun EditableModelRow(
     onRemove: () -> Unit,
     isActiveLlm: Boolean = false,
     isActiveVlm: Boolean = false,
+    providerId: String? = null,
     onAssignLlm: (() -> Unit)? = null,
     onAssignVlm: (() -> Unit)? = null
 ) {
-    val catalogEntry: ModelEntry? = remember(modelId) { ProviderStorage.findCatalogModel(modelId) }
+    val catalogEntry: ModelEntry? = remember(modelId, providerId) { ProviderStorage.findCatalogModel(modelId, providerId) }
     val effectiveVision = remember(modelId, config, catalogEntry) {
-        config?.inputModalities?.takeIf { it.isNotEmpty() }?.any { it.equals("image", ignoreCase = true) }
-            ?: catalogEntry?.inputModalities?.takeIf { it.isNotEmpty() }?.any { it.equals("image", ignoreCase = true) }
-            ?: ModelCapabilityChecker.isVisionModel(modelId)
+        ModelCapabilityChecker.supportsVision(modelId, config, catalogEntry)
     }
     val effectiveTools = remember(modelId, config) {
-        config?.supportsTools ?: ModelCapabilityChecker.isFunctionCallingModel(modelId)
+        ModelCapabilityChecker.supportsTools(modelId, config)
     }
     val effectiveReasoning = remember(modelId, config, catalogEntry) {
-        config?.reasoningEffort?.takeIf { it.isNotBlank() }?.let { !it.equals("off", ignoreCase = true) }
-            ?: catalogEntry?.reasoning
-            ?: ModelCapabilityChecker.isReasoningModel(modelId)
+        ModelCapabilityChecker.supportsReasoning(modelId, config, catalogEntry)
     }
     val displayAlias = config?.displayName?.takeIf { it.isNotBlank() }
         ?: catalogEntry?.name?.takeIf { it.isNotBlank() && !it.equals(modelId, ignoreCase = true) }

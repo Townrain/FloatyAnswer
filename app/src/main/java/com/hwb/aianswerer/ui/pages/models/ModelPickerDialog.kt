@@ -29,7 +29,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.models.ModelCapabilityChecker
+import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.providers.DynamicApiClient
+import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -39,6 +42,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ModelPickerDialog(
     t: Th, providerName: String, providerType: String, apiHost: String, apiKey: String,
+    providerId: String, modelConfigs: Map<String, CustomModelConfig>,
     availableModels: List<String>, initiallySelected: Set<String>,
     onDismiss: () -> Unit, onConfirm: (selected: List<String>, fetchedModels: List<String>) -> Unit
 ) {
@@ -55,12 +59,17 @@ internal fun ModelPickerDialog(
     val currentOnConfirm by rememberUpdatedState(onConfirm)
 
     fun fetchModels() {
-        if (apiHost.isBlank() || apiKey.isBlank()) {
-            loadError = "请先填写 API Host 和 Key"; return
+        if (apiHost.isBlank()) {
+            loadError = "请先填写 API Host"
+            return
+        }
+        if (apiKey.isBlank() && !providerType.equals("ollama", ignoreCase = true)) {
+            loadError = "请先填写 API Key"
+            return
         }
         loading = true; loadError = null
         scope.launch {
-            val result = DynamicApiClient.fetchModelList(apiHost, apiKey, providerType)
+            val result = DynamicApiClient.fetchModelList(apiHost.trim(), apiKey.trim(), providerType)
             if (result.isSuccess) {
                 val fetched = result.getOrNull() ?: emptyList()
                 if (fetched.isNotEmpty()) {
@@ -229,7 +238,13 @@ internal fun ModelPickerDialog(
                                                 }
                                                 Spacer(Modifier.width(12.dp))
                                                 Text(model, style = DW.BodyMedium.copy(color = textColor), modifier = Modifier.weight(1f))
-                                                ModelCapabilityTags(model, t)
+                                                val config = modelConfigs[model]
+                                                val isVision = remember(providerId, model, config) {
+                                                    ModelCapabilityChecker.supportsVision(
+                                                        model, config, ProviderStorage.findCatalogModel(model, providerId)
+                                                    )
+                                                }
+                                                ModelCapabilityTags(isVision, t)
                                             }
                                         }
                                     }
@@ -324,6 +339,8 @@ private fun ModelPickerPreview(dark: Boolean, models: List<String>) {
             ModelPickerDialog(
                 t = t,
                 providerName = "DeepSeek",
+                providerId = "deepseek",
+                modelConfigs = emptyMap(),
                 providerType = "openai",
                 apiHost = "https://api.deepseek.com/v1",
                 apiKey = "sk-preview-0123456789abcdef",

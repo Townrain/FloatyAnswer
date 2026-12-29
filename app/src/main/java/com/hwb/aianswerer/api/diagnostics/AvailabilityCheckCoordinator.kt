@@ -2,6 +2,7 @@ package com.hwb.aianswerer.api.diagnostics
 
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 
@@ -24,17 +25,18 @@ object AvailabilityCheckCoordinator {
         return runFullCheck(snapshot)
     }
 
-    suspend fun runFullCheck(
+    internal suspend fun runFullCheck(
         snapshot: AvailabilitySnapshot,
-        probeModel: (suspend (ResolvedModelTarget) -> Result<Long>)? = null,
+        probeModel: (suspend (ResolvedModelRoute) -> Result<Long>)? = null,
         probeSearch: (suspend (LocalWebSearchConfig) -> Result<Long>)? = null,
-        probeMcp: (suspend (McpServerConfig) -> Result<Long>)? = null
+        probeMcp: (suspend (McpServerConfig) -> Result<Long>)? = null,
+        probeVision: (suspend (ResolvedModelRoute) -> Result<Long>)? = null
     ): AvailabilityReport = coroutineScope {
         val envItem = PermissionAvailabilityChecker.check(snapshot)
-        val llmSupportsTools = ModelAvailabilityChecker.resolveLlmSupportsTools(snapshot)
+        val llmSupportsTools = snapshot.llmTarget?.supportsTools == true
 
         val modelsDeferred = async {
-            ModelAvailabilityChecker.checkLlmAndVlm(snapshot, probeModel)
+            ModelAvailabilityChecker.checkLlmAndVlm(snapshot, probeModel, probeVision)
         }
         val searchDeferred = async {
             ExtensionAvailabilityChecker.checkSearch(snapshot, llmSupportsTools, probeSearch)

@@ -114,7 +114,7 @@ internal object OpenAIDiagnostics {
                 .toRequestBody("application/json; charset=utf-8".toMediaType())
             val request = Request.Builder()
                 .url(apiUrl)
-                .addHeader("Authorization", "Bearer $apiKey")
+                .apply { if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey") }
                 .addHeader("Content-Type", "application/json")
                 .post(requestBody)
                 .build()
@@ -223,7 +223,7 @@ internal object OpenAIDiagnostics {
                             .toRequestBody("application/json; charset=utf-8".toMediaType())
                         val request = Request.Builder()
                             .url(apiUrl)
-                            .addHeader("Authorization", "Bearer $apiKey")
+                            .apply { if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey") }
                             .addHeader("Content-Type", "application/json")
                             .post(requestBody)
                             .build()

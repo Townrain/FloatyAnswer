@@ -11,7 +11,7 @@ import com.hwb.aianswerer.config.ConfigStorage
 import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.providers.LocalProviderConfig
 import com.hwb.aianswerer.providers.ModelEntry
-import com.hwb.aianswerer.providers.ProviderConfigResolver
+import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.providers.ProviderDataJson
 import com.hwb.aianswerer.providers.ProviderEntry
 import com.hwb.aianswerer.providers.ProviderStorage
@@ -181,8 +181,9 @@ class OptimizationRegressionTest {
         every { ProviderStorage.getMergedProviders() } returns emptyList()
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(incomplete, validCustom)
 
-        val resolved = ProviderConfigResolver.resolveApiProvider()
-        assertSame(validCustom, resolved)
+        val resolved = AppConfig.resolveLlmRoute()
+        assertEquals(validCustom.id, resolved?.providerId)
+        assertEquals("my-model", resolved?.modelId)
     }
 
     // ── 4. JsonAnswerExtractor 缺失 answer 字段时不抛 NPE ────────────────────

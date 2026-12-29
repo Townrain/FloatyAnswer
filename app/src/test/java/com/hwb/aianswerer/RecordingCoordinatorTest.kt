@@ -8,6 +8,7 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import io.mockk.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.test.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.junit.After
@@ -767,26 +768,58 @@ class RecordingCoordinatorTest {
 
     @Test
     fun fetch_answer_completion_updates_progress_after_stop() = runBlocking {
-        coordinator.start()
-        // OCR 识别立即完成，但答案生成延迟（stop 后才完成）
-        coEvery { pipeline.recognizeOcr(any()) } returns Result.success("question")
-        coEvery { pipeline.askLlm(any(), any(), any(), any()) } coAnswers {
-            delay(200)
+        val firstBitmap = mockBitmap()
+        val secondBitmap = mockBitmap()
+        val releaseOcr = CompletableDeferred<Unit>()
+        val releaseFirstAnswer = CompletableDeferred<Unit>()
+        val releaseSecondAnswer = CompletableDeferred<Unit>()
+        coEvery { pipeline.recognizeOcr(firstBitmap) } coAnswers {
+            releaseOcr.await()
+            Result.success("first question")
+        }
+        coEvery { pipeline.recognizeOcr(secondBitmap) } coAnswers {
+            releaseOcr.await()
+            Result.success("second question")
+        }
+        coEvery { pipeline.askLlm("first question", any(), any(), any()) } coAnswers {
+            releaseFirstAnswer.await()
             Result.success(listOf(mockAnswer()))
         }
-        val progressUpdates = mutableListOf<Pair<Int, Int>>()
+        coEvery { pipeline.askLlm("second question", any(), any(), any()) } coAnswers {
+            releaseSecondAnswer.await()
+            Result.success(listOf(mockAnswer()))
+        }
+        val progressUpdates = Channel<Pair<Int, Int>>(Channel.UNLIMITED)
+        val finalAnswers = CompletableDeferred<List<Pair<Int, String>>>()
         every { callbacks.onProgressUpdate(any(), any()) } answers {
-            progressUpdates.add(invocation.args[0] as Int to invocation.args[1] as Int)
+            progressUpdates.trySend(firstArg<Int>() to secondArg<Int>())
+        }
+        every { callbacks.onResultsAvailable(any(), any(), any(), any(), any(), true) } answers {
+            finalAnswers.complete(firstArg())
         }
 
-        coordinator.processBitmap(mockBitmap())
-        delay(50) // OCR 完成、fetch 还在跑
-        coordinator.stop() // isProcessing=true，answers=0 → 无 partial 通知
-        delay(400) // fetch 完成后 M12 触发 checkAndNotifyProgress
+        coordinator.start()
+        try {
+            coordinator.processBitmap(firstBitmap)
+            coordinator.processBitmap(secondBitmap)
+            assertTrue(coordinator.stop() is RecordingCoordinator.StopResult.Processing)
 
-        // 答案完成后进度必须更新（回归：M12 代码行曾丢失导致 (x/N) 不更新）
-        assertTrue("progress should update after answer completes", progressUpdates.any { it.first == 1 })
-        assertEquals(0, coordinator.failedCount)
+            withTimeout(5_000L) {
+                releaseOcr.complete(Unit)
+                // 等两次识别回调结束，确保下一次进度来自答案任务。
+                repeat(2) { assertEquals(0 to 2, progressUpdates.receive()) }
+
+                releaseFirstAnswer.complete(Unit)
+                assertEquals(1 to 2, progressUpdates.receive())
+                assertFalse(finalAnswers.isCompleted)
+
+                releaseSecondAnswer.complete(Unit)
+                assertEquals(listOf(1, 2), finalAnswers.await().map { it.first })
+                assertEquals(0, coordinator.failedCount)
+            }
+        } finally {
+            coordinator.cancel()
+        }
     }
 
     @Test

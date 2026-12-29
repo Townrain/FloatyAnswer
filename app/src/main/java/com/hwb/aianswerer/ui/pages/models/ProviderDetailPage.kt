@@ -49,6 +49,8 @@ import com.hwb.aianswerer.api.vision.OpenAIVisionProvider
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.DynamicApiClient
+import com.hwb.aianswerer.providers.ProviderCatalogPolicy
+import com.hwb.aianswerer.providers.ProviderConfigResolver
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.PremiumDialog
@@ -108,11 +110,13 @@ fun ProviderDetailPage(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var hasUnsavedDraft by remember(providerId) { mutableStateOf(false) }
 
-    var activeLlmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getModelName()) }
-    var activeLlmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else AppConfig.getLlmProviderId()) }
-    var activeVlmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getVisionModelName()) }
-    var activeVlmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else AppConfig.getVlmProviderId()) }
-    var visionEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
+    val initialLlm = remember { if (isPreview) null else AppConfig.resolveLlmRoute() }
+    val initialVlm = remember { if (isPreview) null else AppConfig.resolveVlmRoute() }
+    var activeLlmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else initialLlm?.modelId.orEmpty()) }
+    var activeLlmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else initialLlm?.providerId.orEmpty()) }
+    var activeVlmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else initialVlm?.modelId.orEmpty()) }
+    var activeVlmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else initialVlm?.providerId.orEmpty()) }
+    var visionEnabled by remember { mutableStateOf(isPreview || (initialVlm != null && AppConfig.isVisionRequested())) }
     val concurrencyLimit = remember(isPreview) {
         if (isPreview) 10 else AppConfig.getMaxConcurrency().coerceIn(1, DynamicApiClient.MAX_CONCURRENCY_TEST_REQUESTS)
     }
@@ -126,11 +130,50 @@ fun ProviderDetailPage(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    fun refreshActiveRoutes() {
+        val llm = AppConfig.resolveLlmRoute()
+        val vlm = AppConfig.resolveVlmRoute()
+        activeLlmModel = llm?.modelId.orEmpty()
+        activeLlmProviderId = llm?.providerId.orEmpty()
+        activeVlmModel = vlm?.modelId.orEmpty()
+        activeVlmProviderId = vlm?.providerId.orEmpty()
+        visionEnabled = vlm != null && AppConfig.isVisionRequested()
+    }
+
     fun saveNow(next: ProviderState, toastText: String? = null) {
         provider = next
-        if (!isPreview) persistProviderState(next)
+        if (!isPreview) {
+            persistProviderState(next)
+            refreshActiveRoutes()
+        }
         hasUnsavedDraft = false
         if (toastText != null) Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+    }
+
+    fun canAssignRoute(modelId: String, forVision: Boolean): Boolean {
+        if (isPreview) return true
+        val enabledState = if (current.enabled) current else current.copy(enabled = true)
+        val catalogModels = runCatching {
+            ProviderStorage.getProviderData()?.providers?.firstOrNull { it.id == current.def.id }?.models
+                ?: ProviderCatalogPolicy.legacyProvider(current.def.id)?.models
+        }.getOrNull().orEmpty()
+        val candidate = enabledState.toRoutingProviderConfig(catalogModels)
+        val route = if (forVision) {
+            ProviderConfigResolver.resolveVlmRoute(listOf(candidate), modelId, current.def.id, "", "")
+        } else {
+            ProviderConfigResolver.resolveLlmRoute(listOf(candidate), modelId, current.def.id, "", "")
+        }
+        return route != null && route.providerId == current.def.id && route.modelId == modelId
+    }
+
+    fun prepareAssignment(): Boolean {
+        val enabledState = if (current.enabled) current else current.copy(enabled = true)
+        if (!isPreview && !enabledState.isUsableForModelRouting()) {
+            Toast.makeText(context, "请填写有效的 Base URL 和所需的 API Key", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        saveNow(enabledState)
+        return true
     }
 
     Box(Modifier.fillMaxSize().themeBackdrop(t)) {
@@ -235,16 +278,16 @@ fun ProviderDetailPage(
                         else -> "openai"
                     }
                     val llmTestTarget = current.selectedModels.firstOrNull {
-                        it == activeLlmModel && (activeLlmProviderId.isBlank() || activeLlmProviderId == current.def.id)
+                        it == activeLlmModel && activeLlmProviderId == current.def.id
                     } ?: current.selectedModels.firstOrNull()
                     val visionModels = current.selectedModels.filter { mid ->
                         val cfg = current.modelConfigs[mid]
-                        cfg?.inputModalities?.takeIf { it.isNotEmpty() }
-                            ?.any { it.equals("image", ignoreCase = true) }
-                            ?: ModelCapabilityChecker.isVisionModel(mid)
+                        ModelCapabilityChecker.supportsVision(
+                            mid, cfg, ProviderStorage.findCatalogModel(mid, current.def.id)
+                        )
                     }
                     val vlmTestTarget = visionModels.firstOrNull {
-                        it == activeVlmModel && (activeVlmProviderId.isBlank() || activeVlmProviderId == current.def.id)
+                        it == activeVlmModel && activeVlmProviderId == current.def.id
                     } ?: visionModels.firstOrNull()
                     val supportsVlmConcurrency = vlmTestTarget != null && current.def.type != ModelProviderType.ANTHROPIC
 
@@ -458,45 +501,77 @@ fun ProviderDetailPage(
                             val idSet = current.selectedModels.toSet()
                             current.selectedModels.forEach { mid ->
                                 val isLlm = mid == activeLlmModel &&
-                                    (activeLlmProviderId.isBlank() || activeLlmProviderId == current.def.id)
+                                    activeLlmProviderId == current.def.id
                                 val isVlm = visionEnabled && mid == activeVlmModel &&
-                                    (activeVlmProviderId.isBlank() || activeVlmProviderId == current.def.id)
+                                    activeVlmProviderId == current.def.id
 
                                 EditableModelRow(
                                     t = t,
                                     modelId = mid,
                                     existingModelIds = idSet,
                                     config = current.modelConfigs[mid],
+                                    providerId = current.def.id,
                                     expanded = editingModelId == mid,
                                     isActiveLlm = isLlm,
                                     isActiveVlm = isVlm,
                                     onToggleExpand = { editingModelId = if (editingModelId == mid) null else mid },
                                     onAssignLlm = {
-                                        val enabledState = if (!current.enabled) current.copy(enabled = true) else current
-                                        saveNow(enabledState)
+                                        if (!canAssignRoute(mid, forVision = false)) {
+                                            Toast.makeText(context, "无法启用此主推理模型，请检查厂商配置", Toast.LENGTH_SHORT).show()
+                                            return@EditableModelRow
+                                        }
+                                        if (!prepareAssignment()) return@EditableModelRow
+                                        val prevModel = if (isPreview) activeLlmModel else AppConfig.getModelName()
+                                        val prevProviderId = if (isPreview) activeLlmProviderId else AppConfig.getLlmProviderId()
                                         activeLlmModel = mid
                                         activeLlmProviderId = current.def.id
                                         if (!isPreview) {
-                                            AppConfig.saveModelName(mid)
-                                            AppConfig.saveLlmProviderId(current.def.id)
+                                            AppConfig.saveLlmSelection(mid, current.def.id)
+                                            refreshActiveRoutes()
+                                        }
+                                        if (activeLlmModel != mid || activeLlmProviderId != current.def.id) {
+                                            if (!isPreview) {
+                                                AppConfig.saveLlmSelection(prevModel, prevProviderId)
+                                                refreshActiveRoutes()
+                                            }
+                                            Toast.makeText(context, "无法启用此主推理模型，请检查厂商配置", Toast.LENGTH_SHORT).show()
+                                            return@EditableModelRow
                                         }
                                         Toast.makeText(context, "已将 ${current.def.name} / $mid 设为主推理模型 (LLM)", Toast.LENGTH_SHORT).show()
                                     },
                                     onAssignVlm = {
                                         if (isVlm) {
                                             visionEnabled = false
-                                            if (!isPreview) AppConfig.saveVisionEnabled(false)
+                                            if (!isPreview) {
+                                                AppConfig.saveVisionEnabled(false)
+                                                refreshActiveRoutes()
+                                            }
                                             Toast.makeText(context, "已关闭视觉模型 (VLM)", Toast.LENGTH_SHORT).show()
                                         } else {
-                                            val enabledState = if (!current.enabled) current.copy(enabled = true) else current
-                                            saveNow(enabledState)
+                                            if (!canAssignRoute(mid, forVision = true)) {
+                                                Toast.makeText(context, "无法启用此视觉模型，请检查厂商配置和图片输入能力", Toast.LENGTH_SHORT).show()
+                                                return@EditableModelRow
+                                            }
+                                            if (!prepareAssignment()) return@EditableModelRow
+                                            val prevVlmModel = if (isPreview) activeVlmModel else AppConfig.getVisionModelName()
+                                            val prevVlmProviderId = if (isPreview) activeVlmProviderId else AppConfig.getVlmProviderId()
+                                            val prevVisionRequested = if (isPreview) visionEnabled else AppConfig.isVisionRequested()
                                             activeVlmModel = mid
                                             activeVlmProviderId = current.def.id
                                             visionEnabled = true
                                             if (!isPreview) {
-                                                AppConfig.saveVisionModelName(mid)
-                                                AppConfig.saveVlmProviderId(current.def.id)
+                                                AppConfig.saveVlmSelection(mid, current.def.id)
                                                 AppConfig.saveVisionEnabled(true)
+                                                refreshActiveRoutes()
+                                            }
+                                            if (!visionEnabled || activeVlmModel != mid || activeVlmProviderId != current.def.id) {
+                                                if (!isPreview) {
+                                                    AppConfig.saveVlmSelection(prevVlmModel, prevVlmProviderId)
+                                                    AppConfig.saveVisionEnabled(prevVisionRequested)
+                                                    refreshActiveRoutes()
+                                                }
+                                                Toast.makeText(context, "无法启用此视觉模型，请检查厂商配置和图片输入能力", Toast.LENGTH_SHORT).show()
+                                                return@EditableModelRow
                                             }
                                             Toast.makeText(context, "已将 ${current.def.name} / $mid 设为视觉模型 (VLM)", Toast.LENGTH_SHORT).show()
                                         }
@@ -504,6 +579,10 @@ fun ProviderDetailPage(
                                     onUpdateModel = { oldId, updatedCfg ->
                                         val newId = updatedCfg.id.trim().ifEmpty { oldId }
                                         if (newId != oldId && newId in current.selectedModels) return@EditableModelRow
+                                        val renameLlm = newId != oldId && !isPreview &&
+                                            AppConfig.matchesLlmSelection(oldId, current.def.id)
+                                        val renameVlm = newId != oldId && !isPreview &&
+                                            AppConfig.matchesVlmSelection(oldId, current.def.id)
                                         val newSelected = current.selectedModels.map { if (it == oldId) newId else it }
                                         val newConfigs = current.modelConfigs.toMutableMap().apply {
                                             remove(oldId)
@@ -521,16 +600,9 @@ fun ProviderDetailPage(
                                         )
                                         if (newId != oldId) {
                                             if (editingModelId == oldId) editingModelId = newId
-                                            if (!isPreview) {
-                                                if (AppConfig.getModelName() == oldId) {
-                                                    AppConfig.saveModelName(newId)
-                                                    activeLlmModel = newId
-                                                }
-                                                if (AppConfig.getVisionModelName() == oldId) {
-                                                    AppConfig.saveVisionModelName(newId)
-                                                    activeVlmModel = newId
-                                                }
-                                            }
+                                            if (renameLlm) AppConfig.saveLlmSelection(newId, current.def.id)
+                                            if (renameVlm) AppConfig.saveVlmSelection(newId, current.def.id)
+                                            if (renameLlm || renameVlm) refreshActiveRoutes()
                                         }
                                     },
                                     onResetConfig = { targetId ->
@@ -563,6 +635,8 @@ fun ProviderDetailPage(
             ModelPickerDialog(
                 t = t,
                 providerName = current.def.name,
+                providerId = current.def.id,
+                modelConfigs = current.modelConfigs,
                 providerType = typeStr,
                 apiHost = current.customHost.ifBlank { current.def.apiHost },
                 apiKey = current.apiKey,

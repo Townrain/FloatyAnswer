@@ -47,11 +47,12 @@ internal fun HomeAvailabilityCheckCard(
     t: Th,
     isTesting: Boolean,
     report: AvailabilityReport?,
-    isStale: Boolean,
+    isStaleProvider: () -> Boolean,
     onRunTest: () -> Unit,
     onFixAction: (AvailabilityRemediation) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isStale = isStaleProvider()
     V19Card(t = t, modifier = modifier) {
         Column(
             Modifier.fillMaxWidth(),
@@ -79,6 +80,7 @@ internal fun HomeAvailabilityCheckCard(
                     val (badgeText, badgeTone) = when {
                         isTesting -> "检测中" to BadgeTone.ACCENT
                         report == null -> "待检测" to BadgeTone.NEUTRAL
+                        isStale -> "待重新检测" to BadgeTone.WARN
                         report.allHealthy -> "全部可用 (${report.okCount}/${report.activeTotal})" to BadgeTone.OK
                         report.failedCount > 0 -> {
                             val label = if (report.missingCount > 0) {

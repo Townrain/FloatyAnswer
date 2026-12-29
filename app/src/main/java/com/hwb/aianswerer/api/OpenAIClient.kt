@@ -39,7 +39,7 @@ import java.util.concurrent.TimeUnit
 /**
  * OpenAI 兼容 API 客户端。
  *
- * 每次 API 调用都从 AppConfig 实时读取 URL/Key/Model，
+ * 每次 API 调用都从 AppConfig 一次读取完整的模型路由，
  * 确保用户在设置中修改后下次调用立即生效，无需重启 Service。
  * 流式 SSE 解析、多轮 Tool Calling 循环与诊断测速分别拆至
  * [OpenAIStreamParser]、[OpenAIToolLoop] 与 [OpenAIDiagnostics]。
@@ -91,11 +91,8 @@ class OpenAIClient {
         val start = System.currentTimeMillis()
         AppLog.enter("API", "analyzeQuestion textLen=${recognizedText.length}")
         try {
-            val apiUrl = AppConfig.getApiUrl()
-            val apiKey = AppConfig.getApiKey()
-            val modelName = AppConfig.getModelName()
-
-            if (!AppConfig.isApiConfigValid()) {
+            val route = AppConfig.resolveLlmRoute()
+            if (route == null) {
                 AppLog.e("API", "config invalid")
                 return@withContext Result.failure(
                     Exception(MyApplication.getString(R.string.error_api_config_invalid))
@@ -107,7 +104,7 @@ class OpenAIClient {
                 R.string.system_prompt_user_message,
                 recognizedText
             )
-            val toolSetup = resolveToolSetup(baseSystemPrompt, "analyzeQuestion", messageCount = 2)
+            val toolSetup = resolveToolSetup(baseSystemPrompt, "analyzeQuestion", messageCount = 2, supportsTools = route.supportsTools)
             val initialMessages = mutableListOf(
                 ChatMessage(role = "system", content = toolSetup.systemPrompt),
                 ChatMessage(role = "user", content = baseUserMessage)
@@ -120,8 +117,8 @@ class OpenAIClient {
                 maxToolRounds = MAX_TOOL_ROUNDS,
                 timeoutMs = WITH_TIMEOUT_MS,
                 httpClient = client,
-                apiUrl = apiUrl,
-                apiKey = apiKey,
+                apiUrl = route.apiUrl,
+                apiKey = route.apiKey,
                 fallbackQuery = recognizedText,
                 logPrefix = "analyzeQuestion",
                 buildDirectAnswerMessages = { collectedSearch ->
@@ -142,9 +139,9 @@ class OpenAIClient {
                     ChatMessage(role = "tool", content = content, toolCallId = toolCallId)
                 },
                 buildRequestPayload = { messages, tools ->
-                    val params = OpenAIToolLoop.resolveModelParams(modelName, defaultMaxTokens = 16384)
+                    val params = OpenAIToolLoop.resolveModelParams(route.modelConfig, defaultMaxTokens = 16384)
                     ChatRequest(
-                        model = modelName,
+                        model = route.modelId,
                         messages = messages,
                         temperature = params.temperature,
                         maxTokens = params.maxTokens,
@@ -204,11 +201,9 @@ class OpenAIClient {
         val start = System.currentTimeMillis()
         AppLog.enter("API", "analyzeImageQuestion ${bitmap.width}x${bitmap.height}")
         try {
-            val apiUrl = AppConfig.getApiUrl()
-            val apiKey = AppConfig.getApiKey()
-            val modelName = AppConfig.getModelName()
-
-            if (!AppConfig.isApiConfigValid()) {
+            val llmRoute = AppConfig.resolveLlmRoute()
+            val route = if (AppConfig.isVisionRequested()) AppConfig.resolveVlmRoute() else null
+            if (llmRoute == null || route == null || !llmRoute.hasSameTarget(route)) {
                 AppLog.e("API", "analyzeImageQuestion config invalid")
                 return@withContext Result.failure(
                     Exception(MyApplication.getString(R.string.error_api_config_invalid))
@@ -224,7 +219,7 @@ class OpenAIClient {
             val userInstruction = Constants.getPromptResources().getString(
                 R.string.system_prompt_vision_direct_user_message
             )
-            val toolSetup = resolveToolSetup(baseSystemPrompt, "analyzeImageQuestion", messageCount = 2)
+            val toolSetup = resolveToolSetup(baseSystemPrompt, "analyzeImageQuestion", messageCount = 2, supportsTools = route.supportsTools)
 
             val initialMessages = mutableListOf(
                 MultimodalChatMessage(role = "system", content = toolSetup.systemPrompt),
@@ -242,8 +237,8 @@ class OpenAIClient {
                 maxToolRounds = MAX_TOOL_ROUNDS,
                 timeoutMs = VLM_DIRECT_TIMEOUT_MS,
                 httpClient = longReadClient,
-                apiUrl = apiUrl,
-                apiKey = apiKey,
+                apiUrl = route.apiUrl,
+                apiKey = route.apiKey,
                 fallbackQuery = null,
                 logPrefix = "analyzeImageQuestion",
                 buildDirectAnswerMessages = { collectedSearch ->
@@ -267,9 +262,9 @@ class OpenAIClient {
                     MultimodalChatMessage(role = "tool", content = content, toolCallId = toolCallId)
                 },
                 buildRequestPayload = { messages, tools ->
-                    val params = OpenAIToolLoop.resolveModelParams(modelName, defaultMaxTokens = 16384)
+                    val params = OpenAIToolLoop.resolveModelParams(route.modelConfig, defaultMaxTokens = 16384)
                     MultimodalChatRequest(
-                        model = modelName,
+                        model = route.modelId,
                         messages = messages,
                         temperature = params.temperature,
                         maxTokens = params.maxTokens,
@@ -330,9 +325,10 @@ class OpenAIClient {
     private fun resolveToolSetup(
         baseSystemPrompt: String,
         logPrefix: String,
-        messageCount: Int
+        messageCount: Int,
+        supportsTools: Boolean
     ): ActiveToolSetup {
-        if (!WebSearchToolExecutor.isToolModeActive()) {
+        if (!WebSearchToolExecutor.isToolModeActive(supportsTools)) {
             AppLog.d("TOOL", "$logPrefix: tool mode inactive, answering without web search")
             return ActiveToolSetup(systemPrompt = baseSystemPrompt, tools = null)
         }
@@ -405,13 +401,10 @@ class OpenAIClient {
         val start = System.currentTimeMillis()
         AppLog.enter("API", "countQuestions")
         try {
-            val apiUrl = AppConfig.getApiUrl()
-            val apiKey = AppConfig.getApiKey()
-            val modelName = AppConfig.getModelName()
-            if (!AppConfig.isApiConfigValid()) return@withContext -1
+            val route = AppConfig.resolveLlmRoute() ?: return@withContext -1
 
             val request = ChatRequest(
-                model = modelName,
+                model = route.modelId,
                 messages = listOf(
                     ChatMessage(
                         role = "user",
@@ -423,8 +416,8 @@ class OpenAIClient {
             )
             val body = gson.toJson(request).toRequestBody("application/json; charset=utf-8".toMediaType())
             val httpRequest = Request.Builder()
-                .url(apiUrl)
-                .addHeader("Authorization", "Bearer $apiKey")
+                .url(route.apiUrl)
+                .apply { if (route.apiKey.isNotBlank()) addHeader("Authorization", "Bearer ${route.apiKey}") }
                 .addHeader("Content-Type", "application/json")
                 .post(body)
                 .build()
@@ -454,10 +447,8 @@ class OpenAIClient {
         val start = System.currentTimeMillis()
         AppLog.enter("API", "dedupeText textLen=${rawText.length}")
         try {
-            val apiUrl = AppConfig.getApiUrl()
-            val apiKey = AppConfig.getApiKey()
-            val modelName = AppConfig.getModelName()
-            if (!AppConfig.isApiConfigValid()) {
+            val route = AppConfig.resolveLlmRoute()
+            if (route == null) {
                 return@withContext Result.failure(
                     Exception(MyApplication.getString(R.string.error_api_config_invalid))
                 )
@@ -465,7 +456,7 @@ class OpenAIClient {
 
             val systemPrompt = Constants.getPromptResources().getString(R.string.system_prompt_dedupe)
             val request = ChatRequest(
-                model = modelName,
+                model = route.modelId,
                 messages = listOf(
                     ChatMessage(role = "system", content = systemPrompt),
                     ChatMessage(role = "user", content = rawText)
@@ -475,8 +466,8 @@ class OpenAIClient {
             )
             val body = gson.toJson(request).toRequestBody("application/json; charset=utf-8".toMediaType())
             val httpRequest = Request.Builder()
-                .url(apiUrl)
-                .addHeader("Authorization", "Bearer $apiKey")
+                .url(route.apiUrl)
+                .apply { if (route.apiKey.isNotBlank()) addHeader("Authorization", "Bearer ${route.apiKey}") }
                 .addHeader("Content-Type", "application/json")
                 .post(body)
                 .build()
@@ -532,11 +523,8 @@ class OpenAIClient {
                 return@withContext Result.failure(IllegalArgumentException("追问内容不能为空"))
             }
 
-            val apiUrl = AppConfig.getApiUrl()
-            val apiKey = AppConfig.getApiKey()
-            val modelName = AppConfig.getModelName()
-
-            if (!AppConfig.isApiConfigValid() || apiUrl.isBlank() || apiKey.isBlank() || modelName.isBlank()) {
+            val route = AppConfig.resolveLlmRoute()
+            if (route == null) {
                 AppLog.e("API", "askFollowUp config invalid")
                 return@withContext Result.failure(
                     Exception(MyApplication.getString(R.string.error_api_config_invalid))
@@ -570,9 +558,9 @@ class OpenAIClient {
                 add(ChatMessage(role = "user", content = trimmedQuestion))
             }
 
-            val params = OpenAIToolLoop.resolveModelParams(modelName, defaultMaxTokens = 4096, fallbackTemperature = 0.7)
+            val params = OpenAIToolLoop.resolveModelParams(route.modelConfig, defaultMaxTokens = 4096, fallbackTemperature = 0.7)
             val chatRequest = ChatRequest(
-                model = modelName,
+                model = route.modelId,
                 messages = messages,
                 temperature = params.temperature,
                 maxTokens = params.maxTokens,
@@ -583,7 +571,7 @@ class OpenAIClient {
                 toolChoice = null
             )
 
-            val request = OpenAIStreamParser.buildStreamingJsonRequest(apiUrl, apiKey, chatRequest)
+            val request = OpenAIStreamParser.buildStreamingJsonRequest(route.apiUrl, route.apiKey, chatRequest)
             val streamResult = withTimeout(WITH_TIMEOUT_MS) {
                 OpenAIStreamParser.awaitStreamContent(client.newCall(request))
             }

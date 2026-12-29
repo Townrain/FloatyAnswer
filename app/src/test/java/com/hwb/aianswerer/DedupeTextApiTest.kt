@@ -2,6 +2,7 @@ package com.hwb.aianswerer
 
 import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -37,11 +38,8 @@ class DedupeTextApiTest {
         val baseUrl = server.url("/v1/chat/completions").toString()
 
         mockkObject(AppConfig)
-        every { AppConfig.getApiUrl() } returns baseUrl
-        every { AppConfig.getApiKey() } returns "test-api-key"
-        every { AppConfig.getModelName() } returns "test-model"
-        every { AppConfig.isApiConfigValid() } answers { configValid }
-        every { AppConfig.isApiConfigValid(any(), any(), any()) } answers { configValid }
+        val route = ResolvedModelRoute("provider", "Provider", "openai", baseUrl, "test-api-key", "test-model", false, false)
+        every { AppConfig.resolveLlmRoute() } answers { route.takeIf { configValid } }
 
         // Constants.getPromptResources() 提供 system_prompt_dedupe 资源
         val mockRes = mockk<android.content.res.Resources>(relaxed = true) {

@@ -5,8 +5,7 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.ToolCall
 import com.hwb.aianswerer.models.ToolCallFunction
 import com.hwb.aianswerer.models.ToolSpec
-import com.hwb.aianswerer.providers.ProviderConfigResolver
-import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
@@ -27,12 +26,10 @@ internal object OpenAIToolLoop {
      * 汇总单模型覆盖参数与全局默认参数（温度 / maxTokens / 5 档 reasoning_effort）。
      */
     fun resolveModelParams(
-        modelName: String,
+        modelOverride: CustomModelConfig?,
         defaultMaxTokens: Int,
         fallbackTemperature: Double? = null
     ): ResolvedModelParams {
-        val activeProviderId = ProviderConfigResolver.resolveApiProvider()?.id
-        val modelOverride = ProviderStorage.findModelConfig(modelName, activeProviderId)
         val effectiveTemp = modelOverride?.temperature ?: try {
             AppConfig.getLlmTemperature()
         } catch (_: Exception) {

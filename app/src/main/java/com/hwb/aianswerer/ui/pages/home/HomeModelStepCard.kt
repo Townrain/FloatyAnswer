@@ -23,7 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
@@ -51,6 +53,7 @@ internal fun HomeModelStepCard(
     effectiveLlmProvider: String,
     effectiveVlmId: String?,
     effectiveVlmProvider: String?,
+    visionRequested: Boolean,
     sameModelDirect: Boolean,
     modelConfigured: Boolean,
     llmSupportsTools: Boolean,
@@ -108,11 +111,13 @@ internal fun HomeModelStepCard(
                 )
                 V19SelectionTile(
                     topLabel = "视觉 VLM",
-                    value = effectiveVlmId ?: "关闭",
-                    subtitle = effectiveVlmProvider ?: "仅本地 OCR",
+                    value = effectiveVlmId ?: stringResource(
+                        if (visionRequested) R.string.models_vision_unavailable else R.string.models_vision_disabled
+                    ),
+                    subtitle = effectiveVlmProvider ?: stringResource(R.string.models_vision_local_ocr),
                     t = t,
                     onClick = {
-                        if (!hasVisionModels) onOpenModelsTab() else onOpenVlmSheet()
+                        if (!visionRequested && !hasVisionModels) onOpenModelsTab() else onOpenVlmSheet()
                     },
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )

@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.providers
 
+import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigStorage
 import com.hwb.aianswerer.ui.pages.models.ModelProviderType
 import com.hwb.aianswerer.ui.pages.models.ProviderDef
@@ -12,8 +13,9 @@ import io.mockk.mockkObject
 import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 
@@ -70,16 +72,15 @@ class Phase2ProviderRoutingAndFilterTest {
             key = "sk-relay",
             selectedModels = listOf("gpt-4o")
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(official, relay)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(official, relay)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "gpt-4o"
         every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns "custom_relay"
 
-        val resolved = ProviderConfigResolver.resolveApiProvider()
+        val resolved = AppConfig.resolveLlmRoute()
         assertNotNull(resolved)
-        assertSame(relay, resolved)
-        assertEquals("https://relay.example.com/v1/chat/completions", ProviderConfigResolver.resolveApiUrl())
-        assertEquals("sk-relay", ProviderConfigResolver.resolveApiKey())
+        assertEquals(relay.id, resolved?.providerId)
+        assertEquals("https://relay.example.com/v1/chat/completions", AppConfig.getApiUrl())
+        assertEquals("sk-relay", AppConfig.getApiKey())
     }
 
     @Test
@@ -98,20 +99,19 @@ class Phase2ProviderRoutingAndFilterTest {
             key = "sk-relay",
             selectedModels = listOf("gpt-4o")
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(official, relay)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(official, relay)
         every { mmkvMock.decodeString(ConfigStorage.KEY_VISION_MODEL_NAME, any()) } returns "gpt-4o"
         every { mmkvMock.decodeString(ConfigStorage.KEY_VLM_PROVIDER_ID, any()) } returns "custom_relay"
 
-        val resolved = ProviderConfigResolver.resolveVisionProvider()
+        val resolved = AppConfig.resolveVlmRoute()
         assertNotNull(resolved)
-        assertSame(relay, resolved)
-        assertEquals("https://relay.example.com/v1/chat/completions", ProviderConfigResolver.resolveVisionBaseUrl())
-        assertEquals("sk-relay", ProviderConfigResolver.resolveVisionApiKey())
+        assertEquals(relay.id, resolved?.providerId)
+        assertEquals("https://relay.example.com/v1/chat/completions", AppConfig.getVisionBaseUrl())
+        assertEquals("sk-relay", AppConfig.getVisionApiKey())
     }
 
     @Test
-    fun `resolveApiProvider falls back cleanly when persisted llmProviderId is no longer enabled`() {
+    fun `unavailable pinned LLM route cannot send queries to another provider`() {
         val official = provider(
             id = "openai",
             name = "OpenAI",
@@ -119,13 +119,28 @@ class Phase2ProviderRoutingAndFilterTest {
             key = "sk-official",
             selectedModels = listOf("gpt-4o")
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(official)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(official)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "gpt-4o"
         every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns "deleted_relay"
 
-        val resolved = ProviderConfigResolver.resolveApiProvider()
-        assertSame(official, resolved)
+        val resolved = AppConfig.resolveLlmRoute()
+        assertNull(resolved)
+        assertFalse(AppConfig.isApiConfigValid())
+    }
+
+    @Test
+    fun `deleted LLM falls back to an available model at the pinned provider`() {
+        val a = provider("a", "A", "https://a.example.com/v1", "key-a", selectedModels = listOf("replacement"))
+        val b = provider("b", "B", "https://b.example.com/v1", "key-b", selectedModels = listOf("deleted"))
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(b, a)
+        every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "deleted"
+        every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns a.id
+
+        val resolved = AppConfig.resolveLlmRoute()
+        assertEquals(a.id, resolved?.providerId)
+        assertEquals("replacement", resolved?.modelId)
+        assertEquals("https://a.example.com/v1/chat/completions", resolved?.apiUrl)
+        assertEquals("key-a", resolved?.apiKey)
     }
 
     @Test
@@ -138,14 +153,13 @@ class Phase2ProviderRoutingAndFilterTest {
             type = "ollama",
             selectedModels = listOf("qwen3:8b")
         )
-        every { ProviderStorage.getMergedProviders() } returns listOf(ollama)
         every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(ollama)
         every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "qwen3:8b"
         every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns "ollama"
 
-        val resolved = ProviderConfigResolver.resolveApiProvider()
-        assertSame(ollama, resolved)
-        assertEquals("http://127.0.0.1:11434/v1/chat/completions", ProviderConfigResolver.resolveApiUrl())
+        val resolved = AppConfig.resolveLlmRoute()
+        assertEquals(ollama.id, resolved?.providerId)
+        assertEquals("http://127.0.0.1:11434/v1/chat/completions", AppConfig.getApiUrl())
     }
 
     @Test

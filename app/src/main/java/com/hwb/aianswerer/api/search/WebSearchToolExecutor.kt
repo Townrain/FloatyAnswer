@@ -1,8 +1,7 @@
 package com.hwb.aianswerer.api.search
 
-import com.hwb.aianswerer.api.search.WebSearchClientFactory
 import com.hwb.aianswerer.config.AppConfig
-import com.hwb.aianswerer.models.ModelCapabilityChecker
+import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.utils.AppLog
 
@@ -26,13 +25,8 @@ object WebSearchToolExecutor {
     suspend fun execute(query: String, maxResults: Int = 2): String {
         if (query.isBlank()) return ""
         val startMs = System.currentTimeMillis()
-        val providers = WebSearchStorage.getEnabledProviders()
-        if (providers.isEmpty()) {
-            AppLog.w("WebSearch", "execute: no enabled providers, skipping")
-            return ""
-        }
-        val selectedName = AppConfig.getWebSearchProvider()
-        val selected = providers.find { it.name == selectedName } ?: providers.first()
+        // 每次调用重新检查设置，用户可以在模型请求进行时关闭联网搜索。
+        val selected = resolveActiveProvider() ?: return ""
         AppLog.d("WebSearch", "execute: provider=${selected.name}, queryLen=${query.length}, maxResults=$maxResults")
         val provider = WebSearchClientFactory.create(selected)
         val results = provider.search(query, maxResults)
@@ -49,21 +43,13 @@ object WebSearchToolExecutor {
      * 判断搜索工具（function calling）模式是否激活。
      * 需要同时满足：搜索全局开关开启 + 存在已启用供应商 + 模型支持函数调用（不支持则无搜索）。
      */
-    fun isToolModeActive(): Boolean {
-        if (!WebSearchStorage.isSearchEnabled()) {
-            AppLog.d("TOOL", "isToolModeActive=false: web search globally disabled")
-            return false
-        }
-        if (WebSearchStorage.getEnabledProviders().isEmpty()) {
-            AppLog.d("TOOL", "isToolModeActive=false: no enabled search providers")
-            return false
-        }
-        val modelName = AppConfig.getModelName()
-        if (modelName.isNotBlank() && !ModelCapabilityChecker.isFunctionCallingModel(modelName)) {
-            AppLog.d("TOOL", "isToolModeActive=false: model '$modelName' not function-calling capable, search disabled")
-            return false
-        }
-        AppLog.d("TOOL", "isToolModeActive=true: tool mode active (model='$modelName')")
-        return true
+    fun isToolModeActive(supportsTools: Boolean = AppConfig.resolveLlmRoute()?.supportsTools == true): Boolean =
+        supportsTools && resolveActiveProvider() != null
+
+    private fun resolveActiveProvider(): LocalWebSearchConfig? {
+        val globalEnabled = WebSearchStorage.isSearchEnabled()
+        val selectedName = AppConfig.getWebSearchProvider()
+        if (!WebSearchSelection.isEnabled(globalEnabled, selectedName)) return null
+        return WebSearchSelection.resolve(globalEnabled, selectedName, WebSearchStorage.getEnabledProviders())
     }
 }

@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
@@ -108,11 +109,20 @@ fun McpServerDetailPage(
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    fun saveServer(next: McpServerConfig, toastText: String? = null) {
+    fun saveServer(next: McpServerConfig, saveDraft: Boolean = false, toastText: String? = null): Boolean {
+        val updateToken = saveDraft && next.authToken != server?.authToken.orEmpty()
+        if (!isPreview && !McpServerStorage.saveServer(next, updateToken = updateToken)) {
+            statusMessage = false to context.getString(R.string.mcp_token_save_failed)
+            return false
+        }
         server = next
-        if (!isPreview) McpServerStorage.saveServer(next)
-        hasUnsavedDraft = false
+        if (saveDraft) {
+            hasUnsavedDraft = name.trim().ifBlank { next.name } != next.name ||
+                transport != next.transport || endpoint.trim() != next.endpoint || token.trim() != next.authToken
+            statusMessage = null
+        }
         if (toastText != null) Toast.makeText(context, toastText, Toast.LENGTH_SHORT).show()
+        return true
     }
 
     Box(Modifier.fillMaxSize().themeBackdrop(t)) {
@@ -212,8 +222,9 @@ fun McpServerDetailPage(
                                                 tools = hs.tools,
                                                 lastLatencyMs = hs.latencyMs.toInt()
                                             )
-                                            saveServer(updated)
-                                            statusMessage = true to "握手成功 · 发现 ${hs.tools.size} 个工具 (${hs.latencyMs}ms)"
+                                            if (saveServer(updated, saveDraft = true)) {
+                                                statusMessage = true to "握手成功 · 发现 ${hs.tools.size} 个工具 (${hs.latencyMs}ms)"
+                                            }
                                         },
                                         onFailure = { e ->
                                             statusMessage = false to (e.message ?: "MCP 握手失败")
@@ -289,7 +300,8 @@ fun McpServerDetailPage(
                                         endpoint = trimmedEp,
                                         authToken = token.trim()
                                     ),
-                                    "MCP Server 配置已保存"
+                                    saveDraft = true,
+                                    toastText = "MCP Server 配置已保存"
                                 )
                             }
                         )
@@ -384,9 +396,12 @@ fun McpServerDetailPage(
                 message = "确定要移除「${current.name}」及其加密令牌配置吗？",
                 confirmText = "删除",
                 onConfirm = {
-                    if (!isPreview) McpServerStorage.deleteServer(current.id)
                     showDeleteConfirm = false
-                    onBack()
+                    if (isPreview || McpServerStorage.deleteServer(current.id)) {
+                        onBack()
+                    } else {
+                        statusMessage = false to context.getString(R.string.mcp_token_save_failed)
+                    }
                 },
                 dismissText = "取消",
                 onDismissAction = { showDeleteConfirm = false }

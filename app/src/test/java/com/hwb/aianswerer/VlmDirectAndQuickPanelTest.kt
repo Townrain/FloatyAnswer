@@ -6,7 +6,8 @@ import com.hwb.aianswerer.api.JsonAnswerExtractor
 import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.api.vision.VisionFilterResult
 import com.hwb.aianswerer.config.AppConfig
-import com.hwb.aianswerer.config.VisionConfig
+import com.hwb.aianswerer.providers.ProviderConfigResolver
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.ui.components.resolveQuickPanelVisual
 import com.hwb.aianswerer.ui.theme.DH
@@ -32,7 +33,7 @@ import java.util.concurrent.TimeUnit
 /**
  * 回归测试：
  * 1. 长按 5 功能快捷面板高不透明度/高对比度配色，防止在第三方浅色或深色页面上几乎看不见
- * 2. 同模型检测（VisionConfig.isSameModelConfig）与端点归一化
+ * 2. 同模型检测（ResolvedModelRoute.hasSameTarget）与端点归一化
  * 3. JsonAnswerExtractor 对无题标记及 {"answers":[...]} 包装格式的解析
  * 4. CaptureHandler 与 RecordingCoordinator 在 VLM==LLM 时单次直答、不二次转发
  */
@@ -67,64 +68,20 @@ class VlmDirectAndQuickPanelTest {
     // ── 2. 同模型判定 ──────────────────────────────────────────────────────────
 
     @Test
-    fun `VisionConfig isSameModelConfig 准确判定视觉模型与语言模型是否同一模型`() {
-        // 相同模型、等价端点（省略 /chat/completions 与完整端点）、相同 Key
-        assertTrue(
-            VisionConfig.isSameModelConfig(
-                llmUrl = "https://api.deepseek.com/v1/chat/completions",
-                llmKey = "sk-test-123",
-                llmModel = "deepseek-flash",
-                visionUrl = "https://api.deepseek.com/v1/",
-                visionKey = "sk-test-123",
-                visionModel = "DeepSeek-Flash"
-            )
-        )
+    fun `same-model direct answer requires matching resolved endpoint credentials and model`() {
+        fun route(host: String, key: String, model: String, provider: String = "test"): ResolvedModelRoute? =
+            ProviderConfigResolver.normalizeChatEndpoint(host)?.let { endpoint ->
+                ResolvedModelRoute(provider, "Provider", "openai", endpoint, key, model, false, true)
+            }
 
-        // 不同模型 ID -> false（保留 VLM 提字 → LLM 作答）
-        assertFalse(
-            VisionConfig.isSameModelConfig(
-                llmUrl = "https://api.deepseek.com/v1/chat/completions",
-                llmKey = "sk-test-123",
-                llmModel = "deepseek-reasoner",
-                visionUrl = "https://api.deepseek.com/v1/chat/completions",
-                visionKey = "sk-test-123",
-                visionModel = "deepseek-flash"
-            )
-        )
-
-        // 相同模型名但不同服务端点 -> false
-        assertFalse(
-            VisionConfig.isSameModelConfig(
-                llmUrl = "https://api.openai.com/v1/chat/completions",
-                llmKey = "sk-test-123",
-                llmModel = "gpt-4o",
-                visionUrl = "https://openrouter.ai/api/v1/chat/completions",
-                visionKey = "sk-test-123",
-                visionModel = "gpt-4o"
-            )
-        )
-
-        // 不同 API Key 或存在空值 -> false
-        assertFalse(
-            VisionConfig.isSameModelConfig(
-                llmUrl = "https://api.openai.com/v1/chat/completions",
-                llmKey = "sk-a",
-                llmModel = "gpt-4o",
-                visionUrl = "https://api.openai.com/v1/chat/completions",
-                visionKey = "sk-b",
-                visionModel = "gpt-4o"
-            )
-        )
-        assertFalse(
-            VisionConfig.isSameModelConfig(
-                llmUrl = "",
-                llmKey = "sk-a",
-                llmModel = "gpt-4o",
-                visionUrl = "https://api.openai.com/v1/chat/completions",
-                visionKey = "sk-a",
-                visionModel = "gpt-4o"
-            )
-        )
+        val llm = requireNotNull(route("https://api.example.com/v1/chat/completions", "sk-test", "gpt-4o"))
+        val same = requireNotNull(route("https://api.example.com/v1/", "sk-test", "gpt-4o", "different-provider-id"))
+        assertTrue(llm.hasSameTarget(same))
+        assertFalse(llm.hasSameTarget(same.copy(modelId = "gpt-4o-mini")))
+        assertFalse(llm.hasSameTarget(same.copy(modelId = "GPT-4o")))
+        assertFalse(llm.hasSameTarget(same.copy(apiUrl = "https://other.example.com/v1/chat/completions")))
+        assertFalse(llm.hasSameTarget(same.copy(apiKey = "sk-other")))
+        assertNull(route("", "sk-test", "gpt-4o"))
     }
 
     // ── 3. JsonAnswerExtractor 多模态直答 JSON 兼容 ────────────────────────────

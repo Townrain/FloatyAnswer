@@ -39,6 +39,78 @@ class ScreenCaptureManagerTest {
     }
 
     @Test
+    fun `system stop notifies live authorization without invalidating a replacement projection`() {
+        val context = mockk<Context>(relaxed = true)
+        val pm = mockk<MediaProjectionManager>()
+        val oldProjection = mockk<MediaProjection>(relaxed = true)
+        val newProjection = mockk<MediaProjection>(relaxed = true)
+        val oldToken = Intent()
+        val newToken = Intent()
+        val oldCallback = slot<MediaProjection.Callback>()
+        val newCallback = slot<MediaProjection.Callback>()
+        val readiness = mutableListOf<Boolean>()
+        every { context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) } returns pm
+        every { pm.getMediaProjection(Activity.RESULT_OK, oldToken) } returns oldProjection
+        every { pm.getMediaProjection(Activity.RESULT_OK, newToken) } returns newProjection
+        every { oldProjection.registerCallback(capture(oldCallback), any()) } just Runs
+        every { newProjection.registerCallback(capture(newCallback), any()) } just Runs
+        val scm = ScreenCaptureManager(context) { ready -> readiness.add(ready) }
+
+        scm.initMediaProjection(Activity.RESULT_OK, oldToken)
+        scm.initMediaProjection(Activity.RESULT_OK, newToken)
+        oldCallback.captured.onStop()
+
+        assertTrue(scm.isReady)
+        assertEquals(listOf(true, false, true), readiness)
+
+        newCallback.captured.onStop()
+
+        assertFalse(scm.isReady)
+        assertEquals(listOf(true, false, true, false), readiness)
+    }
+
+    @Test
+    fun `stale projection failure during createVirtualDisplay does not clear a newer projection`() {
+        val context = mockk<Context>(relaxed = true)
+        val pm = mockk<MediaProjectionManager>()
+        val oldProjection = mockk<MediaProjection>(relaxed = true)
+        val newProjection = mockk<MediaProjection>(relaxed = true)
+        val oldToken = Intent()
+        val newToken = Intent()
+        val readiness = mutableListOf<Boolean>()
+        every { context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) } returns pm
+        every { pm.getMediaProjection(Activity.RESULT_OK, oldToken) } returns oldProjection
+        every { pm.getMediaProjection(Activity.RESULT_OK, newToken) } returns newProjection
+
+        val reader = mockk<ImageReader>(relaxed = true)
+        every { reader.surface } returns mockk(relaxed = true)
+        mockkStatic(ImageReader::class)
+        every { ImageReader.newInstance(any(), any(), any(), any()) } returns reader
+
+        val scm = ScreenCaptureManager(context) { ready -> readiness.add(ready) }
+        every {
+            oldProjection.createVirtualDisplay(any(), any(), any(), any(), any(), any(), any(), any())
+        } answers {
+            // Simulate main thread re-authorizing a new projection right before the old one fails.
+            scm.initMediaProjection(Activity.RESULT_OK, newToken)
+            throw SecurityException("old projection stopped")
+        }
+
+        scm.initMediaProjection(Activity.RESULT_OK, oldToken)
+        val ensureMethod = ScreenCaptureManager::class.java.getDeclaredMethod(
+            "ensureVirtualDisplayForSpec",
+            ScreenCaptureManager.DisplaySpec::class.java
+        ).apply { isAccessible = true }
+
+        val thrown = runCatching {
+            ensureMethod.invoke(scm, ScreenCaptureManager.DisplaySpec(1080, 2400, 420))
+        }.exceptionOrNull()
+        assertNotNull(thrown)
+        assertTrue("New projection must stay ready", scm.isReady)
+        assertEquals(listOf(true, false, true), readiness)
+    }
+
+    @Test
     fun `ScreenCaptureManager 旋转分辨率变化时就地 resize VirtualDisplay 并替换 ImageReader`() {
         val context = mockk<Context>(relaxed = true)
         val resources = mockk<android.content.res.Resources>(relaxed = true)

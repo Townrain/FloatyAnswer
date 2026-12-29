@@ -39,7 +39,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
@@ -147,9 +146,7 @@ internal fun ModelLinkButton(t: Th, label: String, url: String) {
  * 纯语言模型显示"语言"标签，多模态模型显示"视觉"+"语言"两个标签
  */
 @Composable
-internal fun ModelCapabilityTags(modelId: String, t: Th) {
-    val isVision = remember(modelId) { ModelCapabilityChecker.isVisionModel(modelId) }
-
+internal fun ModelCapabilityTags(isVision: Boolean, t: Th) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         // 视觉标签（多模态模型才有）
         if (isVision) {
@@ -183,7 +180,7 @@ private fun ModelsComponentsPreview() {
         ) {
             ModelConfigField(t, "API Host", "https://api.deepseek.com/v1", "https://api.deepseek.com/v1", {})
             ModelLinkButton(t, "获取 API Key", "https://platform.deepseek.com/api_keys")
-            ModelCapabilityTags("deepseek-flash", t)
+            ModelCapabilityTags(isVision = true, t = t)
         }
     }
 }

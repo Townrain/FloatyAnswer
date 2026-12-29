@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -51,10 +53,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.hwb.aianswerer.BuildConfig
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ScreenReaderService
 import com.hwb.aianswerer.api.diagnostics.AvailabilityCheckCoordinator
 import com.hwb.aianswerer.api.diagnostics.AvailabilityRemediation
-import com.hwb.aianswerer.api.diagnostics.AvailabilityReport
+import com.hwb.aianswerer.api.diagnostics.AvailabilitySnapshotCollector
+import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
@@ -62,6 +66,7 @@ import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.LocalProviderConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
+import com.hwb.aianswerer.providers.ProviderConfigResolver
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.HomeBrandTitle
@@ -94,6 +99,7 @@ import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 // =============================================================================
@@ -125,8 +131,7 @@ internal fun HomePage(
     val handledRevision = remember { mutableIntStateOf(-1) }
     val checkScope = rememberCoroutineScope()
     var availabilityTesting by remember { mutableStateOf(false) }
-    var availabilityReport by remember { mutableStateOf<AvailabilityReport?>(null) }
-    var availabilityTestedSyncVersion by remember { mutableIntStateOf(-1) }
+    var checkedAvailability by remember { mutableStateOf<CheckedHomeAvailability?>(null) }
 
     val scrollState = rememberScrollState()
     val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 56.dp)
@@ -160,14 +165,23 @@ internal fun HomePage(
     var shizukuMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isShizukuModeEnabled()) }
     var accessibilityMode by remember { mutableStateOf(if (isPreview) false else AppConfig.isAccessibilityCaptureMode()) }
     var visionEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
+    var visionRequested by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionRequested()) }
     var shizukuForceVision by remember { mutableStateOf(if (isPreview) false else AppConfig.isShizukuForceVisionEnabled()) }
-    var llmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getModelName()) }
-    var llmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else AppConfig.getLlmProviderId()) }
-    var vlmModel by remember { mutableStateOf(if (isPreview) "deepseek-flash" else AppConfig.getVisionModelName()) }
-    var vlmProviderId by remember { mutableStateOf(if (isPreview) "deepseek" else AppConfig.getVlmProviderId()) }
+    var llmRoute by remember { mutableStateOf(if (isPreview) null else AppConfig.resolveLlmRoute()) }
+    var vlmRoute by remember { mutableStateOf(if (isPreview) null else AppConfig.resolveVlmRoute()) }
+    var sameRuntimeModel by remember { mutableStateOf(isPreview || AppConfig.isVlmSameAsLlm()) }
     var searchGlobalEnabled by remember { mutableStateOf(if (isPreview) true else WebSearchStorage.isSearchEnabled()) }
     var selectedSearchName by remember { mutableStateOf(if (isPreview) "Tavily" else AppConfig.getWebSearchProvider()) }
     var activeSheet by remember { mutableStateOf<HomeSheet?>(null) }
+
+    fun refreshModelRoutes() {
+        if (isPreview) return
+        llmRoute = AppConfig.resolveLlmRoute()
+        vlmRoute = AppConfig.resolveVlmRoute()
+        visionEnabled = AppConfig.isVisionEnabled()
+        visionRequested = AppConfig.isVisionRequested()
+        sameRuntimeModel = AppConfig.isVlmSameAsLlm()
+    }
 
     fun writeConfig(notifyOverlay: Boolean = false, block: () -> Unit) {
         if (isPreview) return
@@ -189,12 +203,8 @@ internal fun HomePage(
         ShizukuManager.refreshStatus(context)
         shizukuMode = AppConfig.isShizukuModeEnabled()
         accessibilityMode = AppConfig.isAccessibilityCaptureMode()
-        visionEnabled = AppConfig.isVisionEnabled()
+        refreshModelRoutes()
         shizukuForceVision = AppConfig.isShizukuForceVisionEnabled()
-        llmModel = AppConfig.getModelName()
-        llmProviderId = AppConfig.getLlmProviderId()
-        vlmModel = AppConfig.getVisionModelName()
-        vlmProviderId = AppConfig.getVlmProviderId()
         searchGlobalEnabled = WebSearchStorage.isSearchEnabled()
         selectedSearchName = AppConfig.getWebSearchProvider()
         handledRevision.intValue = ConfigRevision.current
@@ -253,19 +263,14 @@ internal fun HomePage(
                 ModelChoiceItem("gemini", "gemini-2.5-flash", "Google Gemini", supportsTools = true, isVision = true)
             )
         } else {
-            enabledProviders.flatMap { p ->
+            enabledProviders.filter(ProviderConfigResolver::isProviderUsable).flatMap { p ->
                 p.selectedModels.filter { it.isNotBlank() }.map { mid ->
-                    val cfg = p.modelConfigs[mid]
-                    val isVis = cfg?.inputModalities?.takeIf { it.isNotEmpty() }
-                        ?.any { it.equals("image", ignoreCase = true) }
-                        ?: ModelCapabilityChecker.isVisionModel(mid)
-                    val tools = cfg?.supportsTools ?: ModelCapabilityChecker.isFunctionCallingModel(mid)
                     ModelChoiceItem(
                         providerId = p.id,
                         modelId = mid,
                         providerName = p.name,
-                        supportsTools = tools,
-                        isVision = isVis
+                        supportsTools = ModelCapabilityChecker.isFunctionCallingModel(mid, p.id),
+                        isVision = ModelCapabilityChecker.isVisionModel(mid, p.id)
                     )
                 }
             }.distinctBy { it.providerId to it.modelId }
@@ -273,32 +278,21 @@ internal fun HomePage(
     }
     val visionModelChoices = remember(allModelChoices) { allModelChoices.filter { it.isVision } }
 
-    val modelConfigured = isPreview || enabledProviders.any { p ->
-        (p.apiKey.isNotBlank() || p.type.equals("ollama", ignoreCase = true)) &&
-            p.selectedModels.any { it.isNotBlank() }
+    val modelConfigured = isPreview || llmRoute != null
+    val effectiveLlmChoice = if (isPreview) allModelChoices.firstOrNull() else llmRoute?.let {
+        ModelChoiceItem(it.providerId, it.modelId, it.providerName, it.supportsTools, it.supportsVision)
     }
-    val effectiveLlmChoice = allModelChoices.firstOrNull {
-        it.modelId == llmModel && (llmProviderId.isBlank() || it.providerId == llmProviderId)
-    } ?: allModelChoices.firstOrNull { it.modelId == llmModel } ?: allModelChoices.firstOrNull()
-    val effectiveLlmId = effectiveLlmChoice?.modelId ?: llmModel.ifBlank { "未配置" }
-    val effectiveLlmProvider = effectiveLlmChoice?.providerName ?: if (modelConfigured) "自定义配置" else "待配置厂商"
-    val llmSupportsTools = effectiveLlmChoice?.supportsTools ?: (
-        effectiveLlmId.isBlank() || ModelCapabilityChecker.isFunctionCallingModel(effectiveLlmId)
-    )
+    val effectiveLlmId = effectiveLlmChoice?.modelId ?: stringResource(R.string.home_status_not_configured)
+    val effectiveLlmProvider = effectiveLlmChoice?.providerName ?: stringResource(R.string.home_status_not_configured)
+    val llmSupportsTools = effectiveLlmChoice?.supportsTools == true
 
-    val effectiveVlmChoice = if (!visionEnabled || visionModelChoices.isEmpty()) null
-    else visionModelChoices.firstOrNull {
-        it.modelId == vlmModel && (vlmProviderId.isBlank() || it.providerId == vlmProviderId)
-    } ?: visionModelChoices.firstOrNull { it.modelId == vlmModel } ?: visionModelChoices.firstOrNull()
-    val sameModelDirect = visionEnabled &&
-        effectiveLlmChoice != null &&
-        effectiveVlmChoice != null &&
-        effectiveVlmChoice.modelId == effectiveLlmChoice.modelId &&
-        effectiveVlmChoice.providerId == effectiveLlmChoice.providerId
+    val effectiveVlmChoice = if (!visionEnabled) null
+    else if (isPreview) visionModelChoices.firstOrNull() else vlmRoute?.let {
+        ModelChoiceItem(it.providerId, it.modelId, it.providerName, it.supportsTools, it.supportsVision)
+    }
+    val sameModelDirect = visionEnabled && sameRuntimeModel
 
-    val activeSearchProvider = if (!searchGlobalEnabled || selectedSearchName == "关闭") null
-    else enabledSearchProviders.firstOrNull { it.name == selectedSearchName }
-        ?: enabledSearchProviders.firstOrNull()
+    val activeSearchProvider = WebSearchSelection.resolve(searchGlobalEnabled, selectedSearchName, enabledSearchProviders)
 
     val readiness = remember(
         shizukuMode, accessibilityMode, overlayGranted, shizukuStatus,
@@ -315,9 +309,8 @@ internal fun HomePage(
         )
     }
 
-    val captureLabel = remember(shizukuMode, accessibilityMode, visionEnabled, shizukuForceVision) {
-        formatCaptureChannelLabel(shizukuMode, accessibilityMode, visionEnabled, shizukuForceVision)
-    }
+    val captureLabel = stringResource(captureChannelLabelRes(shizukuMode, accessibilityMode, visionEnabled, shizukuForceVision))
+    val sameModelLabel = stringResource(R.string.home_same_model_answer)
 
     Box(Modifier.fillMaxSize()) {
         PageBackground(topBackdrop, t)
@@ -337,13 +330,13 @@ internal fun HomePage(
                     modelConfigured = modelConfigured,
                     allPermissionsReady = readiness.allReady,
                     subtitle = if (!modelConfigured && !isAnswerModeActive) {
-                        "请前往「模型」页启用厂商并填写 API Key"
+                        stringResource(R.string.home_configure_model_hint)
                     } else {
                         buildString {
                             append(captureLabel)
                             append(" · ")
                             append(effectiveLlmId)
-                            if (sameModelDirect) append(" · 同模型直答")
+                            if (sameModelDirect) append(" · $sameModelLabel")
                             if (activeSearchProvider != null && llmSupportsTools) {
                                 append(" + ")
                                 append(activeSearchProvider.name)
@@ -398,8 +391,18 @@ internal fun HomePage(
                         }
                     },
                     onVisionEnabledChange = { enableVlm ->
-                        visionEnabled = enableVlm
-                        writeConfig(notifyOverlay = true) { AppConfig.saveVisionEnabled(enableVlm) }
+                        if (!isPreview && enableVlm && vlmRoute == null) {
+                            if (visionModelChoices.isEmpty()) {
+                                onNavigateTab(AppTab.MODELS)
+                            } else {
+                                activeSheet = HomeSheet.VLM
+                            }
+                        } else {
+                            visionEnabled = enableVlm
+                            visionRequested = enableVlm
+                            writeConfig(notifyOverlay = true) { AppConfig.saveVisionEnabled(enableVlm) }
+                            refreshModelRoutes()
+                        }
                     },
                     onShizukuForceVisionChange = { force ->
                         shizukuForceVision = force
@@ -416,6 +419,7 @@ internal fun HomePage(
                     effectiveLlmProvider = effectiveLlmProvider,
                     effectiveVlmId = effectiveVlmChoice?.modelId,
                     effectiveVlmProvider = effectiveVlmChoice?.providerName,
+                    visionRequested = visionRequested,
                     sameModelDirect = sameModelDirect,
                     modelConfigured = modelConfigured,
                     llmSupportsTools = llmSupportsTools,
@@ -441,7 +445,17 @@ internal fun HomePage(
                     onOpenSearchSheet = { activeSheet = HomeSheet.SEARCH },
                     onSearchGlobalEnabledChange = { enabled ->
                         searchGlobalEnabled = enabled
-                        writeConfig(notifyOverlay = true) { WebSearchStorage.saveSearchEnabled(enabled) }
+                        val restoredName = if (enabled) {
+                            WebSearchSelection.restoredProviderName(
+                                selectedSearchName,
+                                enabledSearchProviders.map { it.name }
+                            )
+                        } else null
+                        if (restoredName != null) selectedSearchName = restoredName
+                        writeConfig(notifyOverlay = true) {
+                            if (restoredName != null) AppConfig.saveWebSearchProvider(restoredName)
+                            WebSearchStorage.saveSearchEnabled(enabled)
+                        }
                     },
                     onWriteLocalConfig = { notifyOverlay, block -> writeConfig(notifyOverlay, block) },
                     modifier = Modifier.tabEntrance(5)
@@ -451,8 +465,12 @@ internal fun HomePage(
                 HomeAvailabilityCheckCard(
                     t = t,
                     isTesting = availabilityTesting,
-                    report = availabilityReport,
-                    isStale = availabilityReport != null && availabilityTestedSyncVersion != externalSyncVersion,
+                    report = checkedAvailability?.report,
+                    isStaleProvider = {
+                        pageActive && checkedAvailability?.isStale(
+                            HomeAvailabilityVersion(ConfigRevision.current, readiness)
+                        ) == true
+                    },
                     onRunTest = {
                         if (availabilityTesting || isPreview) return@HomeAvailabilityCheckCard
                         refreshExternalSnapshots()
@@ -470,15 +488,23 @@ internal fun HomePage(
                             .filter { it.severity != ReadinessSeverity.OK }
                             .map { "${it.title}（${it.badgeText}）" }
                         availabilityTesting = true
-                        val testedVersion = externalSyncVersion
+                        val testedVersion = HomeAvailabilityVersion(
+                            ConfigRevision.current, currentReadiness
+                        )
                         checkScope.launch {
                             try {
-                                availabilityReport = AvailabilityCheckCoordinator.runCurrentCheck(
+                                val snapshot = AvailabilitySnapshotCollector.collect(
                                     missingPermissionTitles = missingTitles,
                                     readyPermissionCount = currentReadiness.readyCount,
                                     totalPermissionCount = currentReadiness.totalCount
                                 )
-                                availabilityTestedSyncVersion = testedVersion
+                                checkedAvailability = CheckedHomeAvailability(
+                                    AvailabilityCheckCoordinator.runFullCheck(snapshot), testedVersion
+                                )
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                Toast.makeText(context, R.string.home_availability_check_failed, Toast.LENGTH_SHORT).show()
                             } finally {
                                 availabilityTesting = false
                             }
@@ -541,32 +567,29 @@ internal fun HomePage(
             enabledSearchProviders = enabledSearchProviders,
             activeSearchProvider = activeSearchProvider,
             onSelectLlm = { choice ->
-                llmModel = choice.modelId
-                llmProviderId = choice.providerId
                 writeConfig {
-                    AppConfig.saveModelName(choice.modelId)
-                    AppConfig.saveLlmProviderId(choice.providerId)
+                    AppConfig.saveLlmSelection(choice.modelId, choice.providerId)
                 }
+                refreshModelRoutes()
             },
             onDisableVlm = {
                 visionEnabled = false
+                visionRequested = false
                 writeConfig(notifyOverlay = true) { AppConfig.saveVisionEnabled(false) }
+                refreshModelRoutes()
             },
             onSelectVlm = { choice ->
-                vlmModel = choice.modelId
-                vlmProviderId = choice.providerId
-                visionEnabled = true
                 writeConfig(notifyOverlay = true) {
-                    AppConfig.saveVisionModelName(choice.modelId)
-                    AppConfig.saveVlmProviderId(choice.providerId)
+                    AppConfig.saveVlmSelection(choice.modelId, choice.providerId)
                     AppConfig.saveVisionEnabled(true)
                 }
+                refreshModelRoutes()
             },
             onDisableSearch = {
-                selectedSearchName = "关闭"
+                selectedSearchName = WebSearchSelection.DISABLED_PROVIDER
                 searchGlobalEnabled = false
                 writeConfig(notifyOverlay = true) {
-                    AppConfig.saveWebSearchProvider("关闭")
+                    AppConfig.saveWebSearchProvider(WebSearchSelection.DISABLED_PROVIDER)
                     WebSearchStorage.saveSearchEnabled(false)
                 }
             },
@@ -617,11 +640,11 @@ private fun HomeTopBarTrailingAction(
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         ) {
             Text(
-                text = when {
-                    isAnswerModeActive -> "■ 停止"
-                    !modelConfigured -> "去配置"
-                    else -> "▶ 开启"
-                },
+                text = stringResource(when {
+                    isAnswerModeActive -> R.string.home_action_stop_short
+                    !modelConfigured -> R.string.home_action_configure_short
+                    else -> R.string.home_action_start_short
+                }),
                 style = DW.LabelSmall.copy(color = pillFg, fontWeight = FontWeight.Bold)
             )
         }

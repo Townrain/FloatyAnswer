@@ -427,8 +427,12 @@ class CaptureHandlerTest {
         handler().handleCapture()
         testScheduler.advanceUntilIdle()
 
-        verify { cb.setFlagSecure(false) }
-        verify { cb.setFlagSecure(true) }
+        verifyOrder {
+            cb.setWindowAlpha(0f)
+            cb.setFlagSecure(false)
+            cb.setFlagSecure(true)
+            cb.setWindowAlpha(Constants.STEALTH_ALPHA)
+        }
     }
 
     @Test

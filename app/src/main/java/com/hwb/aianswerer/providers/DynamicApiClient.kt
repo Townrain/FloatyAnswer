@@ -19,6 +19,7 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -77,7 +78,7 @@ object DynamicApiClient {
         val host = apiHost.trimEnd('/')
         return when {
             // Ollama
-            type == "ollama" || host.contains("localhost:11434") -> "/api/tags"
+            type.equals("ollama", ignoreCase = true) || host.contains("localhost:11434") -> "/api/tags"
             // Anthropic 没有公开的模型列表 API
             type == "anthropic" -> ""
             // host 已经包含版本路径（/v1、/v2、/v3、/v4、/v1beta/openai 等），直接拼 /models
@@ -91,7 +92,18 @@ object DynamicApiClient {
      * 拼接完整的模型列表 URL（先剥离 /chat/completions 等后缀，再根据干净基址推导 /models 路径）
      */
     private fun buildModelListUrl(apiHost: String, type: String): String {
-        val host = apiHost.trimEnd('/')
+        val host = apiHost.trim().trimEnd('/')
+        if (modelListPath(type, host) == "/api/tags") {
+            // Ollama 的原生列表接口与 OpenAI 兼容入口 /v1 同级，保留反代前缀与查询参数。
+            val url = host.toHttpUrl()
+            val prefix = url.encodedPath.trimEnd('/')
+                .removeSuffix("/api/tags")
+                .removeSuffix("/chat/completions")
+                .removeSuffix("/completions")
+                .removeSuffix("/models")
+                .removeSuffix("/v1")
+            return url.newBuilder().encodedPath("$prefix/api/tags").build().toString()
+        }
 
         // Strip known endpoint paths BEFORE inferring modelListPath so full URLs like
         // .../api/paas/v4/chat/completions or .../v1beta/openai/chat/completions resolve cleanly.
@@ -123,7 +135,9 @@ object DynamicApiClient {
             val url = buildModelListUrl(apiHost, type)
             val request = Request.Builder()
                 .url(url)
-                .addHeader("Authorization", "Bearer $apiKey")
+                .apply {
+                    if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                }
                 .get()
                 .build()
 

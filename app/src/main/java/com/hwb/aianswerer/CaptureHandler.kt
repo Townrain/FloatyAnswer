@@ -372,8 +372,8 @@ class CaptureHandler(
                         screenCaptureManager.captureScreen()
                     }
                 } finally {
-                    callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
                     if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
+                    callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
                     callbacks.setCaptureInProgress(false)
                 }
 
@@ -433,8 +433,8 @@ class CaptureHandler(
             }
             bitmap
         } finally {
-            callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
             if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
+            callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
             callbacks.setCaptureInProgress(false)
         }
     }
@@ -475,8 +475,8 @@ class CaptureHandler(
                 AppLog.w("CaptureHandler", "Accessibility+VLM capture failed: ${e.message}")
                 null
             } finally {
-                callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
                 if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
+                callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
                 callbacks.setCaptureInProgress(false)
             }
             if (bitmap != null) {

@@ -10,9 +10,8 @@ import com.hwb.aianswerer.api.diagnostics.ModelAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.PermissionAvailabilityChecker
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpTransport
-import com.hwb.aianswerer.providers.CustomModelConfig
-import com.hwb.aianswerer.providers.LocalProviderConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
+import com.hwb.aianswerer.providers.ResolvedModelRoute
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,26 +21,24 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class AvailabilityDiagnosticsTest {
 
-    private fun sampleProvider(
-        id: String = "deepseek",
-        name: String = "DeepSeek",
-        type: String = "openai",
-        apiHost: String = "https://api.deepseek.com/v1",
+    private fun sampleRoute(
+        providerId: String = "deepseek",
+        providerName: String = "DeepSeek",
+        providerType: String = "openai",
+        apiUrl: String = "https://api.deepseek.com/v1/chat/completions",
         apiKey: String = "sk-test",
-        selectedModels: List<String> = listOf("deepseek-chat"),
-        modelConfigs: Map<String, CustomModelConfig> = emptyMap()
-    ) = LocalProviderConfig(
-        id = id,
-        name = name,
-        type = type,
-        apiHost = apiHost,
-        anthropicApiHost = null,
-        models = emptyList(),
-        websites = null,
+        modelId: String = "deepseek-chat",
+        supportsTools: Boolean = true,
+        supportsVision: Boolean = false
+    ) = ResolvedModelRoute(
+        providerId = providerId,
+        providerName = providerName,
+        providerType = providerType,
+        apiUrl = apiUrl,
         apiKey = apiKey,
-        enabled = true,
-        selectedModels = selectedModels,
-        modelConfigs = modelConfigs
+        modelId = modelId,
+        supportsTools = supportsTools,
+        supportsVision = supportsVision
     )
 
     private fun sampleSearch(
@@ -67,12 +64,9 @@ class AvailabilityDiagnosticsTest {
 
     private fun baseSnapshot(
         missingPermissions: List<String> = emptyList(),
-        providers: List<LocalProviderConfig> = listOf(sampleProvider()),
-        llmModelId: String = "deepseek-chat",
-        llmProviderId: String = "deepseek",
-        visionEnabled: Boolean = false,
-        vlmModelId: String = "",
-        vlmProviderId: String = "",
+        llmTarget: ResolvedModelRoute? = sampleRoute(),
+        visionRequested: Boolean = false,
+        vlmTarget: ResolvedModelRoute? = null,
         outputLanguage: String = "中文",
         searchGlobalEnabled: Boolean = false,
         selectedSearchName: String = "关闭",
@@ -83,14 +77,10 @@ class AvailabilityDiagnosticsTest {
         missingPermissionTitles = missingPermissions,
         readyPermissionCount = 3 - missingPermissions.size,
         totalPermissionCount = 3,
-        enabledProviders = providers,
-        llmModelId = llmModelId,
-        llmProviderId = llmProviderId,
-        legacyLlmUrl = "",
-        legacyLlmKey = "",
-        visionEnabled = visionEnabled,
-        vlmModelId = vlmModelId,
-        vlmProviderId = vlmProviderId,
+        llmTarget = llmTarget,
+        visionRequested = visionRequested,
+        vlmTarget = vlmTarget,
+        visionJsonMode = false,
         outputLanguage = outputLanguage,
         searchGlobalEnabled = searchGlobalEnabled,
         selectedSearchName = selectedSearchName,
@@ -107,7 +97,7 @@ class AvailabilityDiagnosticsTest {
         val report = AvailabilityCheckCoordinator.runFullCheck(
             snapshot = baseSnapshot(
                 missingPermissions = listOf("悬浮窗权限（未开启）"),
-                providers = emptyList(),
+                llmTarget = null,
                 searchGlobalEnabled = true,
                 selectedSearchName = "Tavily",
                 searchProviders = emptyList()
@@ -138,30 +128,22 @@ class AvailabilityDiagnosticsTest {
     }
 
     @Test
-    fun `same-model LLM and VLM reuses single connectivity probe`() = runBlocking {
+    fun `same-model LLM and VLM run independent text and image probes`() = runBlocking {
         val modelProbeCalls = AtomicInteger(0)
-        val visionProvider = sampleProvider(
-            id = "openai",
-            name = "OpenAI",
-            apiHost = "https://api.openai.com/v1",
-            selectedModels = listOf("gpt-4o"),
-            modelConfigs = mapOf(
-                "gpt-4o" to CustomModelConfig(
-                    id = "gpt-4o",
-                    inputModalities = listOf("text", "image"),
-                    supportsTools = true
-                )
-            )
+        val visionProbeCalls = AtomicInteger(0)
+        val visionRoute = sampleRoute(
+            providerId = "openai",
+            providerName = "OpenAI",
+            apiUrl = "https://api.openai.com/v1/chat/completions",
+            modelId = "gpt-4o",
+            supportsVision = true
         )
 
         val report = AvailabilityCheckCoordinator.runFullCheck(
             snapshot = baseSnapshot(
-                providers = listOf(visionProvider),
-                llmModelId = "gpt-4o",
-                llmProviderId = "openai",
-                visionEnabled = true,
-                vlmModelId = "gpt-4o",
-                vlmProviderId = "openai",
+                llmTarget = visionRoute,
+                visionRequested = true,
+                vlmTarget = visionRoute,
                 searchGlobalEnabled = true,
                 selectedSearchName = "Tavily",
                 searchProviders = listOf(sampleSearch())
@@ -170,31 +152,34 @@ class AvailabilityDiagnosticsTest {
                 modelProbeCalls.incrementAndGet()
                 Result.success(188L)
             },
+            probeVision = {
+                visionProbeCalls.incrementAndGet()
+                Result.failure(IllegalStateException("does not accept images"))
+            },
             probeSearch = { Result.success(95L) }
         )
 
-        assertTrue(report.allHealthy)
+        assertFalse(report.allHealthy)
         assertEquals(1, modelProbeCalls.get())
+        assertEquals(1, visionProbeCalls.get())
+        assertEquals(AvailabilityStatus.OK, report.items.first { it.id == AvailabilityCheckId.LLM }.status)
         val vlm = report.items.first { it.id == AvailabilityCheckId.VLM }
-        assertEquals(AvailabilityStatus.OK, vlm.status)
-        assertEquals("同模型", vlm.badgeText)
+        assertEquals(AvailabilityStatus.FAILED, vlm.status)
+        assertTrue(vlm.detail.contains("does not accept images"))
         assertEquals(AvailabilityStatus.OK, report.items.first { it.id == AvailabilityCheckId.WEB_SEARCH }.status)
     }
 
     @Test
     fun `marks search as missing when LLM does not support tools`() = runBlocking {
         val searchProbeCalls = AtomicInteger(0)
-        val noToolsProvider = sampleProvider(
-            selectedModels = listOf("custom-no-tools"),
-            modelConfigs = mapOf(
-                "custom-no-tools" to CustomModelConfig(id = "custom-no-tools", supportsTools = false)
-            )
+        val noToolsRoute = sampleRoute(
+            modelId = "custom-no-tools",
+            supportsTools = false
         )
 
         val report = AvailabilityCheckCoordinator.runFullCheck(
             snapshot = baseSnapshot(
-                providers = listOf(noToolsProvider),
-                llmModelId = "custom-no-tools",
+                llmTarget = noToolsRoute,
                 searchGlobalEnabled = true,
                 selectedSearchName = "Tavily",
                 searchProviders = listOf(sampleSearch())
@@ -226,7 +211,7 @@ class AvailabilityDiagnosticsTest {
         val report = AvailabilityCheckCoordinator.runFullCheck(
             snapshot = baseSnapshot(
                 outputLanguage = "日本語 (VLM)",
-                visionEnabled = false,
+                visionRequested = false,
                 searchGlobalEnabled = true,
                 selectedSearchName = "Tavily",
                 searchProviders = listOf(sampleSearch()),
@@ -252,9 +237,8 @@ class AvailabilityDiagnosticsTest {
     @Test
     fun `decoupled single-link probes work cleanly for Settings diagnostics reuse`() = runBlocking {
         val okSnapshot = baseSnapshot(
-            providers = listOf(sampleProvider(type = "ollama", apiKey = "", selectedModels = listOf("llama3"))),
-            llmModelId = "llama3",
-            visionEnabled = false,
+            llmTarget = sampleRoute(providerType = "ollama", apiKey = "", modelId = "llama3"),
+            visionRequested = false,
             searchGlobalEnabled = true,
             selectedSearchName = "Tavily",
             searchProviders = listOf(sampleSearch())
@@ -274,5 +258,41 @@ class AvailabilityDiagnosticsTest {
         val permOk = PermissionAvailabilityChecker.check(okSnapshot)
         assertEquals(AvailabilityStatus.OK, permOk.status)
         assertEquals("3/3", permOk.badgeText)
+    }
+
+    @Test
+    fun `search disabled selection skips both Home and advanced diagnostics`() = runBlocking {
+        val snapshot = baseSnapshot(
+            searchGlobalEnabled = true,
+            selectedSearchName = "关闭",
+            searchProviders = listOf(sampleSearch())
+        )
+        val unexpectedProbe: suspend (LocalWebSearchConfig) -> Result<Long> = { error("search is disabled") }
+        val homeCheck = ExtensionAvailabilityChecker.checkSearch(snapshot, true, unexpectedProbe)
+        assertEquals(AvailabilityStatus.SKIPPED, homeCheck.status)
+        assertTrue(ExtensionAvailabilityChecker.probeActiveSearch(snapshot, unexpectedProbe).isFailure)
+    }
+
+    @Test
+    fun `search check distinguishes missing LLM from tool-unsupported LLM`() = runBlocking {
+        val snapshot = baseSnapshot(
+            llmTarget = null,
+            searchGlobalEnabled = true,
+            selectedSearchName = "Tavily",
+            searchProviders = listOf(sampleSearch())
+        )
+        val item = ExtensionAvailabilityChecker.checkSearch(snapshot, llmSupportsTools = false) {
+            error("should not probe without LLM")
+        }
+        assertEquals(AvailabilityStatus.MISSING, item.status)
+        assertEquals("缺主模型", item.badgeText)
+        assertEquals(AvailabilityRemediation.MODEL_CONFIG, item.remediation)
+    }
+
+    @Test
+    fun `restoring search provider clears the explicit disabled sentinel`() {
+        assertEquals("Tavily", com.hwb.aianswerer.api.search.WebSearchSelection.restoredProviderName("关闭", listOf("Tavily", "Bing")))
+        assertEquals("", com.hwb.aianswerer.api.search.WebSearchSelection.restoredProviderName("关闭", emptyList()))
+        assertEquals(null, com.hwb.aianswerer.api.search.WebSearchSelection.restoredProviderName("Tavily", listOf("Bing")))
     }
 }
