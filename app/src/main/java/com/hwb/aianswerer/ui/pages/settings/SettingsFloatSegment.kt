@@ -23,6 +23,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -67,18 +68,27 @@ import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/**
+ * 悬浮窗实时画布的本地预览状态（深浅考卷纸、预览卡展开态），由 [com.hwb.aianswerer.ui.pages.SettingsPage]
+ * 持有以在切换设置分段时保留，但仅在 [SettingsFloatSegment] 内读取，避免触发外层重组。
+ */
+@Stable
+internal class SettingsSandboxState {
+    var darkPaper by mutableStateOf(false)
+    var cardOpen by mutableStateOf(true)
+}
+
 @Composable
 internal fun SettingsFloatSegment(
     t: Th,
     pageActive: Boolean,
+    sandbox: SettingsSandboxState = remember { SettingsSandboxState() },
     onNotifyFloatingSettings: () -> Unit,
     onToast: (String) -> Unit
 ) {
     val isPreview = LocalInspectionMode.current
     val handledRevision = remember { mutableIntStateOf(-1) }
 
-    var sandboxDarkPaper by remember { mutableStateOf(false) }
-    var sandboxCardOpen by remember { mutableStateOf(true) }
     var longPressDemoNonce by remember { mutableIntStateOf(0) }
 
     var floatButtonSize by remember { mutableFloatStateOf(if (isPreview) 40f else AppConfig.getFloatButtonSize().toFloat()) }
@@ -128,17 +138,17 @@ internal fun SettingsFloatSegment(
             cardAlpha = floatCardAlpha,
             iconScale = floatIconScale,
             longPressMs = longPressDuration.roundToInt(),
-            darkPaper = sandboxDarkPaper,
+            darkPaper = sandbox.darkPaper,
             stealthMode = stealthMode,
             autoCopy = autoCopy,
             autoExpand = autoExpandAnswer,
-            cardOpen = sandboxCardOpen,
+            cardOpen = sandbox.cardOpen,
             showQuestion = showQuestion,
             showOptions = showOptions,
             isEnglishOutput = outputLang == "English",
             longPressDemoNonce = longPressDemoNonce,
-            onTogglePaper = { sandboxDarkPaper = !sandboxDarkPaper },
-            onTapBall = { sandboxCardOpen = !sandboxCardOpen },
+            onTogglePaper = { sandbox.darkPaper = !sandbox.darkPaper },
+            onTapBall = { sandbox.cardOpen = !sandbox.cardOpen },
             modifier = Modifier.tabEntrance(2)
         )
 

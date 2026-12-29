@@ -12,6 +12,7 @@ import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
+import com.hwb.aianswerer.ui.components.FloatingStatus
 import com.hwb.aianswerer.utils.ImageCropUtil
 import io.mockk.*
 import kotlinx.coroutines.CoroutineScope
@@ -272,5 +273,30 @@ class CaptureHandlerShizukuTest {
 
         coVerify(exactly = 1) { shizukuBackend.captureScreen() }
         verify { cb.onImageBitmap(bitmap) }
+    }
+
+    @Test
+    fun `Shizuku recording error does not get overwritten by Idle or recording indicator`() = runBlocking {
+        every { cb.isRecording() } returns true
+        every { shizukuBackend.isReady } returns false
+
+        createHandler().handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { cb.showError(match { it.contains("Shizuku 未运行或未授权") }) }
+        verify(exactly = 0) { cb.setStatus(FloatingStatus.Idle) }
+        verify(exactly = 0) { cb.setStatusMessage(any()) }
+    }
+
+    @Test
+    fun `Shizuku image collection error does not get overwritten by Idle`() = runBlocking {
+        every { cb.isImageCollecting() } returns true
+        every { shizukuBackend.isReady } returns false
+
+        createHandler().handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { cb.showError(match { it.contains("Shizuku 未运行或未授权") }) }
+        verify(exactly = 0) { cb.setStatus(FloatingStatus.Idle) }
     }
 }

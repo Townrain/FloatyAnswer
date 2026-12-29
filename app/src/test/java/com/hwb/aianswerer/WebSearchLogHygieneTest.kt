@@ -9,7 +9,7 @@ import java.io.File
  * 源码卫生回归：防止明文 API Key 再次被写入 logcat。
  *
  * 背景：b894d36 修复了多处明文 key 日志；v1.9.0 将旧版 WebSearchPage 替换为
- * ExtensionsPage 与 ExtensionDetailPages，本测试以"源码断言"持续锁定该不变式。
+ * ExtensionsPage 与 SearchProviderDetailPage / McpServerDetailPage，本测试以"源码断言"持续锁定该不变式。
  */
 class WebSearchLogHygieneTest {
 

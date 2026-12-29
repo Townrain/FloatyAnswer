@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.View
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.platform.ComposeView
@@ -55,7 +56,10 @@ internal class OverlayWindowCoordinator(
     private var windowCView: ComposeView? = null
     private var windowDView: ComposeView? = null
 
-    fun currentWindowAView(): View? = windowAView
+    private var isArcExpanded: Boolean = false
+    private val isDetailExpanded = mutableStateOf(false)
+    private var pendingExpandAnim: Boolean = false
+    private var pendingCFadeIn: Boolean = false
 
     fun showFloatingWindow() {
         val bounds = positioner.currentBounds()
@@ -78,12 +82,13 @@ internal class OverlayWindowCoordinator(
                     isDragging = state.isDraggingA.value,
                     onCaptureClick = onCaptureClick,
                     onLongPress = {
-                        AppLog.d("FWS", "onLongPress triggered, isArcExpanded=${state.isArcExpanded}")
-                        state.isArcExpanded = !state.isArcExpanded
-                        if (state.isArcExpanded) {
+                        AppLog.d("FWS", "onLongPress triggered, isArcExpanded=$isArcExpanded")
+                        isArcExpanded = !isArcExpanded
+                        if (isArcExpanded) {
                             try {
                                 ensureWindowB()
                             } catch (e: Exception) {
+                                isArcExpanded = false
                                 AppLog.e("FWS", "ensureWindowB failed", e)
                             }
                         } else {
@@ -120,11 +125,11 @@ internal class OverlayWindowCoordinator(
                 LaunchedEffect(Unit) {
                     var prevShow = false
                     snapshotFlow {
-                        Triple(viewModel.showAnswer.value, viewModel.statusMessage.value, state.isDetailExpanded.value)
+                        Triple(viewModel.showAnswer.value, viewModel.statusMessage.value, isDetailExpanded.value)
                     }.collect { (show, msg, expanded) ->
                         if (show && !prevShow && !expanded && settings.autoExpandAnswer.value) {
                             AppLog.d("FWS", "snapshotFlow: answer arrived, auto-expanding")
-                            state.isDetailExpanded.value = true
+                            isDetailExpanded.value = true
                             prevShow = true
                             return@collect
                         }
@@ -183,7 +188,7 @@ internal class OverlayWindowCoordinator(
     fun syncWindows(
         show: Boolean = viewModel.showAnswer.value,
         msg: String? = viewModel.statusMessage.value,
-        expanded: Boolean = state.isDetailExpanded.value
+        expanded: Boolean = isDetailExpanded.value
     ) {
         val hasContent = show || msg != null
         AppLog.d("FWS", "syncWindows: showAnswer=$show statusMessage=$msg expanded=$expanded hasContent=$hasContent cView=${windowMgr.cView != null} dView=${windowMgr.dView != null}")
@@ -285,6 +290,8 @@ internal class OverlayWindowCoordinator(
 
         if (!attachBOk) {
             AppLog.e("FWS", "ensureWindowB: attachB failed, window not created")
+            overlayHost.disposeView(bComposeView)
+            isArcExpanded = false
             return
         }
         windowBView = bComposeView
@@ -344,8 +351,8 @@ internal class OverlayWindowCoordinator(
                             state.measuredWindowCHeight = h
                         }
                         positioner.syncC()
-                        if (state.pendingCFadeIn) {
-                            state.pendingCFadeIn = false
+                        if (pendingCFadeIn) {
+                            pendingCFadeIn = false
                             val target = if (settings.stealthMode.value) {
                                 Constants.STEALTH_ALPHA
                             } else {
@@ -362,8 +369,8 @@ internal class OverlayWindowCoordinator(
                         }
                     },
                     onDismissRequest = { removeWindowC() },
-                    isExpanded = state.isDetailExpanded.value,
-                    onToggleExpanded = { expanded -> state.isDetailExpanded.value = expanded },
+                    isExpanded = isDetailExpanded.value,
+                    onToggleExpanded = { expanded -> isDetailExpanded.value = expanded },
                     summaryText = buildCollapsedAnswerSummary(
                         copyTexts = viewModel.paginatedCopyTexts.value.ifEmpty {
                             viewModel.recordingCopyTexts.value
@@ -404,6 +411,7 @@ internal class OverlayWindowCoordinator(
 
         if (!attachCOk) {
             AppLog.e("FWS", "ensureWindowC: attachC failed, window not created")
+            overlayHost.disposeView(cComposeView)
             return
         }
         windowCView = cComposeView
@@ -415,7 +423,7 @@ internal class OverlayWindowCoordinator(
         windowMgr.detachC()
         overlayHost.disposeView(windowCView)
         windowCView = null
-        state.pendingCFadeIn = false
+        pendingCFadeIn = false
     }
 
     // ── Window D ───────────────────────────────────────────────────────
@@ -444,7 +452,7 @@ internal class OverlayWindowCoordinator(
                         AppLog.d("FWS", "WindowD measuredHeight=$h")
                         state.measuredWindowDHeight = h
                         if (state.windowTransitionJob?.isActive != true) {
-                            positioner.positionWindowD()
+                            positionOrExpandWindowD()
                         }
                     },
                     cardAlpha = settings.floatCardAlpha.value,
@@ -474,13 +482,52 @@ internal class OverlayWindowCoordinator(
             windowMgr.attachD(dComposeView, dParams, applySkipScreenshot = settings.stealthMode.value)
         } catch (e: Exception) {
             AppLog.e("FWS", "attachD failed", e)
+            overlayHost.disposeView(dComposeView)
             windowDView = null
             state.measuredWindowDHeight = null
             return
         }
         windowDView = dComposeView
         state.measuredWindowDHeight = null
-        state.pendingExpandAnim = true
+        pendingExpandAnim = true
+        positioner.positionWindowD()
+    }
+
+    private fun positionOrExpandWindowD() {
+        if (pendingExpandAnim && state.measuredWindowDHeight != null) {
+            pendingExpandAnim = false
+            val layout = positioner.computeWindowDLayout() ?: return
+            val startH = (state.measuredWindowCHeight ?: (FWDims.cardCompactInitHeight.value * layout.density))
+                .toInt().coerceIn(1, layout.height)
+            val keepTop = layout.placedBelow
+            val anchorY = if (keepTop) layout.y else layout.y + layout.height
+            windowMgr.updateLayoutD(
+                windowX = layout.x,
+                windowY = if (keepTop) anchorY else (anchorY - startH).coerceAtLeast(layout.safeTop),
+                width = layout.width,
+                height = startH,
+                alpha = 0f,
+                screenW = layout.screenW,
+                screenH = layout.screenH
+            )
+            state.windowTransitionJob?.cancel()
+            state.windowTransitionJob = windowMgr.animateWindowHeight(
+                scope = scope,
+                view = windowMgr.dView,
+                fromH = startH,
+                toH = layout.height,
+                keepTop = keepTop,
+                anchorY = anchorY,
+                fromAlpha = 0f,
+                toAlpha = if (settings.stealthMode.value) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA,
+                durationMs = 160L
+            ) {
+                if (state.destroyed) return@animateWindowHeight
+                state.windowTransitionJob = null
+                syncWindows()
+            }
+            return
+        }
         positioner.positionWindowD()
     }
 
@@ -491,18 +538,18 @@ internal class OverlayWindowCoordinator(
         overlayHost.disposeView(windowDView)
         windowDView = null
         state.measuredWindowDHeight = null
-        state.pendingExpandAnim = false
-        state.isDetailExpanded.value = false
+        pendingExpandAnim = false
+        isDetailExpanded.value = false
     }
 
     private fun collapseWindowD() {
         setWindowDFocusable(false)
         viewModel.isFollowUpInputVisible.value = false
         if (windowMgr.dView == null) {
-            state.isDetailExpanded.value = false
+            isDetailExpanded.value = false
             return
         }
-        state.isDetailExpanded.value = false
+        isDetailExpanded.value = false
         val dView = windowMgr.dView ?: return
         val dParams = windowMgr.dParams ?: return
         val fromH = dParams.height
@@ -527,7 +574,7 @@ internal class OverlayWindowCoordinator(
             if (state.destroyed) return@animateWindowHeight
             state.windowTransitionJob = null
             if (viewModel.showAnswer.value || viewModel.statusMessage.value != null) {
-                state.pendingCFadeIn = true
+                pendingCFadeIn = true
                 removeWindowD()
                 if (windowMgr.cView == null) ensureWindowC()
                 windowMgr.setAlpha(windowMgr.cView, 0f)

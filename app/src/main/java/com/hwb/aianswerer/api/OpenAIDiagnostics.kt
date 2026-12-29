@@ -23,169 +23,172 @@ import okhttp3.RequestBody.Companion.toRequestBody
 /**
  * OpenAI 兼容接口连通性与并发压测诊断实现（由 [OpenAIClient] 委托调用）。
  */
-internal suspend fun executeConnectionTest(
-    client: OkHttpClient,
-    apiUrl: String,
-    apiKey: String,
-    modelName: String
-): Result<String> = withContext(Dispatchers.IO) {
-    val start = System.currentTimeMillis()
-    AppLog.enter("API", "testConnection")
-    try {
-        if (!AppConfig.isApiConfigValid(apiUrl, apiKey, modelName)) {
-            return@withContext Result.failure(
-                Exception(MyApplication.getString(R.string.error_api_config_incomplete))
-            )
-        }
+internal object OpenAIDiagnostics {
 
-        val chatRequest = ChatRequest(
-            model = modelName,
-            messages = listOf(ChatMessage(role = "user", content = "hello")),
-            temperature = AppConfig.getLlmTemperature()
-        )
-        val requestBody = JsonUtil.gson.toJson(chatRequest)
-            .toRequestBody("application/json; charset=utf-8".toMediaType())
-        val request = Request.Builder()
-            .url(apiUrl)
-            .addHeader("Authorization", "Bearer $apiKey")
-            .addHeader("Content-Type", "application/json")
-            .post(requestBody)
-            .build()
-
-        val response = withTimeout(OpenAIClient.TEST_TIMEOUT_MS) {
-            client.newCall(request).awaitCancellable()
-        }
-
-        response.use { resp ->
-            if (!resp.isSuccessful) {
-                val errorMessage = when (resp.code) {
-                    401 -> R.string.error_api_key_invalid
-                    403 -> R.string.error_api_forbidden
-                    404 -> R.string.error_api_not_found
-                    429 -> R.string.error_api_rate_limited
-                    500, 502, 503 -> R.string.error_api_server_error
-                    else -> null
-                }?.let { MyApplication.getString(it) }
-                    ?: MyApplication.getString(
-                        R.string.error_http_status_generic,
-                        resp.code,
-                        resp.message
-                    )
-                return@withContext Result.failure(Exception(errorMessage))
-            }
-
-            val responseBody = resp.body?.string()
-            if (responseBody.isNullOrBlank()) {
+    suspend fun executeConnectionTest(
+        client: OkHttpClient,
+        apiUrl: String,
+        apiKey: String,
+        modelName: String
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        AppLog.enter("API", "testConnection")
+        try {
+            if (!AppConfig.isApiConfigValid(apiUrl, apiKey, modelName)) {
                 return@withContext Result.failure(
-                    Exception(MyApplication.getString(R.string.error_api_empty_response))
+                    Exception(MyApplication.getString(R.string.error_api_config_incomplete))
                 )
             }
 
-            try {
-                val chatResponse = JsonUtil.gson.fromJson(responseBody, ChatResponse::class.java)
-                if (chatResponse.choices.isEmpty()) {
+            val chatRequest = ChatRequest(
+                model = modelName,
+                messages = listOf(ChatMessage(role = "user", content = "hello")),
+                temperature = AppConfig.getLlmTemperature()
+            )
+            val requestBody = JsonUtil.gson.toJson(chatRequest)
+                .toRequestBody("application/json; charset=utf-8".toMediaType())
+            val request = Request.Builder()
+                .url(apiUrl)
+                .addHeader("Authorization", "Bearer $apiKey")
+                .addHeader("Content-Type", "application/json")
+                .post(requestBody)
+                .build()
+
+            val response = withTimeout(OpenAIClient.TEST_TIMEOUT_MS) {
+                OpenAIStreamParser.awaitCancellable(client.newCall(request))
+            }
+
+            response.use { resp ->
+                if (!resp.isSuccessful) {
+                    val errorMessage = when (resp.code) {
+                        401 -> R.string.error_api_key_invalid
+                        403 -> R.string.error_api_forbidden
+                        404 -> R.string.error_api_not_found
+                        429 -> R.string.error_api_rate_limited
+                        500, 502, 503 -> R.string.error_api_server_error
+                        else -> null
+                    }?.let { MyApplication.getString(it) }
+                        ?: MyApplication.getString(
+                            R.string.error_http_status_generic,
+                            resp.code,
+                            resp.message
+                        )
+                    return@withContext Result.failure(Exception(errorMessage))
+                }
+
+                val responseBody = resp.body?.string()
+                if (responseBody.isNullOrBlank()) {
                     return@withContext Result.failure(
-                        Exception(MyApplication.getString(R.string.error_api_response_invalid))
+                        Exception(MyApplication.getString(R.string.error_api_empty_response))
                     )
                 }
-            } catch (_: JsonSyntaxException) {
-                return@withContext Result.failure(
-                    Exception(MyApplication.getString(R.string.error_api_response_error))
-                )
-            }
 
-            AppLog.leave("API", "testConnection", start)
-            Result.success(MyApplication.getString(R.string.toast_connection_success))
-        }
-    } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
-        AppLog.leave("API", "testConnection", start)
-        Result.failure(Exception(MyApplication.getString(R.string.error_api_timeout)))
-    } catch (_: java.net.UnknownHostException) {
-        AppLog.leave("API", "testConnection", start)
-        Result.failure(Exception(MyApplication.getString(R.string.error_api_unknown_host)))
-    } catch (_: java.net.SocketTimeoutException) {
-        AppLog.leave("API", "testConnection", start)
-        Result.failure(Exception(MyApplication.getString(R.string.error_api_timeout)))
-    } catch (_: javax.net.ssl.SSLException) {
-        AppLog.leave("API", "testConnection", start)
-        Result.failure(Exception(MyApplication.getString(R.string.error_api_ssl)))
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        AppLog.leave("API", "testConnection", start)
-        val unknownError = MyApplication.getString(R.string.error_unknown)
-        Result.failure(
-            Exception(
-                MyApplication.getString(
-                    R.string.error_connection_test_failed,
-                    e.message ?: unknownError
-                )
-            )
-        )
-    }
-}
-
-internal suspend fun executeConcurrencyTest(
-    client: OkHttpClient,
-    apiUrl: String,
-    apiKey: String,
-    modelName: String,
-    concurrency: Int
-): Result<Long> = withContext(Dispatchers.IO) {
-    val start = System.currentTimeMillis()
-    AppLog.enter("API", "testConcurrency concurrency=$concurrency")
-    try {
-        if (!AppConfig.isApiConfigValid(apiUrl, apiKey, modelName)) {
-            return@withContext Result.failure(
-                Exception(MyApplication.getString(R.string.error_api_config_incomplete))
-            )
-        }
-
-        val startTime = System.currentTimeMillis()
-        val messages = listOf(ChatMessage(role = "user", content = "hello"))
-        val n = concurrency.coerceIn(1, 20)
-        val results = (1..n).map {
-            async {
                 try {
-                    val chatRequest = ChatRequest(
-                        model = modelName,
-                        messages = messages,
-                        temperature = 0.3
-                    )
-                    val requestBody = JsonUtil.gson.toJson(chatRequest)
-                        .toRequestBody("application/json; charset=utf-8".toMediaType())
-                    val request = Request.Builder()
-                        .url(apiUrl)
-                        .addHeader("Authorization", "Bearer $apiKey")
-                        .addHeader("Content-Type", "application/json")
-                        .post(requestBody)
-                        .build()
-                    withTimeout(OpenAIClient.TEST_TIMEOUT_MS) {
-                        client.newCall(request).awaitCancellable().use { it.code }
+                    val chatResponse = JsonUtil.gson.fromJson(responseBody, ChatResponse::class.java)
+                    if (chatResponse.choices.isEmpty()) {
+                        return@withContext Result.failure(
+                            Exception(MyApplication.getString(R.string.error_api_response_invalid))
+                        )
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    -1
+                } catch (_: JsonSyntaxException) {
+                    return@withContext Result.failure(
+                        Exception(MyApplication.getString(R.string.error_api_response_error))
+                    )
                 }
-            }
-        }.awaitAll()
 
-        val ok = results.count { it == 200 }
-        val elapsed = System.currentTimeMillis() - startTime
-        AppLog.i("API", "testConcurrency: $ok/$n ok, elapsed=${elapsed}ms")
-        AppLog.leave("API", "testConcurrency", start)
-        if (ok == n) {
-            Result.success(elapsed)
-        } else {
+                AppLog.leave("API", "testConnection", start)
+                Result.success(MyApplication.getString(R.string.toast_connection_success))
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            AppLog.leave("API", "testConnection", start)
+            Result.failure(Exception(MyApplication.getString(R.string.error_api_timeout)))
+        } catch (_: java.net.UnknownHostException) {
+            AppLog.leave("API", "testConnection", start)
+            Result.failure(Exception(MyApplication.getString(R.string.error_api_unknown_host)))
+        } catch (_: java.net.SocketTimeoutException) {
+            AppLog.leave("API", "testConnection", start)
+            Result.failure(Exception(MyApplication.getString(R.string.error_api_timeout)))
+        } catch (_: javax.net.ssl.SSLException) {
+            AppLog.leave("API", "testConnection", start)
+            Result.failure(Exception(MyApplication.getString(R.string.error_api_ssl)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.leave("API", "testConnection", start)
+            val unknownError = MyApplication.getString(R.string.error_unknown)
             Result.failure(
-                Exception("并发测试 $ok/$n 成功（配置并发数 $n），请降低最大并发数或检查 API 限流")
+                Exception(
+                    MyApplication.getString(
+                        R.string.error_connection_test_failed,
+                        e.message ?: unknownError
+                    )
+                )
             )
         }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        AppLog.leave("API", "testConcurrency", start)
-        Result.failure(e)
+    }
+
+    suspend fun executeConcurrencyTest(
+        client: OkHttpClient,
+        apiUrl: String,
+        apiKey: String,
+        modelName: String,
+        concurrency: Int
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        AppLog.enter("API", "testConcurrency concurrency=$concurrency")
+        try {
+            if (!AppConfig.isApiConfigValid(apiUrl, apiKey, modelName)) {
+                return@withContext Result.failure(
+                    Exception(MyApplication.getString(R.string.error_api_config_incomplete))
+                )
+            }
+
+            val startTime = System.currentTimeMillis()
+            val messages = listOf(ChatMessage(role = "user", content = "hello"))
+            val n = concurrency.coerceIn(1, 20)
+            val results = (1..n).map {
+                async {
+                    try {
+                        val chatRequest = ChatRequest(
+                            model = modelName,
+                            messages = messages,
+                            temperature = 0.3
+                        )
+                        val requestBody = JsonUtil.gson.toJson(chatRequest)
+                            .toRequestBody("application/json; charset=utf-8".toMediaType())
+                        val request = Request.Builder()
+                            .url(apiUrl)
+                            .addHeader("Authorization", "Bearer $apiKey")
+                            .addHeader("Content-Type", "application/json")
+                            .post(requestBody)
+                            .build()
+                        withTimeout(OpenAIClient.TEST_TIMEOUT_MS) {
+                            OpenAIStreamParser.awaitCancellable(client.newCall(request)).use { it.code }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        -1
+                    }
+                }
+            }.awaitAll()
+
+            val ok = results.count { it == 200 }
+            val elapsed = System.currentTimeMillis() - startTime
+            AppLog.i("API", "testConcurrency: $ok/$n ok, elapsed=${elapsed}ms")
+            AppLog.leave("API", "testConcurrency", start)
+            if (ok == n) {
+                Result.success(elapsed)
+            } else {
+                Result.failure(
+                    Exception("并发测试 $ok/$n 成功（配置并发数 $n），请降低最大并发数或检查 API 限流")
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.leave("API", "testConcurrency", start)
+            Result.failure(e)
+        }
     }
 }

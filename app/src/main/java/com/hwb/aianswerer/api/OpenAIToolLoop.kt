@@ -18,133 +18,140 @@ internal data class ResolvedModelParams(
 )
 
 /**
- * 汇总单模型覆盖参数与全局默认参数（温度 / maxTokens / 5 档 reasoning_effort）。
+ * 统一的流式 Function Calling 多轮执行循环与单模型覆盖参数解析器，
+ * 供纯文本答题与同模型 VLM 图片直答共用。
  */
-internal fun resolveModelParams(
-    modelName: String,
-    defaultMaxTokens: Int,
-    fallbackTemperature: Double? = null
-): ResolvedModelParams {
-    val activeProviderId = ProviderConfigResolver.resolveApiProvider()?.id
-    val modelOverride = ProviderStorage.findModelConfig(modelName, activeProviderId)
-    val effectiveTemp = modelOverride?.temperature ?: try {
-        AppConfig.getLlmTemperature()
-    } catch (_: Exception) {
-        fallbackTemperature ?: 0.7
+internal object OpenAIToolLoop {
+
+    /**
+     * 汇总单模型覆盖参数与全局默认参数（温度 / maxTokens / 5 档 reasoning_effort）。
+     */
+    fun resolveModelParams(
+        modelName: String,
+        defaultMaxTokens: Int,
+        fallbackTemperature: Double? = null
+    ): ResolvedModelParams {
+        val activeProviderId = ProviderConfigResolver.resolveApiProvider()?.id
+        val modelOverride = ProviderStorage.findModelConfig(modelName, activeProviderId)
+        val effectiveTemp = modelOverride?.temperature ?: try {
+            AppConfig.getLlmTemperature()
+        } catch (_: Exception) {
+            fallbackTemperature ?: 0.7
+        }
+        val effectiveMaxTokens = modelOverride?.maxTokens ?: defaultMaxTokens
+        val effectiveReasoning = when (val effort = modelOverride?.reasoningEffort?.trim()) {
+            null, "" -> try { AppConfig.getReasoningEffort() } catch (_: Exception) { null }
+            "off" -> null
+            else -> effort
+        }
+        return ResolvedModelParams(
+            temperature = effectiveTemp,
+            maxTokens = effectiveMaxTokens,
+            reasoningEffort = effectiveReasoning
+        )
     }
-    val effectiveMaxTokens = modelOverride?.maxTokens ?: defaultMaxTokens
-    val effectiveReasoning = when (val effort = modelOverride?.reasoningEffort?.trim()) {
-        null, "" -> try { AppConfig.getReasoningEffort() } catch (_: Exception) { null }
-        "off" -> null
-        else -> effort
-    }
-    return ResolvedModelParams(
-        temperature = effectiveTemp,
-        maxTokens = effectiveMaxTokens,
-        reasoningEffort = effectiveReasoning
-    )
-}
 
-/**
- * 统一的流式 Function Calling 多轮执行循环，供纯文本答题与同模型 VLM 图片直答共用：
- * - 模型返回 `tool_calls` 时执行联网搜索并回填 `role: tool`
- * - 搜索返回空内容时剥离工具并用干净对话强制直接作答（掐断死循环）
- * - 超过 [maxToolRounds] 且无正文时重建无工具对话做最后一轮兜底，避免输出 `<tool_calls>` 伪文本
- */
-internal suspend fun <M> runStreamingToolLoop(
-    initialMessages: MutableList<M>,
-    initialTools: List<ToolSpec>?,
-    maxToolRounds: Int,
-    timeoutMs: Long,
-    httpClient: OkHttpClient,
-    apiUrl: String,
-    apiKey: String,
-    fallbackQuery: String?,
-    logPrefix: String,
-    buildDirectAnswerMessages: (searchContext: String) -> MutableList<M>,
-    buildAssistantToolMessage: (content: String?, toolCalls: List<ToolCall>) -> M,
-    buildToolResultMessage: (content: String, toolCallId: String) -> M,
-    buildRequestPayload: (messages: List<M>, tools: List<ToolSpec>?) -> Any
-): String {
-    var messages = initialMessages
-    var tools = initialTools
-    var answerContent = ""
-    var rounds = 0
-    val searchContextBuilder = StringBuilder()
-    var forceDirectAnswer = false
+    /**
+     * 统一的流式 Function Calling 多轮执行循环：
+     * - 模型返回 `tool_calls` 时执行联网搜索并回填 `role: tool`
+     * - 搜索返回空内容时剥离工具并用干净对话强制直接作答（掐断死循环）
+     * - 超过 [maxToolRounds] 且无正文时重建无工具对话做最后一轮兜底，避免输出 `<tool_calls>` 伪文本
+     */
+    suspend fun <M> runStreamingToolLoop(
+        initialMessages: MutableList<M>,
+        initialTools: List<ToolSpec>?,
+        maxToolRounds: Int,
+        timeoutMs: Long,
+        httpClient: OkHttpClient,
+        apiUrl: String,
+        apiKey: String,
+        fallbackQuery: String?,
+        logPrefix: String,
+        buildDirectAnswerMessages: (searchContext: String) -> MutableList<M>,
+        buildAssistantToolMessage: (content: String?, toolCalls: List<ToolCall>) -> M,
+        buildToolResultMessage: (content: String, toolCallId: String) -> M,
+        buildRequestPayload: (messages: List<M>, tools: List<ToolSpec>?) -> Any
+    ): String {
+        var messages = initialMessages
+        var tools = initialTools
+        var answerContent = ""
+        var rounds = 0
+        val searchContextBuilder = StringBuilder()
+        var forceDirectAnswer = false
 
-    while (true) {
-        rounds++
-        if (forceDirectAnswer && tools != null) {
-            AppLog.w("API", "$logPrefix: search yielded no useful info, rebuilding clean conversation without tools")
-            messages = buildDirectAnswerMessages(searchContextBuilder.toString())
-            tools = null
-        }
-        AppLog.d("TOOL", "round $rounds: sending chat request (messages=${messages.size}, tools=${tools != null})")
-
-        val payload = buildRequestPayload(messages, tools)
-        val request = buildStreamingJsonRequest(apiUrl, apiKey, payload)
-        val streamResult = withTimeout(timeoutMs) {
-            httpClient.newCall(request).awaitStreamContent()
-        }
-
-        if (streamResult.toolCalls.isNotEmpty() && rounds <= maxToolRounds && tools != null) {
-            AppLog.i("API", "$logPrefix tool_calls received (round=$rounds): ${streamResult.toolCalls.size} calls")
-            streamResult.toolCalls.forEach {
-                AppLog.d("TOOL", "round $rounds: model requested tool call id=${it.id}, name=${it.name}, argsLen=${it.arguments.length}")
-            }
-            messages.add(
-                buildAssistantToolMessage(
-                    streamResult.content.ifBlank { null },
-                    streamResult.toolCalls.map {
-                        ToolCall(
-                            id = it.id,
-                            function = ToolCallFunction(name = it.name, arguments = it.arguments)
-                        )
-                    }
-                )
-            )
-            for (tc in streamResult.toolCalls) {
-                val parsed = parseToolQuery(tc.arguments)
-                val rawQuery = parsed ?: fallbackQuery.orEmpty()
-                val query = sanitizeToolQuery(rawQuery)
-                AppLog.d(
-                    "TOOL",
-                    "round $rounds: executing ${tc.name}: argsParsed=${parsed != null}, fallbackToQuestion=${parsed == null && !fallbackQuery.isNullOrBlank()}, queryLen=${query.length}"
-                )
-                val searchResult = if (query.isNotBlank()) {
-                    WebSearchToolExecutor.execute(query, 2)
-                } else ""
-                AppLog.d("TOOL", "round $rounds: tool result: chars=${searchResult.length}, blank=${searchResult.isBlank()}")
-                if (searchResult.isBlank()) {
-                    forceDirectAnswer = true
-                } else {
-                    searchContextBuilder.append(searchResult).append('\n')
-                }
-                messages.add(
-                    buildToolResultMessage(
-                        searchResult.ifBlank { "（无搜索结果）" },
-                        tc.id
-                    )
-                )
-            }
-            continue
-        }
-
-        if (streamResult.toolCalls.isNotEmpty() && rounds > maxToolRounds) {
-            AppLog.w("API", "$logPrefix tool loop capped after $maxToolRounds rounds, forcing answer from remaining content (len=${streamResult.content.length})")
-            if (streamResult.content.isBlank() && tools != null) {
-                AppLog.w("API", "$logPrefix tool loop capped with empty content, rebuilding clean conversation without tools")
+        while (true) {
+            rounds++
+            if (forceDirectAnswer && tools != null) {
+                AppLog.w("API", "$logPrefix: search yielded no useful info, rebuilding clean conversation without tools")
                 messages = buildDirectAnswerMessages(searchContextBuilder.toString())
                 tools = null
+            }
+            AppLog.d("TOOL", "round $rounds: sending chat request (messages=${messages.size}, tools=${tools != null})")
+
+            val payload = buildRequestPayload(messages, tools)
+            val request = OpenAIStreamParser.buildStreamingJsonRequest(apiUrl, apiKey, payload)
+            val streamResult = withTimeout(timeoutMs) {
+                OpenAIStreamParser.awaitStreamContent(httpClient.newCall(request))
+            }
+
+            if (streamResult.toolCalls.isNotEmpty() && rounds <= maxToolRounds && tools != null) {
+                AppLog.i("API", "$logPrefix tool_calls received (round=$rounds): ${streamResult.toolCalls.size} calls")
+                streamResult.toolCalls.forEach {
+                    AppLog.d("TOOL", "round $rounds: model requested tool call id=${it.id}, name=${it.name}, argsLen=${it.arguments.length}")
+                }
+                messages.add(
+                    buildAssistantToolMessage(
+                        streamResult.content.ifBlank { null },
+                        streamResult.toolCalls.map {
+                            ToolCall(
+                                id = it.id,
+                                function = ToolCallFunction(name = it.name, arguments = it.arguments)
+                            )
+                        }
+                    )
+                )
+                for (tc in streamResult.toolCalls) {
+                    val parsed = OpenAIStreamParser.parseToolQuery(tc.arguments)
+                    val rawQuery = parsed ?: fallbackQuery.orEmpty()
+                    val query = OpenAIStreamParser.sanitizeToolQuery(rawQuery)
+                    AppLog.d(
+                        "TOOL",
+                        "round $rounds: executing ${tc.name}: argsParsed=${parsed != null}, fallbackToQuestion=${parsed == null && !fallbackQuery.isNullOrBlank()}, queryLen=${query.length}"
+                    )
+                    val searchResult = if (query.isNotBlank()) {
+                        WebSearchToolExecutor.execute(query, 2)
+                    } else ""
+                    AppLog.d("TOOL", "round $rounds: tool result: chars=${searchResult.length}, blank=${searchResult.isBlank()}")
+                    if (searchResult.isBlank()) {
+                        forceDirectAnswer = true
+                    } else {
+                        searchContextBuilder.append(searchResult).append('\n')
+                    }
+                    messages.add(
+                        buildToolResultMessage(
+                            searchResult.ifBlank { "（无搜索结果）" },
+                            tc.id
+                        )
+                    )
+                }
                 continue
             }
+
+            if (streamResult.toolCalls.isNotEmpty() && rounds > maxToolRounds) {
+                AppLog.w("API", "$logPrefix tool loop capped after $maxToolRounds rounds, forcing answer from remaining content (len=${streamResult.content.length})")
+                if (streamResult.content.isBlank() && tools != null) {
+                    AppLog.w("API", "$logPrefix tool loop capped with empty content, rebuilding clean conversation without tools")
+                    messages = buildDirectAnswerMessages(searchContextBuilder.toString())
+                    tools = null
+                    continue
+                }
+            }
+
+            answerContent = streamResult.content
+            break
         }
 
-        answerContent = streamResult.content
-        break
+        AppLog.d("TOOL", "$logPrefix tool loop finished: rounds=$rounds, answerLen=${answerContent.length}")
+        return answerContent
     }
-
-    AppLog.d("TOOL", "$logPrefix tool loop finished: rounds=$rounds, answerLen=${answerContent.length}")
-    return answerContent
 }

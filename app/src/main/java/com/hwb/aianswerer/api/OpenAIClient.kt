@@ -118,7 +118,7 @@ class OpenAIClient {
                 null
             }
 
-            val answerContent = runStreamingToolLoop(
+            val answerContent = OpenAIToolLoop.runStreamingToolLoop(
                 initialMessages = initialMessages,
                 initialTools = initialTools,
                 maxToolRounds = MAX_TOOL_ROUNDS,
@@ -146,7 +146,7 @@ class OpenAIClient {
                     ChatMessage(role = "tool", content = content, toolCallId = toolCallId)
                 },
                 buildRequestPayload = { messages, tools ->
-                    val params = resolveModelParams(modelName, defaultMaxTokens = 16384)
+                    val params = OpenAIToolLoop.resolveModelParams(modelName, defaultMaxTokens = 16384)
                     ChatRequest(
                         model = modelName,
                         messages = messages,
@@ -190,7 +190,7 @@ class OpenAIClient {
         } catch (e: IOException) {
             val msg = e.message ?: ""
             AppLog.e("API", "analyzeQuestion IOException: $msg")
-            Result.failure(IOException(mapStreamIoErrorMessage(msg)))
+            Result.failure(IOException(OpenAIStreamParser.mapStreamIoErrorMessage(msg)))
         } catch (e: Exception) {
             AppLog.e("API", "analyzeQuestion unexpected: ${e.message}", e)
             Result.failure(Exception(MyApplication.getString(R.string.error_llm_unknown, e.message ?: "未知错误")))
@@ -243,7 +243,7 @@ class OpenAIClient {
             } else null
             val useJsonMode = try { AppConfig.getVisionJsonMode() } catch (_: Exception) { true }
 
-            val answerContent = runStreamingToolLoop(
+            val answerContent = OpenAIToolLoop.runStreamingToolLoop(
                 initialMessages = initialMessages,
                 initialTools = initialTools,
                 maxToolRounds = MAX_TOOL_ROUNDS,
@@ -274,7 +274,7 @@ class OpenAIClient {
                     MultimodalChatMessage(role = "tool", content = content, toolCallId = toolCallId)
                 },
                 buildRequestPayload = { messages, tools ->
-                    val params = resolveModelParams(modelName, defaultMaxTokens = 16384)
+                    val params = OpenAIToolLoop.resolveModelParams(modelName, defaultMaxTokens = 16384)
                     MultimodalChatRequest(
                         model = modelName,
                         messages = messages,
@@ -317,7 +317,7 @@ class OpenAIClient {
         } catch (e: IOException) {
             val msg = e.message ?: ""
             AppLog.e("API", "analyzeImageQuestion IOException: $msg")
-            Result.failure(IOException(mapStreamIoErrorMessage(msg)))
+            Result.failure(IOException(OpenAIStreamParser.mapStreamIoErrorMessage(msg)))
         } catch (e: Exception) {
             AppLog.e("API", "analyzeImageQuestion unexpected: ${e.message}", e)
             Result.failure(Exception(MyApplication.getString(R.string.error_llm_unknown, e.message ?: "未知错误")))
@@ -529,7 +529,7 @@ class OpenAIClient {
                 add(ChatMessage(role = "user", content = trimmedQuestion))
             }
 
-            val params = resolveModelParams(modelName, defaultMaxTokens = 4096, fallbackTemperature = 0.7)
+            val params = OpenAIToolLoop.resolveModelParams(modelName, defaultMaxTokens = 4096, fallbackTemperature = 0.7)
             val chatRequest = ChatRequest(
                 model = modelName,
                 messages = messages,
@@ -542,9 +542,9 @@ class OpenAIClient {
                 toolChoice = null
             )
 
-            val request = buildStreamingJsonRequest(apiUrl, apiKey, chatRequest)
+            val request = OpenAIStreamParser.buildStreamingJsonRequest(apiUrl, apiKey, chatRequest)
             val streamResult = withTimeout(WITH_TIMEOUT_MS) {
-                client.newCall(request).awaitStreamContent()
+                OpenAIStreamParser.awaitStreamContent(client.newCall(request))
             }
 
             val cleaned = sanitizeToolCallText(streamResult.content).trim()
@@ -565,7 +565,7 @@ class OpenAIClient {
         } catch (e: IOException) {
             val msg = e.message ?: ""
             AppLog.e("API", "askFollowUp IOException: $msg")
-            Result.failure(IOException(mapStreamIoErrorMessage(msg)))
+            Result.failure(IOException(OpenAIStreamParser.mapStreamIoErrorMessage(msg)))
         } catch (e: Exception) {
             AppLog.e("API", "askFollowUp unexpected: ${e.message}", e)
             Result.failure(Exception(MyApplication.getString(R.string.error_llm_unknown, e.message ?: "未知错误")))
@@ -579,7 +579,7 @@ class OpenAIClient {
         apiUrl: String,
         apiKey: String,
         modelName: String
-    ): Result<String> = executeConnectionTest(client, apiUrl, apiKey, modelName)
+    ): Result<String> = OpenAIDiagnostics.executeConnectionTest(client, apiUrl, apiKey, modelName)
 
     /**
      * 测试 API 并发性能，返回响应时间（毫秒）。
@@ -589,7 +589,7 @@ class OpenAIClient {
         apiKey: String = AppConfig.getApiKey(),
         modelName: String = AppConfig.getModelName(),
         concurrency: Int = 1
-    ): Result<Long> = executeConcurrencyTest(client, apiUrl, apiKey, modelName, concurrency)
+    ): Result<Long> = OpenAIDiagnostics.executeConcurrencyTest(client, apiUrl, apiKey, modelName, concurrency)
 
     companion object {
         const val READ_TIMEOUT_SEC = 60L
@@ -605,9 +605,9 @@ class OpenAIClient {
 
         const val MAX_TOOL_ROUNDS = 2
 
-        fun sanitizeToolCallText(content: String): String = sanitizeToolCallTextImpl(content)
+        fun sanitizeToolCallText(content: String): String = OpenAIStreamParser.sanitizeToolCallText(content)
 
-        fun containsToolCallMarkers(content: String): Boolean = containsToolCallMarkersImpl(content)
+        fun containsToolCallMarkers(content: String): Boolean = OpenAIStreamParser.containsToolCallMarkers(content)
 
         private val gson = JsonUtil.gson
 
