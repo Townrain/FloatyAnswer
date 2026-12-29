@@ -155,6 +155,14 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
+      - name: Cache Robolectric runtime JARs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       - name: Verify & build Release APK
         id: build
         env:
@@ -196,13 +204,15 @@ jobs:
       - name: Commit & push updated provider_data.json
         if: needs.sync.outputs.has_changes == 'true'
         run: |
-          git checkout -- gradle/wrapper/gradle-wrapper.properties
+          git checkout -- gradle/wrapper/gradle-wrapper.properties gradlew
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add app/src/main/assets/provider_data.json
-          git commit -m "chore(models): 同步 deepseek-harness 上游模型目录 (v${{ needs.sync.outputs.catalog_version }}, ${{ needs.sync.outputs.ts_tag }})"
-          git pull --rebase origin main
-          git push origin main
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(models): 同步 deepseek-harness 上游模型目录 (v${{ needs.sync.outputs.catalog_version }}, ${{ needs.sync.outputs.ts_tag }})"
+            git pull --rebase --autostash origin main
+            git push origin main
+          fi
 
       - name: Prepare timestamped release assets & notes
         id: release_meta
