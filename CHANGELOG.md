@@ -2,6 +2,22 @@
 
 All notable changes to FloatyAnswer will be documented in this file.
 
+## [1.9.2] - 2026-12-29
+
+### Theme & Visual Redesign
+- **Unified static "Liquid Glass" theme (CY Liquid Glass / OKLCH)**: removed all 8 legacy palette presets and custom theme JSON import/export (legacy saved preset IDs seamlessly migrate to `liquid_glass`), replacing them with a single cohesive optical glass system:
+  - **Light (Blue Haze)**: multi-layer static sky-blue/white optical backdrop + bright frosted white glass cards (`1px` bright rim, `1px` top specular highlight, and soft tinted elevation) + OKLCH optical blue (`#156CDD`)
+  - **Dark (Abyss Blue)**: static deep-sea blue ambient glow + obsidian-blue crystal glass surfaces + luminous sky-blue accent (`#4C99F8`)
+  - Zero continuous animation loop or background GPU overhead, consistent across Android 10–15, seamlessly aligned with the bottom AGSL `LiquidGlassTabBar` and collapsing top blur band
+- **Streamlined Appearance settings & end-to-end surface consistency**: redesigned Settings → Appearance into side-by-side Light / Dark visual preview cards with a "Follow system" toggle; replaced legacy warm-beige/purple hardcoded colors across floating answer cards, quick toggle panels, dismiss hotzone, modal dialogs, and radio controls; unified geometric sans-serif headings and added live edge-to-edge system bar icon syncing on theme mode switches
+
+### Added & Improved
+- **Home availability self-check & unified diagnostics**: added `HomeAvailabilityCheckCard` + `AvailabilityCheckCoordinator` to check permissions, LLM/VLM connectivity, and Search/MCP extensions in one tap; relocated concurrency stress tests into provider/extension detail screens and enforced layering and zero-emoji static guards in `ArchitectureBoundaryTest`
+- **Layout polish & upstream catalog sync**: added `V19EqualHeightRow` for aligned paired tiles, removed all emoji characters from production sources/resources, and synced the upstream `deepseek-harness` model catalog (v6)
+
+### Quality
+- Verified full unit test suite, `lintDebug`, and signed `assembleRelease`, plus visual verification across light and dark screens on Android 16 emulator and HyperOS (Android 15) physical device
+
 ## [1.9.1] - 2026-12-29
 
 ### Refactored
