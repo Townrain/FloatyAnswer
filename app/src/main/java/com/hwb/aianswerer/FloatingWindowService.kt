@@ -276,8 +276,6 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             dismissZone = dismissZone,
             scope = serviceScope,
             dragStrategyProvider = { dragStrategy },
-            windowAViewProvider = { if (::windowCoordinator.isInitialized) windowCoordinator.currentWindowAView() else null },
-            onSyncWindowsAfterTransition = { if (::windowCoordinator.isInitialized) windowCoordinator.syncWindows() },
             onStopService = { stopSelf() }
         )
 

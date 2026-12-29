@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -212,11 +213,14 @@ internal fun HomePage(
         refreshExternalSnapshots()
     }
 
+    val currentPageActive by rememberUpdatedState(pageActive)
+    val currentRefreshSnapshots by rememberUpdatedState(::refreshExternalSnapshots)
+
     DisposableEffect(lifecycleOwner) {
         if (!isPreview) ShizukuManager.init(context)
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                refreshExternalSnapshots()
+            if (event == Lifecycle.Event.ON_RESUME && currentPageActive) {
+                currentRefreshSnapshots()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -429,6 +433,7 @@ internal fun HomePage(
                         searchGlobalEnabled = enabled
                         writeConfig(notifyOverlay = true) { WebSearchStorage.saveSearchEnabled(enabled) }
                     },
+                    onWriteLocalConfig = { notifyOverlay, block -> writeConfig(notifyOverlay, block) },
                     modifier = Modifier.tabEntrance(5)
                 )
             }

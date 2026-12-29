@@ -51,6 +51,7 @@ internal fun HomeExtensionsStepCard(
     onOpenExtensionsTab: () -> Unit,
     onOpenSearchSheet: () -> Unit,
     onSearchGlobalEnabledChange: (Boolean) -> Unit,
+    onWriteLocalConfig: (notifyOverlay: Boolean, block: () -> Unit) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isPreview = LocalInspectionMode.current
@@ -149,7 +150,7 @@ internal fun HomeExtensionsStepCard(
                 t = t,
                 onSelect = { policy ->
                     toolPolicy = policy
-                    if (!isPreview) McpServerStorage.saveToolPolicy(policy)
+                    onWriteLocalConfig(false) { McpServerStorage.saveToolPolicy(policy) }
                 }
             )
             if (mcpServers.isNotEmpty()) {
@@ -164,7 +165,9 @@ internal fun HomeExtensionsStepCard(
                             t = t,
                             onClick = {
                                 if (!isPreview) {
-                                    McpServerStorage.setServerEnabled(server.id, !server.enabled)
+                                    onWriteLocalConfig(false) {
+                                        McpServerStorage.setServerEnabled(server.id, !server.enabled)
+                                    }
                                     mcpServers = McpServerStorage.getServers()
                                 }
                             }

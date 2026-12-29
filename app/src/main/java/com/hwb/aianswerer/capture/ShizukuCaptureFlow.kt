@@ -10,7 +10,6 @@ import com.hwb.aianswerer.RecordingCoordinator
 import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
 import com.hwb.aianswerer.capture.shizuku.ShizukuScreenReadAdvisor
 import com.hwb.aianswerer.config.AppConfig
-import com.hwb.aianswerer.ui.components.FWDims
 import com.hwb.aianswerer.ui.components.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
@@ -28,7 +27,8 @@ internal class ShizukuCaptureFlow(
     private val callbacks: CaptureHandlerCallbacks,
     private val shizukuCaptureBackend: ScreenCaptureBackend?,
     private val shizukuScreenReader: ShizukuScreenReader?,
-    private val cropCoordinator: CaptureCropCoordinator
+    private val cropCoordinator: CaptureCropCoordinator,
+    private val onResetToIdleHeight: () -> Unit
 ) {
 
     suspend fun handleNormalCapture(wasStealth: Boolean) {
@@ -115,64 +115,74 @@ internal class ShizukuCaptureFlow(
         }
     }
 
-    suspend fun handleRecordingCapture() {
+    /**
+     * 录制模式 Shizuku 采集。返回 true 表示已成功分发至录制器；
+     * 返回 false 表示出错（已通过 [CaptureHandlerCallbacks.showError] 展示）或录制已停止，调用方不应覆写状态。
+     */
+    suspend fun handleRecordingCapture(): Boolean {
         val backend = shizukuCaptureBackend
         if (backend == null || !backend.isReady) {
             callbacks.setCaptureInProgress(false)
             callbacks.showError("Shizuku 未运行或未授权")
-            return
+            return false
         }
 
         val screenText = tryReadScreenTextForBatch()
         if (screenText != null) {
             callbacks.setCaptureInProgress(false)
-            if (!callbacks.isRecording()) return
+            if (!callbacks.isRecording()) return false
             callbacks.setHasContent(true)
             callbacks.updateWindowHeight()
             callbacks.incRecordingCaptureCount()
             recorder.processText(screenText)
-            return
+            return true
         }
 
-        val bitmap = captureForBatchOrError(backend, "recording") ?: return
+        val bitmap = captureForBatchOrError(backend, "recording") ?: return false
         if (!callbacks.isRecording()) {
             if (!bitmap.isRecycled) bitmap.recycle()
-            return
+            return false
         }
         callbacks.setHasContent(true)
         callbacks.updateWindowHeight()
         callbacks.incRecordingCaptureCount()
         cropCoordinator.dispatchForRecording(bitmap)
+        return true
     }
 
-    suspend fun handleImageCollectCapture(pageTicket: Long) {
+    /**
+     * 多图采集模式 Shizuku 采集。返回 true 表示已成功分发；
+     * 返回 false 表示出错或采集已停止，调用方不应覆写状态。
+     */
+    suspend fun handleImageCollectCapture(pageTicket: Long): Boolean {
         val backend = shizukuCaptureBackend
         if (backend == null || !backend.isReady) {
             callbacks.setCaptureInProgress(false)
             callbacks.showError("Shizuku 未运行或未授权")
-            return
+            return false
         }
 
         val screenText = tryReadScreenTextForBatch()
         if (screenText != null) {
             callbacks.setCaptureInProgress(false)
-            if (!callbacks.isImageCollecting()) return
+            if (!callbacks.isImageCollecting()) return false
             callbacks.setHasContent(true)
             callbacks.updateWindowHeight()
             callbacks.onImageText(screenText, pageTicket)
-            return
+            return true
         }
 
-        val bitmap = captureForBatchOrError(backend, "image collect") ?: return
+        val bitmap = captureForBatchOrError(backend, "image collect") ?: return false
         if (!callbacks.isImageCollecting()) {
             if (!bitmap.isRecycled) bitmap.recycle()
-            return
+            return false
         }
         callbacks.setHasContent(true)
         callbacks.updateWindowHeight()
         callbacks.setStatus(FloatingStatus.Recognizing)
         callbacks.setStatusMessage("识别中…")
         cropCoordinator.dispatchForImageCollecting(bitmap, pageTicket)
+        return true
     }
 
     private suspend fun tryReadScreenTextForBatch(): String? {
@@ -201,7 +211,7 @@ internal class ShizukuCaptureFlow(
     private suspend fun captureForBatchOrError(backend: ScreenCaptureBackend, label: String): Bitmap? {
         val wasStealth = callbacks.isStealthModeEnabled()
         val bitmap = try {
-            captureWithBackend(backend, wasStealth)
+            captureWithBackend(backend, wasStealth, prepareWindow = false)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -226,13 +236,16 @@ internal class ShizukuCaptureFlow(
         ).takeIf { it.isValid }
     }
 
-    private suspend fun captureWithBackend(backend: ScreenCaptureBackend, wasStealth: Boolean): Bitmap? {
-        callbacks.setCaptureInProgress(true)
-        delay(CaptureHandler.COMPOSE_DELAY_MS)
-        val idleH = callbacks.getFloatButtonSizeDp() * callbacks.getDensity() +
-            FWDims.idleHeightPaddingDp.value * callbacks.getDensity()
-        callbacks.setCurrentWindowHeightPx(idleH)
-        callbacks.updateWindowPosition()
+    private suspend fun captureWithBackend(
+        backend: ScreenCaptureBackend,
+        wasStealth: Boolean,
+        prepareWindow: Boolean = true
+    ): Bitmap? {
+        if (prepareWindow) {
+            callbacks.setCaptureInProgress(true)
+            delay(CaptureHandler.COMPOSE_DELAY_MS)
+            onResetToIdleHeight()
+        }
         return try {
             callbacks.setWindowAlpha(0f)
             callbacks.setFlagSecure(enabled = false)

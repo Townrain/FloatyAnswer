@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -171,9 +172,12 @@ fun ExtensionsPage(
         }
     }
 
+    val currentPageActive by rememberUpdatedState(pageActive)
+    val currentReloadAll by rememberUpdatedState(::reloadAll)
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && pageActive) reloadAll()
+            if (event == Lifecycle.Event.ON_RESUME && currentPageActive) currentReloadAll()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -239,7 +243,7 @@ fun ExtensionsPage(
                         t = t,
                         onSelect = { policy ->
                             toolPolicy = policy
-                            if (!isPreview) McpServerStorage.saveToolPolicy(policy)
+                            writeConfig { McpServerStorage.saveToolPolicy(policy) }
                         }
                     )
                     Spacer(Modifier.height(10.dp))
@@ -495,7 +499,7 @@ fun ExtensionsPage(
                                         t = t,
                                         onCheckedChange = { enable ->
                                             if (!isPreview) {
-                                                McpServerStorage.setServerEnabled(server.id, enable)
+                                                writeConfig { McpServerStorage.setServerEnabled(server.id, enable) }
                                                 reloadAll()
                                             }
                                         }

@@ -144,7 +144,8 @@ class CaptureHandler(
         callbacks = callbacks,
         shizukuCaptureBackend = shizukuCaptureBackend,
         shizukuScreenReader = shizukuScreenReader,
-        cropCoordinator = cropCoordinator
+        cropCoordinator = cropCoordinator,
+        onResetToIdleHeight = { resetToIdleHeight() }
     )
 
     companion object {
@@ -196,7 +197,7 @@ class CaptureHandler(
             delay(COMPOSE_DELAY_MS)
             resetToIdleHeight()
             if (isShizukuMode) {
-                shizukuFlow.handleRecordingCapture()
+                if (!shizukuFlow.handleRecordingCapture()) return@launch
             } else if (useAccessibilityText) {
                 val screenText = readScreenWithRetry()
                 callbacks.setCaptureInProgress(false)
@@ -269,7 +270,7 @@ class CaptureHandler(
             val isShizukuMode = AppConfig.isShizukuModeEnabled()
             val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !callbacks.isVisionEnabled()
             if (isShizukuMode) {
-                shizukuFlow.handleImageCollectCapture(pageTicket)
+                if (!shizukuFlow.handleImageCollectCapture(pageTicket)) return@launch
                 callbacks.setStatus(FloatingStatus.Idle)
                 delay(50)
                 return@launch

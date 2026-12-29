@@ -2,7 +2,6 @@ package com.hwb.aianswerer.overlay
 
 import android.content.Context
 import android.os.SystemClock
-import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.runtime.mutableFloatStateOf
@@ -23,9 +22,7 @@ import kotlin.math.abs
  */
 internal class OverlayWindowState {
     @Volatile var destroyed: Boolean = false
-    var isArcExpanded: Boolean = false
     val isDraggingA = mutableStateOf(false)
-    val isDetailExpanded = mutableStateOf(false)
 
     var measuredSizeA: Pair<Float, Float>? = null
     var measuredSizeB: Pair<Float, Float>? = null
@@ -37,9 +34,19 @@ internal class OverlayWindowState {
     val windowDMaxHeightDp = mutableFloatStateOf(FWDims.cardMaxHeight.value)
 
     var windowTransitionJob: Job? = null
-    var pendingExpandAnim: Boolean = false
-    var pendingCFadeIn: Boolean = false
 }
+
+internal data class WindowDLayout(
+    val x: Int,
+    val y: Int,
+    val width: Int,
+    val height: Int,
+    val placedBelow: Boolean,
+    val safeTop: Int,
+    val screenW: Float,
+    val screenH: Float,
+    val density: Float
+)
 
 /**
  * 悬浮窗几何定位与拖拽/贴边/旋屏重排控制器（Window A / B / C / D 坐标协同）。
@@ -53,8 +60,6 @@ internal class OverlayWindowPositioner(
     private val dismissZone: OverlayDismissZoneController,
     private val scope: CoroutineScope,
     private val dragStrategyProvider: () -> OverlayDragStrategy,
-    private val windowAViewProvider: () -> View?,
-    private val onSyncWindowsAfterTransition: () -> Unit,
     private val onStopService: () -> Unit
 ) {
     private var lastScreenBounds: SafeScreenBounds? = null
@@ -187,9 +192,9 @@ internal class OverlayWindowPositioner(
         )
     }
 
-    fun positionWindowD() {
-        if (windowMgr.dView == null) return
-        val aParams = windowMgr.aParams ?: return
+    fun computeWindowDLayout(): WindowDLayout? {
+        if (windowMgr.dView == null) return null
+        val aParams = windowMgr.aParams ?: return null
         val bounds = currentBounds()
         val screenW = bounds.screenWidth.toFloat()
         val screenH = bounds.screenHeight.toFloat()
@@ -212,53 +217,30 @@ internal class OverlayWindowPositioner(
         state.windowCardWidthDp.floatValue = cardLayout.widthPx / density
         state.windowDMaxHeightDp.floatValue = cardLayout.maxHeightPx / density
 
-        val dW = cardLayout.widthPx
         val dH = (state.measuredWindowDHeight?.toInt() ?: cardLayout.maxHeightPx).coerceIn(1, cardLayout.maxHeightPx)
-        val dX = cardLayout.windowX
-        val dY = cardLayout.windowY
+        return WindowDLayout(
+            x = cardLayout.windowX,
+            y = cardLayout.windowY,
+            width = cardLayout.widthPx,
+            height = dH,
+            placedBelow = cardLayout.placedBelow,
+            safeTop = bounds.safeTop,
+            screenW = screenW,
+            screenH = screenH,
+            density = density
+        )
+    }
 
-        if (state.pendingExpandAnim && state.measuredWindowDHeight != null) {
-            state.pendingExpandAnim = false
-            val startH = (state.measuredWindowCHeight ?: (FWDims.cardCompactInitHeight.value * density).toFloat())
-                .toInt().coerceIn(1, dH)
-            val keepTop = cardLayout.placedBelow
-            val anchorY = if (keepTop) dY else dY + dH
-            windowMgr.updateLayoutD(
-                windowX = dX,
-                windowY = if (keepTop) anchorY else (anchorY - startH).coerceAtLeast(bounds.safeTop),
-                width = dW,
-                height = startH,
-                alpha = 0f,
-                screenW = screenW,
-                screenH = screenH
-            )
-            state.windowTransitionJob?.cancel()
-            state.windowTransitionJob = windowMgr.animateWindowHeight(
-                scope = scope,
-                view = windowMgr.dView,
-                fromH = startH,
-                toH = dH,
-                keepTop = keepTop,
-                anchorY = anchorY,
-                fromAlpha = 0f,
-                toAlpha = if (settings.stealthMode.value) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA,
-                durationMs = 160L
-            ) {
-                if (state.destroyed) return@animateWindowHeight
-                state.windowTransitionJob = null
-                onSyncWindowsAfterTransition()
-            }
-            return
-        }
-
+    fun positionWindowD() {
+        val layout = computeWindowDLayout() ?: return
         windowMgr.updateLayoutD(
-            windowX = dX,
-            windowY = dY,
-            width = dW,
+            windowX = layout.x,
+            windowY = layout.y,
+            width = layout.width,
             height = WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
-            screenW = screenW,
-            screenH = screenH
+            screenW = layout.screenW,
+            screenH = layout.screenH
         )
     }
 
@@ -300,7 +282,7 @@ internal class OverlayWindowPositioner(
             pillCenterX = pos.centerX,
             pillCenterY = pos.topY + aSize / 2f,
             bounds = bounds,
-            hapticAnchorView = windowAViewProvider()
+            hapticAnchorView = windowMgr.aView
         )
     }
 

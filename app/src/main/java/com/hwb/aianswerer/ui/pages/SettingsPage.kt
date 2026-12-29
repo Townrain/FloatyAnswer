@@ -54,6 +54,7 @@ import com.hwb.aianswerer.ui.pages.settings.SettingsAdvancedSegment
 import com.hwb.aianswerer.ui.pages.settings.SettingsDiagnosticsState
 import com.hwb.aianswerer.ui.pages.settings.SettingsFloatSegment
 import com.hwb.aianswerer.ui.pages.settings.SettingsOutputSegment
+import com.hwb.aianswerer.ui.pages.settings.SettingsSandboxState
 import com.hwb.aianswerer.ui.pages.settings.SettingsThemeSegment
 import com.hwb.aianswerer.ui.theme.DH
 import com.hwb.aianswerer.ui.theme.DW
@@ -100,6 +101,7 @@ fun SettingsPage(
     var activeSegment by rememberSaveable { mutableStateOf(SettingsSegment.FLOAT) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
     val diagnostics = remember { SettingsDiagnosticsState() }
+    val sandbox = remember { SettingsSandboxState() }
 
     // 120ms 防抖广播到运行中的悬浮窗；使用 SharedFlow 避免触发 SettingsPage 顶层重组，且切分段不中断同步
     val overlaySyncEvents = remember {
@@ -154,6 +156,7 @@ fun SettingsPage(
                     SettingsSegment.FLOAT -> SettingsFloatSegment(
                         t = t,
                         pageActive = pageActive,
+                        sandbox = sandbox,
                         onNotifyFloatingSettings = notifyFloatingSettings,
                         onToast = { toastMsg = it }
                     )
