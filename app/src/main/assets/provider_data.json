@@ -1,12 +1,12 @@
 {
-  "version": 6,
-  "generatedAt": "2026-12-29T09:16:42Z",
+  "version": 7,
+  "generatedAt": "2026-12-29T21:06:38Z",
   "source": "deepseek-harness",
   "upstreamRepo": "deepseek-ai/deepseek-harness",
-  "upstreamCommit": "4117f855ef92",
-  "piAiVersion": "1.11.0",
+  "upstreamCommit": "0dd447aa1a6b",
+  "piAiVersion": "1.12.0",
   "providerCount": 72,
-  "modelCount": 1439,
+  "modelCount": 1456,
   "providers": [
     {
       "id": "deepseek",
@@ -1804,7 +1804,7 @@
             "high"
           ],
           "contextWindow": 1048576,
-          "maxTokens": 32768
+          "maxTokens": 65536
         },
         {
           "id": "gemini-4-carbon",
@@ -1821,7 +1821,7 @@
             "high"
           ],
           "contextWindow": 1048576,
-          "maxTokens": 32768
+          "maxTokens": 65536
         },
         {
           "id": "gemini-4-hydrogen",
@@ -2502,7 +2502,7 @@
             "max"
           ],
           "contextWindow": 1048576,
-          "maxTokens": 393216
+          "maxTokens": 65536
         },
         {
           "id": "~deepseek/deepseek-pro-latest",
@@ -3314,6 +3314,25 @@
           "maxTokens": 128000
         },
         {
+          "id": "anthropic/claude-opus-5.6:batch",
+          "name": "Anthropic: Claude Opus 5.6 (batch)",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "contextWindow": 1000000,
+          "maxTokens": 128000
+        },
+        {
           "id": "anthropic/claude-sonnet-4.6:batch",
           "name": "Anthropic: Claude Sonnet 4.6 (batch)",
           "group": "Claude",
@@ -3355,6 +3374,25 @@
         {
           "id": "anthropic/claude-sonnet-5.5:batch",
           "name": "Anthropic: Claude Sonnet 5.5 (batch)",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "contextWindow": 1000000,
+          "maxTokens": 128000
+        },
+        {
+          "id": "anthropic/claude-sonnet-5.6:batch",
+          "name": "Anthropic: Claude Sonnet 5.6 (batch)",
           "group": "Claude",
           "inputModalities": [
             "text",
@@ -3774,7 +3812,7 @@
             "max"
           ],
           "contextWindow": 1048576,
-          "maxTokens": 393216
+          "maxTokens": 943718
         },
         {
           "id": "deepseek/deepseek-v4.1-flash-1017:batch",
@@ -3810,7 +3848,7 @@
             "max"
           ],
           "contextWindow": 1048576,
-          "maxTokens": 943718
+          "maxTokens": 65536
         },
         {
           "id": "deepseek/deepseek-v4.1-flash-1214",
@@ -3864,7 +3902,7 @@
             "max"
           ],
           "contextWindow": 1048576,
-          "maxTokens": 393216
+          "maxTokens": 65536
         },
         {
           "id": "deepseek/deepseek-v4.1-flash:batch",
@@ -4520,6 +4558,23 @@
           "maxTokens": 65536
         },
         {
+          "id": "google/gemini-nano-banana-3:batch",
+          "name": "Google: Nano Banana 3 (batch)",
+          "group": "Gemini",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "off",
+            "minimal",
+            "high"
+          ],
+          "contextWindow": 131072,
+          "maxTokens": 65536
+        },
+        {
           "id": "google/gemma-3-12b-it",
           "name": "Google: Gemma 3 12B",
           "group": "Gemma",
@@ -4660,22 +4715,6 @@
           ],
           "contextWindow": 131072,
           "maxTokens": 117964
-        },
-        {
-          "id": "inclusionai/ling-3.0-flash",
-          "name": "inclusionAI: Ling 3.0 Flash",
-          "group": "Ling",
-          "inputModalities": [
-            "text"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "low",
-            "medium",
-            "high"
-          ],
-          "contextWindow": 262144,
-          "maxTokens": 32768
         },
         {
           "id": "inclusionai/ling-3.1-flash",
@@ -4825,7 +4864,7 @@
           ],
           "reasoning": false,
           "contextWindow": 131072,
-          "maxTokens": 117964
+          "maxTokens": 16384
         },
         {
           "id": "meta-llama/llama-3.3-70b-instruct",
@@ -5029,8 +5068,8 @@
             "high",
             "xhigh"
           ],
-          "contextWindow": 1048576,
-          "maxTokens": 943718
+          "contextWindow": 1000000,
+          "maxTokens": 262144
         },
         {
           "id": "meta/muse-wonder",
@@ -5151,8 +5190,8 @@
             "xhigh",
             "max"
           ],
-          "contextWindow": 1048576,
-          "maxTokens": 943718
+          "contextWindow": 1000000,
+          "maxTokens": 524288
         },
         {
           "id": "mistralai/codestral-2508",
@@ -5567,6 +5606,25 @@
           "maxTokens": 131072
         },
         {
+          "id": "moonshotai/kimi-k3.2-flash",
+          "name": "MoonshotAI: Kimi K3.2 Flash",
+          "group": "Kimi",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "contextWindow": 1048576,
+          "maxTokens": 131072
+        },
+        {
           "id": "motif-technologies/motif-3",
           "name": "Motif Technologies: Motif 3",
           "group": "Motif",
@@ -5589,22 +5647,6 @@
           "inputModalities": [
             "text",
             "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "low",
-            "medium",
-            "high"
-          ],
-          "contextWindow": 262144,
-          "maxTokens": 235929
-        },
-        {
-          "id": "nvidia/nemotron-3-nano-30b-a3b",
-          "name": "NVIDIA: Nemotron 3 Nano 30B A3B",
-          "group": "Nvidia",
-          "inputModalities": [
-            "text"
           ],
           "reasoning": true,
           "reasoningEfforts": [
@@ -7460,6 +7502,27 @@
           "maxTokens": 943718
         },
         {
+          "id": "particle-ai/particle-1:free",
+          "name": "Particle AI: Particle-1 (free)",
+          "group": "Particle",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "off",
+            "minimal",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "contextWindow": 1048576,
+          "maxTokens": 943718
+        },
+        {
           "id": "perceptron/perceptron-mk1.5",
           "name": "Perceptron: Perceptron Mk1.5",
           "group": "Perceptron",
@@ -7689,7 +7752,7 @@
           ],
           "reasoning": false,
           "contextWindow": 262144,
-          "maxTokens": 235929
+          "maxTokens": 16384
         },
         {
           "id": "qwen/qwen3-vl-235b-a22b-instruct",
@@ -7793,7 +7856,7 @@
             "high"
           ],
           "contextWindow": 262144,
-          "maxTokens": 131072
+          "maxTokens": 81920
         },
         {
           "id": "qwen/qwen3.5-397b-a17b",
@@ -7980,7 +8043,7 @@
             "high"
           ],
           "contextWindow": 1000000,
-          "maxTokens": 65536
+          "maxTokens": 131072
         },
         {
           "id": "qwen/qwen3.7-max",
@@ -8100,7 +8163,7 @@
             "xhigh"
           ],
           "contextWindow": 262144,
-          "maxTokens": 65536
+          "maxTokens": 235929
         },
         {
           "id": "qwen/qwen3.8-flash",
@@ -8407,8 +8470,8 @@
           "maxTokens": 65536
         },
         {
-          "id": "scaledown/toolcall-fast:free",
-          "name": "ScaleDown: Toolcall Fast (free)",
+          "id": "scaledown/toolcall-fast",
+          "name": "ScaleDown: Toolcall Fast",
           "group": "Scaledown",
           "inputModalities": [
             "text"
@@ -8515,6 +8578,22 @@
             "medium",
             "high"
           ],
+          "contextWindow": 524288,
+          "maxTokens": 471859
+        },
+        {
+          "id": "tencent/hy4.1-flash",
+          "name": "Tencent: Hy4.1 flash",
+          "group": "Tencent",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "off",
+            "high"
+          ],
           "contextWindow": 1048576,
           "maxTokens": 65536
         },
@@ -8615,26 +8694,6 @@
           ],
           "contextWindow": 524288,
           "maxTokens": 471859
-        },
-        {
-          "id": "thinkingmachines/inkling-small",
-          "name": "Thinking Machines: Inkling Small",
-          "group": "Ling",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "max"
-          ],
-          "contextWindow": 524288,
-          "maxTokens": 262144
         },
         {
           "id": "thinkingmachines/inkling-small:batch",
@@ -9813,6 +9872,23 @@
           "maxTokens": 1048576
         },
         {
+          "id": "k3.2-flash",
+          "name": "Kimi K3.2 Flash",
+          "group": "K3.2",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "high",
+            "max"
+          ],
+          "contextWindow": 1048576,
+          "maxTokens": 1048576
+        },
+        {
           "id": "kimi-for-coding",
           "name": "Kimi K2.8 Preview",
           "group": "Kimi",
@@ -10173,6 +10249,24 @@
           ],
           "contextWindow": 1000000,
           "maxTokens": 131072
+        },
+        {
+          "id": "qwen4-35b-a3b",
+          "name": "Qwen4 35B-A3B",
+          "group": "Qwen",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "off",
+            "low",
+            "high",
+            "xhigh"
+          ],
+          "contextWindow": 1000000,
+          "maxTokens": 262144
         },
         {
           "id": "qwen4-max",
@@ -10825,6 +10919,22 @@
           "maxTokens": 65536
         },
         {
+          "id": "accounts/fireworks/models/hy4p1-flash",
+          "name": "Hy4.1 flash",
+          "group": "Accounts",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "off",
+            "high"
+          ],
+          "contextWindow": 524283,
+          "maxTokens": 65536
+        },
+        {
           "id": "accounts/fireworks/models/inkling-2-mini",
           "name": "Inkling 2 Mini",
           "group": "Ling",
@@ -11020,7 +11130,7 @@
             "high",
             "xhigh"
           ],
-          "contextWindow": 262144,
+          "contextWindow": 1048573,
           "maxTokens": 262144
         },
         {
@@ -11072,7 +11182,7 @@
             "high",
             "max"
           ],
-          "contextWindow": 1000000,
+          "contextWindow": 1048576,
           "maxTokens": 384000
         },
         {
@@ -11126,7 +11236,7 @@
             "high",
             "max"
           ],
-          "contextWindow": 1000000,
+          "contextWindow": 1048576,
           "maxTokens": 384000
         },
         {
@@ -11144,7 +11254,7 @@
             "high",
             "max"
           ],
-          "contextWindow": 1000000,
+          "contextWindow": 1048576,
           "maxTokens": 384000
         },
         {
@@ -11306,7 +11416,7 @@
             "high",
             "max"
           ],
-          "contextWindow": 1000000,
+          "contextWindow": 1048576,
           "maxTokens": 384000
         },
         {
@@ -11557,7 +11667,7 @@
             "high",
             "xhigh"
           ],
-          "contextWindow": 262144,
+          "contextWindow": 1048573,
           "maxTokens": 262144
         },
         {
@@ -11579,6 +11689,23 @@
         {
           "id": "accounts/fireworks/models/glm-5p3-flash",
           "name": "GLM 5.3 Flash",
+          "group": "GLM",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "high",
+            "max"
+          ],
+          "contextWindow": 1048573,
+          "maxTokens": 131072
+        },
+        {
+          "id": "accounts/fireworks/models/glm-5p4",
+          "name": "GLM-5.4",
           "group": "GLM",
           "inputModalities": [
             "text",
@@ -12712,9 +12839,9 @@
           "maxTokens": 1048576
         },
         {
-          "id": "nvidia/NVIDIA-Nemotron-3-Nano-30B-A3B-BF16",
-          "name": "Nemotron 3 Nano 30B A3B",
-          "group": "Nvidia",
+          "id": "Motif-Technologies/Motif-3",
+          "name": "Motif 3",
+          "group": "Motif",
           "inputModalities": [
             "text"
           ],
@@ -13151,7 +13278,7 @@
             "medium",
             "xhigh"
           ],
-          "contextWindow": 1000000,
+          "contextWindow": 262144,
           "maxTokens": 131072
         },
         {
@@ -13253,6 +13380,22 @@
           "maxTokens": 65536
         },
         {
+          "id": "tencent/Hy4.1-flash",
+          "name": "Hy4.1 flash",
+          "group": "Tencent",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "off",
+            "high"
+          ],
+          "contextWindow": 1048576,
+          "maxTokens": 65536
+        },
+        {
           "id": "thinkingmachines/Inkling",
           "name": "Inkling",
           "group": "Thinkingmachines",
@@ -13310,26 +13453,6 @@
           ],
           "contextWindow": 1048576,
           "maxTokens": 262144
-        },
-        {
-          "id": "thinkingmachines/Inkling-Small",
-          "name": "Inkling Small",
-          "group": "Ling",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "off",
-            "minimal",
-            "low",
-            "medium",
-            "high",
-            "max"
-          ],
-          "contextWindow": 524288,
-          "maxTokens": 524288
         },
         {
           "id": "XiaomiMiMo/MiMo-V2.6-Flash-MOPD",
@@ -13490,6 +13613,22 @@
           "inputModalities": [
             "text",
             "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "high",
+            "max"
+          ],
+          "contextWindow": 1048576,
+          "maxTokens": 131072
+        },
+        {
+          "id": "zai-org/GLM-5.4",
+          "name": "GLM-5.4",
+          "group": "GLM",
+          "inputModalities": [
+            "text"
           ],
           "reasoning": true,
           "reasoningEfforts": [
@@ -15032,6 +15171,22 @@
           "maxTokens": 128000
         },
         {
+          "id": "claude-opus-5.6",
+          "name": "Claude Opus 5.6",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "xhigh",
+            "max"
+          ],
+          "contextWindow": 1000000,
+          "maxTokens": 128000
+        },
+        {
           "id": "claude-sonnet-4.6",
           "name": "Claude Sonnet 4.6",
           "group": "Claude",
@@ -15066,6 +15221,22 @@
         {
           "id": "claude-sonnet-5.5",
           "name": "Claude Sonnet 5.5",
+          "group": "Claude",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "xhigh",
+            "max"
+          ],
+          "contextWindow": 1000000,
+          "maxTokens": 128000
+        },
+        {
+          "id": "claude-sonnet-5.6",
+          "name": "Claude Sonnet 5.6",
           "group": "Claude",
           "inputModalities": [
             "text",
@@ -16504,7 +16675,7 @@
         },
         {
           "id": "hy4-flash",
-          "name": "Hy4 flash",
+          "name": "Hy4.1 flash",
           "group": "Hy4",
           "inputModalities": [
             "text",
@@ -16569,6 +16740,23 @@
         {
           "id": "kimi-k3.1-pro-fast",
           "name": "Kimi K3.1 Pro Fast",
+          "group": "Kimi",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "high",
+            "max"
+          ],
+          "contextWindow": 1048576,
+          "maxTokens": 1048576
+        },
+        {
+          "id": "kimi-k3.2-flash",
+          "name": "Kimi K3.2 Flash",
           "group": "Kimi",
           "inputModalities": [
             "text",
@@ -16750,8 +16938,25 @@
           "maxTokens": 270000
         },
         {
-          "id": "subq-savant-1.4-free",
-          "name": "SubQ Savant 1.4 Free",
+          "id": "subq-savant-1.4",
+          "name": "SubQ Savant 1.4",
+          "group": "Subq",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "high",
+            "max"
+          ],
+          "contextWindow": 4194304,
+          "maxTokens": 4194304
+        },
+        {
+          "id": "subq-savant-1.5",
+          "name": "SubQ Savant 1.5",
           "group": "Subq",
           "inputModalities": [
             "text",
@@ -17460,7 +17665,7 @@
         },
         {
           "id": "hy4-flash-free",
-          "name": "Hy4 flash Free",
+          "name": "Hy4.1 flash Free",
           "group": "Hy4",
           "inputModalities": [
             "text",
@@ -17680,8 +17885,7 @@
           "name": "Nemotron 3.5 Super VL Free",
           "group": "Nemotron",
           "inputModalities": [
-            "text",
-            "image"
+            "text"
           ],
           "reasoning": true,
           "reasoningEfforts": [
@@ -18392,8 +18596,25 @@
           "maxTokens": 131072
         },
         {
-          "id": "subq-savant-1.4-free",
-          "name": "SubQ Savant 1.4 Free",
+          "id": "subq-savant-1.4",
+          "name": "SubQ Savant 1.4",
+          "group": "Subq",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "high",
+            "max"
+          ],
+          "contextWindow": 4194304,
+          "maxTokens": 4194304
+        },
+        {
+          "id": "subq-savant-1.5",
+          "name": "SubQ Savant 1.5",
           "group": "Subq",
           "inputModalities": [
             "text",
@@ -18878,6 +19099,24 @@
           ],
           "contextWindow": 1000000,
           "maxTokens": 131072
+        },
+        {
+          "id": "qwen4-35b-a3b",
+          "name": "Qwen4 35B-A3B",
+          "group": "Qwen",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "off",
+            "low",
+            "high",
+            "xhigh"
+          ],
+          "contextWindow": 1000000,
+          "maxTokens": 262144
         },
         {
           "id": "qwen4-max",
@@ -21478,8 +21717,8 @@
             "medium",
             "high"
           ],
-          "contextWindow": 1000000,
-          "maxTokens": 262144
+          "contextWindow": 1048576,
+          "maxTokens": 1048576
         },
         {
           "id": "mistral/codestral",
@@ -21673,42 +21912,8 @@
             "medium",
             "high"
           ],
-          "contextWindow": 262000,
-          "maxTokens": 262000
-        },
-        {
-          "id": "moonshotai/kimi-k2.7-code",
-          "name": "Kimi K2.7 Code",
-          "group": "Kimi",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "low",
-            "medium",
-            "high"
-          ],
-          "contextWindow": 256000,
-          "maxTokens": 32768
-        },
-        {
-          "id": "moonshotai/kimi-k2.7-code-highspeed",
-          "name": "Kimi K2.7 Code High Speed",
-          "group": "Kimi",
-          "inputModalities": [
-            "text",
-            "image"
-          ],
-          "reasoning": true,
-          "reasoningEfforts": [
-            "low",
-            "medium",
-            "high"
-          ],
           "contextWindow": 262144,
-          "maxTokens": 32768
+          "maxTokens": 262144
         },
         {
           "id": "moonshotai/kimi-k3",
@@ -21764,6 +21969,23 @@
         {
           "id": "moonshotai/kimi-k3.1-pro-highspeed",
           "name": "Kimi K3.1 Pro Highspeed",
+          "group": "Kimi",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "contextWindow": 1048576,
+          "maxTokens": 131072
+        },
+        {
+          "id": "moonshotai/kimi-k3.2-flash",
+          "name": "Kimi K3.2 Flash",
           "group": "Kimi",
           "inputModalities": [
             "text",
@@ -23630,8 +23852,8 @@
             "medium",
             "high"
           ],
-          "contextWindow": 1024000,
-          "maxTokens": 64000
+          "contextWindow": 1048576,
+          "maxTokens": 131072
         },
         {
           "id": "tencent/hy4-flash",
@@ -23647,7 +23869,7 @@
             "medium",
             "high"
           ],
-          "contextWindow": 1024000,
+          "contextWindow": 262144,
           "maxTokens": 64000
         },
         {
@@ -23656,6 +23878,23 @@
           "group": "Tencent",
           "inputModalities": [
             "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "contextWindow": 1024000,
+          "maxTokens": 64000
+        },
+        {
+          "id": "tencent/hy4.1-flash",
+          "name": "Tencent Hy4.1 Flash",
+          "group": "Tencent",
+          "inputModalities": [
+            "text",
+            "image"
           ],
           "reasoning": true,
           "reasoningEfforts": [
@@ -23716,6 +23955,55 @@
           ],
           "contextWindow": 1000000,
           "maxTokens": 1000000
+        },
+        {
+          "id": "upstage/solar-mini-4.5",
+          "name": "Solar Mini 4.5",
+          "group": "Upstage",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "contextWindow": 524288,
+          "maxTokens": 131072
+        },
+        {
+          "id": "upstage/solar-pro-4",
+          "name": "Solar Pro 4",
+          "group": "Upstage",
+          "inputModalities": [
+            "text"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "contextWindow": 524288,
+          "maxTokens": 131072
+        },
+        {
+          "id": "vercel/auto",
+          "name": "Auto",
+          "group": "Vercel",
+          "inputModalities": [
+            "text",
+            "image"
+          ],
+          "reasoning": true,
+          "reasoningEfforts": [
+            "low",
+            "medium",
+            "high"
+          ],
+          "contextWindow": 872000,
+          "maxTokens": 128000
         },
         {
           "id": "xiaomi/mimo-v2.6-flash",
