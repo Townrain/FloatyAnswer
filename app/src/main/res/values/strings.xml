@@ -130,7 +130,9 @@
     <string name="system_prompt_type_template">仅处理以下题型：%1$s。请尽量将题目解析为这些类型之一，若不符合则输出 questionType="%2$s"。</string>
     <string name="system_prompt_search_header">## 参考资料\n以下是联网搜索结果。使用规则：\n- 优先根据题目自身知识作答，搜索结果仅作补充\n- 若搜索结果与题目原文冲突，以题目原文为准\n- 若搜索结果包含明显错误，忽略并在回答中注明</string>
     <string name="tool_web_search_description">搜索互联网获取最新或外部信息，用于补充题目相关知识。当题目涉及时事、专有名词或超出模型知识范围时调用。搜索结果将作为参考资料。</string>
+    <string name="tool_web_search_uncertain_note">仅当你对答案不确定、题目涉及最新时事或无法凭自身知识核实专有名词时才调用；若已有把握请直接作答，不要调用此工具。</string>
     <string name="tool_web_search_query_description">搜索关键词，应简洁准确</string>
+    <string name="system_prompt_tool_policy_uncertain">## 工具调用策略（仅不确定时调用）\n- 优先依靠自身知识直接作答，不要对常规或已确定的题目调用外部工具\n- 仅当你对事实、最新时事、生僻专有名词不确定或无法高置信度核实答案时，才调用外部工具（如 web_search）</string>
     <string name="system_prompt_user_message">请分析以下题目：\n\n%1$s</string>
     <string name="system_prompt_vision_direct_user_message"><![CDATA[请直接阅读图片中的题目并按系统要求输出 JSON 答案。
 规则：

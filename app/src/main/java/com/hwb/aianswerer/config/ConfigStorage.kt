@@ -85,6 +85,9 @@ internal object ConfigStorage {
     internal const val QUICK_BUTTON_LAYOUT_ARC = "arc"           // 半圆弧形排列
     internal const val QUICK_BUTTON_LAYOUT_HORIZONTAL = "horizontal"  // 横向排列
 
+    // 默认主题预设 ID（与 ui.theme.ThemePresets.DEEP_CREAM 共享单一真源，避免 config 反向依赖 ui）
+    internal const val DEFAULT_THEME_PRESET = "deep_cream"
+
     // 深度思考强度档位（5 档）
     internal const val REASONING_OFF = "off"
     internal const val REASONING_LOW = "low"

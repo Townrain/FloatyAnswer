@@ -43,6 +43,7 @@ class WebSearchLogHygieneTest {
         val candidates = listOf(
             "api/search/WebSearchToolExecutor.kt",
             "api/search/WebSearchProviders.kt",
+            "api/search/WebSearchDiagnostics.kt",
             "ui/pages/ExtensionsPage.kt",
             "ui/pages/extensions/SearchProviderDetailPage.kt",
             "ui/pages/extensions/McpServerDetailPage.kt"

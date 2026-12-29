@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.ui.components
 
+import com.hwb.aianswerer.models.FloatingStatus
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState

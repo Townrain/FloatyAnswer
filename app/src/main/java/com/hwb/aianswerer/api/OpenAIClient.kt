@@ -10,6 +10,8 @@ import com.hwb.aianswerer.api.search.WebSearchToolExecutor
 import com.hwb.aianswerer.api.vision.ContentPart
 import com.hwb.aianswerer.api.vision.ImageUrlObj
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.mcp.McpServerStorage
+import com.hwb.aianswerer.mcp.McpToolPolicy
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.ChatMessage
 import com.hwb.aianswerer.models.ChatRequest
@@ -100,23 +102,17 @@ class OpenAIClient {
                 )
             }
 
-            val effectiveSystemPrompt = systemPrompt ?: Constants.buildSystemPrompt(questionTypes, searchContext)
+            val baseSystemPrompt = systemPrompt ?: Constants.buildSystemPrompt(questionTypes, searchContext)
             val baseUserMessage = Constants.getPromptResources().getString(
                 R.string.system_prompt_user_message,
                 recognizedText
             )
+            val toolSetup = resolveToolSetup(baseSystemPrompt, "analyzeQuestion", messageCount = 2)
             val initialMessages = mutableListOf(
-                ChatMessage(role = "system", content = effectiveSystemPrompt),
+                ChatMessage(role = "system", content = toolSetup.systemPrompt),
                 ChatMessage(role = "user", content = baseUserMessage)
             )
-            val initialTools = if (WebSearchToolExecutor.isToolModeActive()) {
-                val spec = Constants.buildWebSearchToolSpec()
-                AppLog.d("TOOL", "analyzeQuestion: tool mode active, attaching tool '${spec.function.name}' with messages=${initialMessages.size}")
-                listOf(spec)
-            } else {
-                AppLog.d("TOOL", "analyzeQuestion: tool mode inactive, answering without web search")
-                null
-            }
+            val initialTools = toolSetup.tools
 
             val answerContent = OpenAIToolLoop.runStreamingToolLoop(
                 initialMessages = initialMessages,
@@ -129,7 +125,7 @@ class OpenAIClient {
                 fallbackQuery = recognizedText,
                 logPrefix = "analyzeQuestion",
                 buildDirectAnswerMessages = { collectedSearch ->
-                    val forcePrompt = effectiveSystemPrompt + "\n\n" +
+                    val forcePrompt = baseSystemPrompt + "\n\n" +
                         MyApplication.getString(R.string.system_prompt_force_direct_answer)
                     val userContent = baseUserMessage + if (collectedSearch.isNotEmpty()) {
                         "\n\n【已获取的联网搜索结果（仅供参考，可能不足以作答）】\n$collectedSearch"
@@ -224,23 +220,20 @@ class OpenAIClient {
                 type = "image_url",
                 imageUrl = ImageUrlObj(url = "data:image/jpeg;base64,$base64Image")
             )
-            val effectiveSystemPrompt = systemPrompt ?: Constants.buildSystemPrompt(questionTypes, "")
+            val baseSystemPrompt = systemPrompt ?: Constants.buildSystemPrompt(questionTypes, "")
             val userInstruction = Constants.getPromptResources().getString(
                 R.string.system_prompt_vision_direct_user_message
             )
+            val toolSetup = resolveToolSetup(baseSystemPrompt, "analyzeImageQuestion", messageCount = 2)
 
             val initialMessages = mutableListOf(
-                MultimodalChatMessage(role = "system", content = effectiveSystemPrompt),
+                MultimodalChatMessage(role = "system", content = toolSetup.systemPrompt),
                 MultimodalChatMessage(
                     role = "user",
                     content = listOf(ContentPart(type = "text", text = userInstruction), imagePart)
                 )
             )
-            val initialTools = if (WebSearchToolExecutor.isToolModeActive()) {
-                val spec = Constants.buildWebSearchToolSpec()
-                AppLog.d("TOOL", "analyzeImageQuestion: tool mode active, attaching '${spec.function.name}'")
-                listOf(spec)
-            } else null
+            val initialTools = toolSetup.tools
             val useJsonMode = try { AppConfig.getVisionJsonMode() } catch (_: Exception) { true }
 
             val answerContent = OpenAIToolLoop.runStreamingToolLoop(
@@ -254,7 +247,7 @@ class OpenAIClient {
                 fallbackQuery = null,
                 logPrefix = "analyzeImageQuestion",
                 buildDirectAnswerMessages = { collectedSearch ->
-                    val forcePrompt = effectiveSystemPrompt + "\n\n" +
+                    val forcePrompt = baseSystemPrompt + "\n\n" +
                         MyApplication.getString(R.string.system_prompt_force_direct_answer)
                     val userText = userInstruction + if (collectedSearch.isNotEmpty()) {
                         "\n\n【已获取的联网搜索结果（仅供参考，可能不足以作答）】\n$collectedSearch"
@@ -322,6 +315,54 @@ class OpenAIClient {
             AppLog.e("API", "analyzeImageQuestion unexpected: ${e.message}", e)
             Result.failure(Exception(MyApplication.getString(R.string.error_llm_unknown, e.message ?: "未知错误")))
         }
+    }
+
+    private data class ActiveToolSetup(
+        val systemPrompt: String,
+        val tools: List<ToolSpec>?
+    )
+
+    /**
+     * 解析当前工具模式与 [McpToolPolicy] 策略：
+     * - 工具模式未激活时原样返回基础提示词且 `tools = null`
+     * - [McpToolPolicy.UNCERTAIN] 时在系统提示词和工具描述中注入"仅不确定时调用"约束
+     */
+    private fun resolveToolSetup(
+        baseSystemPrompt: String,
+        logPrefix: String,
+        messageCount: Int
+    ): ActiveToolSetup {
+        if (!WebSearchToolExecutor.isToolModeActive()) {
+            AppLog.d("TOOL", "$logPrefix: tool mode inactive, answering without web search")
+            return ActiveToolSetup(systemPrompt = baseSystemPrompt, tools = null)
+        }
+        val toolPolicy = McpServerStorage.getToolPolicy()
+        val baseSpec = Constants.buildWebSearchToolSpec()
+        val effectiveSpec = if (toolPolicy == McpToolPolicy.UNCERTAIN) {
+            val note = runCatching { Constants.buildWebSearchToolPolicyNote(toolPolicy) }.getOrDefault("")
+            if (note.isNotBlank()) {
+                baseSpec.copy(
+                    function = baseSpec.function.copy(
+                        description = "${baseSpec.function.description} $note"
+                    )
+                )
+            } else {
+                baseSpec
+            }
+        } else {
+            baseSpec
+        }
+        val effectiveSystemPrompt = if (toolPolicy == McpToolPolicy.UNCERTAIN) {
+            val instruction = runCatching { Constants.buildToolPolicyInstruction(toolPolicy) }.getOrDefault("")
+            if (instruction.isNotBlank()) "$baseSystemPrompt\n\n$instruction" else baseSystemPrompt
+        } else {
+            baseSystemPrompt
+        }
+        AppLog.d(
+            "TOOL",
+            "$logPrefix: tool mode active (policy=${toolPolicy.wireValue}), attaching tool '${effectiveSpec.function.name}' with messages=$messageCount"
+        )
+        return ActiveToolSetup(systemPrompt = effectiveSystemPrompt, tools = listOf(effectiveSpec))
     }
 
     private fun encodeBitmapToJpegBase64(bitmap: Bitmap, maxSize: Int = 1024, quality: Int = 75): String {
@@ -571,6 +612,16 @@ class OpenAIClient {
             Result.failure(Exception(MyApplication.getString(R.string.error_llm_unknown, e.message ?: "未知错误")))
         }
     }
+
+    /**
+     * 快速探测 OpenAI 兼容端点连通性（默认 GET /models），复用共享连接池并禁用重定向。
+     * 成功返回响应耗时（毫秒）。
+     */
+    suspend fun probeEndpoint(
+        apiUrl: String,
+        apiKey: String,
+        path: String = "/models"
+    ): Result<Long> = OpenAIDiagnostics.probeEndpoint(client, apiUrl, apiKey, path)
 
     /**
      * 测试 API 连接，支持传入未保存的配置参数。

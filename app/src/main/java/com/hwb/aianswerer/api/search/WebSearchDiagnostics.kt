@@ -1,0 +1,259 @@
+package com.hwb.aianswerer.api.search
+
+import com.google.gson.JsonObject
+import com.hwb.aianswerer.api.OpenAIStreamParser
+import com.hwb.aianswerer.providers.LocalWebSearchConfig
+import com.hwb.aianswerer.utils.JsonUtil
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import okhttp3.Credentials
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
+
+/**
+ * 联网搜索服务商统一连通性诊断：
+ * - 复用 [searchApiClient] / [localHtmlClient] 共享连接池，杜绝 UI 层直建裸 OkHttpClient
+ * - 鉴权类搜索服务商统一强制 `.followRedirects(false)` / `.followSslRedirects(false)`，防凭据随重定向泄露
+ * - 按各服务商真实协议（Header、请求方法、请求体、业务错误码、MCP JSON-RPC 握手）发送探针，与 [WebSearchProviders] 保持同源一致
+ */
+object WebSearchDiagnostics {
+
+    private const val PROBE_TIMEOUT_SEC = 10L
+    private const val PROBE_CALL_TIMEOUT_MS = 15_000L
+    private val gson = JsonUtil.gson
+
+    /**
+     * 执行单次搜索服务商连通性测试，成功返回耗时（毫秒），失败返回包含可读原因的 [Result.failure]。
+     */
+    suspend fun testConnectivity(
+        config: LocalWebSearchConfig,
+        apiClient: OkHttpClient = searchApiClient,
+        htmlClient: OkHttpClient = localHtmlClient
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val host = resolveEffectiveHost(config)
+        val key = config.apiKey.trim()
+
+        if (config.requiresApiKey && key.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key"))
+        }
+        if (config.requiresHost && host.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写 API Host"))
+        }
+
+        // 内置免 Key 本地网页搜索引擎（local-google / local-bing / local-baidu 等）
+        if (host.isBlank()) {
+            val rawUrl = config.url.trim()
+            if (rawUrl.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("未配置搜索端点"))
+            }
+            val probeUrl = rawUrl.replace("%s", "test")
+            val request = Request.Builder()
+                .url(probeUrl)
+                .get()
+                .addHeader("User-Agent", LOCAL_SEARCH_USER_AGENT)
+                .build()
+            val probeClient = htmlClient.newBuilder()
+                .connectTimeout(PROBE_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .readTimeout(PROBE_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .callTimeout(PROBE_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .build()
+            return@withContext executeProbe(probeClient, request) { _, _ -> null }
+        }
+
+        val probeClient = apiClient.newBuilder()
+            .connectTimeout(PROBE_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .readTimeout(PROBE_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .callTimeout(PROBE_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+
+        val (request, bodyValidator) = buildApiProbe(config, host, key)
+        executeProbe(probeClient, request, bodyValidator)
+    }
+
+    internal fun resolveEffectiveHost(config: LocalWebSearchConfig): String =
+        (config.customApiHost?.takeIf { it.isNotBlank() } ?: config.apiHost).trim().trimEnd('/')
+
+    private fun buildApiProbe(
+        config: LocalWebSearchConfig,
+        host: String,
+        apiKey: String
+    ): Pair<Request, (Int, String) -> String?> = when (config.id) {
+        "tavily" -> {
+            val body = gson.toJson(mapOf("query" to "test", "max_results" to 1))
+            val req = jsonPostRequest("$host/search", body) {
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey")
+            }
+            req to { _, _ -> null }
+        }
+        "zhipu" -> {
+            val body = gson.toJson(
+                mapOf(
+                    "search_query" to "test",
+                    "search_engine" to "search_std",
+                    "search_intent" to false
+                )
+            )
+            val req = jsonPostRequest(host, body) {
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey")
+            }
+            req to { _, raw ->
+                val json = parseJsonObjectOrNull(raw)
+                val err = json?.get("error")
+                if (err != null && !err.isJsonNull) {
+                    val msg = if (err.isJsonObject) err.asJsonObject.get("message")?.asString else err.asString
+                    msg?.takeIf { it.isNotBlank() } ?: "智谱搜索返回错误"
+                } else null
+            }
+        }
+        "bocha" -> {
+            val body = gson.toJson(mapOf("query" to "test", "count" to 1, "summary" to true, "page" to 1))
+            val req = jsonPostRequest("$host/v1/web-search", body) {
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey")
+            }
+            req to { _, raw ->
+                val json = parseJsonObjectOrNull(raw)
+                val code = json?.get("code")?.asInt
+                if (code != null && code != 200) {
+                    val msg = json.get("msg")?.asString ?: json.get("message")?.asString ?: ""
+                    if (msg.isNotBlank()) "业务错误 ($code): $msg" else "业务错误 (code=$code)"
+                } else null
+            }
+        }
+        "exa" -> {
+            val body = gson.toJson(
+                mapOf(
+                    "query" to "test",
+                    "numResults" to 1,
+                    "contents" to mapOf("text" to true)
+                )
+            )
+            val req = jsonPostRequest("$host/search", body) {
+                if (apiKey.isNotBlank()) addHeader("x-api-key", apiKey)
+            }
+            req to { _, _ -> null }
+        }
+        "querit" -> {
+            val body = gson.toJson(mapOf("query" to "test", "count" to 1))
+            val req = jsonPostRequest("$host/v1/search", body) {
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey")
+            }
+            req to { _, raw ->
+                val json = parseJsonObjectOrNull(raw)
+                val errorCode = json?.get("error_code")?.asInt
+                if (errorCode != null && errorCode != 200) {
+                    val msg = json.get("message")?.asString ?: json.get("error_msg")?.asString ?: ""
+                    if (msg.isNotBlank()) "业务错误 ($errorCode): $msg" else "业务错误 (error_code=$errorCode)"
+                } else null
+            }
+        }
+        "searxng" -> {
+            val req = Request.Builder()
+                .url("$host/search?q=test&format=json&language=auto")
+                .get()
+                .apply {
+                    if (config.basicAuthUsername.isNotBlank()) {
+                        addHeader(
+                            "Authorization",
+                            Credentials.basic(config.basicAuthUsername, config.basicAuthPassword, Charsets.UTF_8)
+                        )
+                    }
+                }
+                .build()
+            req to { _, raw ->
+                val json = parseJsonObjectOrNull(raw)
+                if (json == null) "返回非 JSON（请检查 SearXNG 是否启用 format=json）" else null
+            }
+        }
+        "exa-mcp" -> {
+            val rpc = JsonObject().apply {
+                addProperty("jsonrpc", "2.0")
+                addProperty("id", 1)
+                addProperty("method", "initialize")
+                add("params", JsonObject().apply {
+                    addProperty("protocolVersion", EXA_MCP_PROTOCOL_VERSION)
+                    add("capabilities", JsonObject())
+                    add("clientInfo", JsonObject().apply {
+                        addProperty("name", "FloatyAnswer")
+                        addProperty("version", "1.0")
+                    })
+                })
+            }
+            val req = Request.Builder()
+                .url(host)
+                .addHeader("Content-Type", "application/json")
+                .addHeader("Accept", "application/json, text/event-stream")
+                .addHeader("MCP-Protocol-Version", EXA_MCP_PROTOCOL_VERSION)
+                .apply { if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey") }
+                .post(rpc.toString().toRequestBody(searchJsonMediaType))
+                .build()
+            req to { _, raw ->
+                val parsed = parseMcpJsonRpcBody(raw)
+                    ?: return@to "MCP 响应无法解析"
+                val err = parsed.get("error")?.takeIf { it.isJsonObject }?.asJsonObject
+                if (err != null) {
+                    err.get("message")?.asString?.takeIf { it.isNotBlank() } ?: "MCP initialize 返回错误"
+                } else null
+            }
+        }
+        else -> {
+            val body = gson.toJson(mapOf("query" to "test", "max_results" to 1))
+            val req = jsonPostRequest(host, body) {
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey")
+            }
+            req to { _, _ -> null }
+        }
+    }
+
+    private fun jsonPostRequest(
+        url: String,
+        body: String,
+        headers: Request.Builder.() -> Unit
+    ): Request = Request.Builder()
+        .url(url)
+        .post(body.toRequestBody(searchJsonMediaType))
+        .addHeader("Content-Type", "application/json")
+        .apply(headers)
+        .build()
+
+    private fun parseJsonObjectOrNull(raw: String): JsonObject? =
+        runCatching { gson.fromJson(raw, JsonObject::class.java) }.getOrNull()
+
+    private suspend fun executeProbe(
+        probeClient: OkHttpClient,
+        request: Request,
+        bodyValidator: (Int, String) -> String?
+    ): Result<Long> {
+        val start = System.currentTimeMillis()
+        return try {
+            val response = withTimeout(PROBE_CALL_TIMEOUT_MS) {
+                OpenAIStreamParser.awaitCancellable(probeClient.newCall(request))
+            }
+            response.use { resp ->
+                val ms = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                when {
+                    resp.isRedirect -> Result.failure(Exception("HTTP ${resp.code} (重定向已拦截)"))
+                    !resp.isSuccessful -> Result.failure(Exception("HTTP ${resp.code}"))
+                    else -> {
+                        val rawBody = resp.body?.string().orEmpty()
+                        val validationErr = bodyValidator(resp.code, rawBody)
+                        if (validationErr != null) {
+                            Result.failure(Exception(validationErr))
+                        } else {
+                            Result.success(ms)
+                        }
+                    }
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: e.javaClass.simpleName))
+        }
+    }
+}

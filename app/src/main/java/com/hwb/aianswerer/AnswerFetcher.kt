@@ -6,7 +6,7 @@ import com.hwb.aianswerer.api.vision.VisionFilterResult
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.FollowUpTurn
-import com.hwb.aianswerer.ui.components.FloatingStatus
+import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

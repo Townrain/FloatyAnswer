@@ -5,6 +5,7 @@ import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.JsonUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.Credentials
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -12,19 +13,54 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.util.concurrent.TimeUnit
 
 private val gson = JsonUtil.gson
-private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
-private val client = OkHttpClient.Builder()
+internal val searchJsonMediaType = "application/json; charset=utf-8".toMediaType()
+internal const val EXA_MCP_PROTOCOL_VERSION = "2025-03-26"
+internal const val LOCAL_SEARCH_USER_AGENT =
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+/**
+ * 鉴权 API 搜索专用共享客户端：禁用 HTTP/SSL 重定向，防止 API Key / Basic Auth 凭据经重定向转发。
+ */
+internal val searchApiClient: OkHttpClient = OkHttpClient.Builder()
+    .callTimeout(20, TimeUnit.SECONDS)
+    .connectTimeout(10, TimeUnit.SECONDS)
+    .readTimeout(15, TimeUnit.SECONDS)
+    .followRedirects(false)
+    .followSslRedirects(false)
+    .build()
+
+/**
+ * 免凭据本地网页搜索客户端（Google/Bing/Baidu HTML 抓取，不携带任何认证头，允许域名/区域重定向）。
+ */
+internal val localHtmlClient: OkHttpClient = OkHttpClient.Builder()
     .callTimeout(20, TimeUnit.SECONDS)
     .connectTimeout(10, TimeUnit.SECONDS)
     .readTimeout(15, TimeUnit.SECONDS)
     .build()
+
+/** 解析 MCP JSON-RPC 响应体：纯 JSON 或 SSE 流（取最后一条带 id 的 JSON-RPC 响应，忽略无 id 通知） */
+internal fun parseMcpJsonRpcBody(body: String): com.google.gson.JsonObject? {
+    val trimmed = body.trimStart()
+    return if (trimmed.startsWith("{")) {
+        try { gson.fromJson(trimmed, com.google.gson.JsonObject::class.java) } catch (_: Exception) { null }
+    } else {
+        trimmed.lineSequence()
+            .map { it.trim() }
+            .filter { it.startsWith("data:") }
+            .map { it.removePrefix("data:").trim() }
+            .filter { it.startsWith("{") }
+            .mapNotNull { runCatching { gson.fromJson(it, com.google.gson.JsonObject::class.java) }.getOrNull() }
+            .filter { it.has("id") }
+            .lastOrNull()
+    }
+}
 
 private suspend fun httpGetJson(url: String, vararg headers: Pair<String, String>): com.google.gson.JsonObject? =
     withContext(Dispatchers.IO) {
         try {
             val builder = Request.Builder().url(url).get()
             for ((k, v) in headers) builder.addHeader(k, v)
-            val resp = client.newCall(builder.build()).execute()
+            val resp = searchApiClient.newCall(builder.build()).execute()
             resp.use { r ->
                 if (!r.isSuccessful) { AppLog.w("WebSearch: HTTP ${r.code}"); return@withContext null }
                 gson.fromJson(r.body?.string(), com.google.gson.JsonObject::class.java)
@@ -35,9 +71,9 @@ private suspend fun httpGetJson(url: String, vararg headers: Pair<String, String
 private suspend fun httpPostJson(url: String, body: String, vararg headers: Pair<String, String>): com.google.gson.JsonObject? =
     withContext(Dispatchers.IO) {
         try {
-            val builder = Request.Builder().url(url).post(body.toRequestBody(jsonMediaType))
+            val builder = Request.Builder().url(url).post(body.toRequestBody(searchJsonMediaType))
             for ((k, v) in headers) builder.addHeader(k, v)
-            val resp = client.newCall(builder.build()).execute()
+            val resp = searchApiClient.newCall(builder.build()).execute()
             resp.use { r ->
                 if (!r.isSuccessful) { AppLog.w("WebSearch: HTTP ${r.code}"); return@withContext null }
                 gson.fromJson(r.body?.string(), com.google.gson.JsonObject::class.java)
@@ -50,7 +86,7 @@ private suspend fun httpGetString(url: String, vararg headers: Pair<String, Stri
         try {
             val builder = Request.Builder().url(url).get()
             for ((k, v) in headers) builder.addHeader(k, v)
-            val resp = client.newCall(builder.build()).execute()
+            val resp = localHtmlClient.newCall(builder.build()).execute()
             resp.use { r ->
                 if (!r.isSuccessful) { AppLog.w("WebSearch: HTTP ${r.code}"); return@withContext null }
                 r.body?.string()
@@ -116,8 +152,7 @@ class SearXNGSProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider(con
         val url = "$apiHost/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}&format=json&language=auto"
         val headers = mutableListOf<Pair<String, String>>()
         if (config.basicAuthUsername.isNotBlank()) {
-            val cred = android.util.Base64.encodeToString("${config.basicAuthUsername}:${config.basicAuthPassword}".toByteArray(), android.util.Base64.NO_WRAP)
-            headers.add("Authorization" to "Basic $cred")
+            headers.add("Authorization" to Credentials.basic(config.basicAuthUsername, config.basicAuthPassword, Charsets.UTF_8))
         }
         val json = httpGetJson(url, *headers.toTypedArray()) ?: return emptyList()
         val arr = json.getAsJsonArray("results") ?: return emptyList()
@@ -200,16 +235,16 @@ class ExaMCPSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider
                     .url(apiHost)
                     .addHeader("Content-Type", "application/json")
                     .addHeader("Accept", "application/json, text/event-stream")
-                    .addHeader("MCP-Protocol-Version", MCP_PROTOCOL_VERSION)
-                    .post(rpc.toString().toRequestBody(jsonMediaType))
+                    .addHeader("MCP-Protocol-Version", EXA_MCP_PROTOCOL_VERSION)
+                    .post(rpc.toString().toRequestBody(searchJsonMediaType))
                 if (!apiKey.isBlank()) builder.addHeader("Authorization", "Bearer $apiKey")
                 if (!sessionId.isNullOrBlank()) builder.addHeader("Mcp-Session-Id", sessionId)
-                val resp = client.newCall(builder.build()).execute()
+                val resp = searchApiClient.newCall(builder.build()).execute()
                 resp.use { r ->
                     if (!r.isSuccessful) { AppLog.w("ExaMCP: HTTP ${r.code}"); return@withContext null }
                     val newSession = r.header("Mcp-Session-Id")
                     val body = r.body?.string() ?: return@withContext null
-                    val json = parseMcpBody(body) ?: run {
+                    val json = parseMcpJsonRpcBody(body) ?: run {
                         AppLog.w("ExaMCP: unparseable body (${body.take(200)})")
                         return@withContext null
                     }
@@ -220,23 +255,6 @@ class ExaMCPSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider
                 null
             }
         }
-
-    /** 解析 MCP 响应：纯 JSON 或 SSE 流（取最后一条带 id 的 JSON-RPC 响应，忽略无 id 的通知） */
-    private fun parseMcpBody(body: String): com.google.gson.JsonObject? {
-        val trimmed = body.trimStart()
-        return if (trimmed.startsWith("{")) {
-            try { gson.fromJson(trimmed, com.google.gson.JsonObject::class.java) } catch (_: Exception) { null }
-        } else {
-            trimmed.lineSequence()
-                .map { it.trim() }
-                .filter { it.startsWith("data:") }
-                .map { it.removePrefix("data:").trim() }
-                .filter { it.startsWith("{") }
-                .mapNotNull { runCatching { gson.fromJson(it, com.google.gson.JsonObject::class.java) }.getOrNull() }
-                .filter { it.has("id") }
-                .lastOrNull()
-        }
-    }
 
     private fun parseTextResults(text: String): List<WebSearchResult> {
         return try {
@@ -257,7 +275,7 @@ class ExaMCPSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider
     }
 
     companion object {
-        private const val MCP_PROTOCOL_VERSION = "2025-03-26"
+        private const val MCP_PROTOCOL_VERSION = EXA_MCP_PROTOCOL_VERSION
     }
 }
 
@@ -265,8 +283,7 @@ abstract class LocalSearchProvider(private val cfg: LocalWebSearchConfig) : Base
     protected abstract fun parseResults(html: String, maxResults: Int): List<WebSearchResult>
     override suspend fun search(query: String, maxResults: Int): List<WebSearchResult> {
         val url = cfg.url.replace("%s", java.net.URLEncoder.encode(query, "UTF-8"))
-        val ua = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
-        val html = httpGetString(url, "User-Agent" to ua) ?: return emptyList()
+        val html = httpGetString(url, "User-Agent" to LOCAL_SEARCH_USER_AGENT) ?: return emptyList()
         return parseResults(html, maxResults)
     }
 }

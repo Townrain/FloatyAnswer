@@ -1,6 +1,5 @@
 package com.hwb.aianswerer.config
 
-import com.hwb.aianswerer.ui.theme.ThemePresets
 /**
  * UI / Theme / Language 配置
  */
@@ -173,7 +172,7 @@ internal object UIConfig {
     }
 
     fun getThemePresetId(): String {
-        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_THEME_PRESET, ThemePresets.DEEP_CREAM) ?: ThemePresets.DEEP_CREAM
+        return ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_THEME_PRESET, ConfigStorage.DEFAULT_THEME_PRESET) ?: ConfigStorage.DEFAULT_THEME_PRESET
     }
 
     fun saveCustomThemes(json: String) {

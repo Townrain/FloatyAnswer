@@ -19,11 +19,76 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.util.concurrent.TimeUnit
 
 /**
  * OpenAI 兼容接口连通性与并发压测诊断实现（由 [OpenAIClient] 委托调用）。
  */
 internal object OpenAIDiagnostics {
+
+    private const val PROBE_TIMEOUT_SEC = 10L
+    private const val PROBE_CALL_TIMEOUT_MS = 15_000L
+
+    /**
+     * 将完整的 chat/completions 或版本路径 URL 规范化后拼接诊断子路径（如 `/models`）。
+     */
+    internal fun resolveEndpointUrl(apiUrl: String, path: String = ""): String {
+        val trimmed = apiUrl.trim()
+        if (path.isBlank()) return trimmed
+        val base = trimmed.trimEnd('/')
+        val apiBase = when {
+            base.matches(Regex(".*/v\\d+\\w*/.*")) ->
+                Regex("(.*/v\\d+\\w*)/.*").find(base)?.groupValues?.get(1) ?: base
+            base.matches(Regex(".*/v\\d+\\w*$")) -> base
+            else -> base.substringBeforeLast("/")
+        }
+        return "$apiBase$path"
+    }
+
+    /**
+     * 轻量 GET 端点探测（默认 `/models`）：复用共享 [OkHttpClient] 连接池，
+     * 并禁用 HTTP/SSL 重定向，防止在携带 `Authorization` 凭据时被重定向转发。
+     */
+    suspend fun probeEndpoint(
+        client: OkHttpClient,
+        apiUrl: String,
+        apiKey: String,
+        path: String = "/models"
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        try {
+            val targetUrl = resolveEndpointUrl(apiUrl, path)
+            if (targetUrl.isBlank()) {
+                return@withContext Result.failure(IllegalArgumentException("API URL 不能为空"))
+            }
+            val probeClient = client.newBuilder()
+                .connectTimeout(PROBE_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .readTimeout(PROBE_TIMEOUT_SEC, TimeUnit.SECONDS)
+                .callTimeout(PROBE_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+            val reqBuilder = Request.Builder().url(targetUrl).get()
+            if (apiKey.isNotBlank()) {
+                reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+            }
+            val response = withTimeout(PROBE_CALL_TIMEOUT_MS) {
+                OpenAIStreamParser.awaitCancellable(probeClient.newCall(reqBuilder.build()))
+            }
+            response.use { resp ->
+                val ms = (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                when {
+                    resp.isSuccessful -> Result.success(ms)
+                    resp.isRedirect -> Result.failure(Exception("HTTP ${resp.code} (重定向已拦截)"))
+                    else -> Result.failure(Exception("HTTP ${resp.code}"))
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(Exception(e.message ?: "未知错误"))
+        }
+    }
 
     suspend fun executeConnectionTest(
         client: OkHttpClient,

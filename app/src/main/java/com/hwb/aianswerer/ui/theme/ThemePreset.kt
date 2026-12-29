@@ -3,6 +3,7 @@ package com.hwb.aianswerer.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.google.gson.annotations.SerializedName
+import com.hwb.aianswerer.config.AppConfig
 
 /**
  * 主题预设定义 — 与 v1.9 Demo 对齐的 8 款内置可视化主题（亮色 / 暗色两套配色）。
@@ -11,7 +12,7 @@ import com.google.gson.annotations.SerializedName
 object ThemePresets {
 
     /** 内置主题 ID 常量 */
-    const val DEEP_CREAM = "deep_cream"
+    const val DEEP_CREAM = AppConfig.DEFAULT_THEME_PRESET
     const val AURORA_FLUX = "aurora_flux"
     const val SOFT_CORAL = "soft_coral"
     const val OCEAN_DEPTHS = "ocean_depths"

@@ -35,7 +35,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.api.search.WebSearchDiagnostics
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.WebSearchProviders
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.BadgeTone
@@ -48,14 +50,7 @@ import com.hwb.aianswerer.ui.pages.models.ModelConfigField
 import com.hwb.aianswerer.ui.pages.models.ModelLinkButton
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import java.util.concurrent.TimeUnit
 
 @Composable
 fun SearchProviderDetailPage(
@@ -241,14 +236,29 @@ fun SearchProviderDetailPage(
                         enabled = testState !is TestState.Testing,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            val endpoint = resolveSearchTestEndpoint(entry.id, customHost.ifBlank { entry.apiHost })
-                            if (endpoint.isBlank()) {
-                                testState = TestState.Success(0L)
-                                return@V19ActionButton
-                            }
+                            if (isPreview) return@V19ActionButton
+                            val trimmedCustomHost = customHost.trim().ifBlank { null }
+                            val draftConfig = LocalWebSearchConfig(
+                                id = entry.id,
+                                name = entry.name,
+                                apiHost = trimmedCustomHost ?: entry.apiHost,
+                                url = entry.url,
+                                requiresApiKey = entry.requiresApiKey,
+                                requiresHost = entry.requiresHost,
+                                supportsBasicAuth = entry.supportsBasicAuth,
+                                websites = entry.websites,
+                                apiKey = apiKey.trim(),
+                                enabled = enabled,
+                                customApiHost = trimmedCustomHost,
+                                basicAuthUsername = basicUser.trim(),
+                                basicAuthPassword = basicPass
+                            )
                             testState = TestState.Testing
                             scope.launch {
-                                testState = runSearchConnectivityTest(endpoint, apiKey.trim())
+                                testState = WebSearchDiagnostics.testConnectivity(draftConfig).fold(
+                                    { ms -> TestState.Success(ms) },
+                                    { e -> TestState.Error(e.message ?: e.javaClass.simpleName) }
+                                )
                             }
                         }
                     )
@@ -313,40 +323,3 @@ fun SearchProviderDetailPage(
         }
     }
 }
-
-private fun resolveSearchTestEndpoint(id: String, baseHost: String): String {
-    val clean = baseHost.trim().trimEnd('/')
-    if (clean.isBlank()) return ""
-    return when (id) {
-        "tavily" -> "$clean/search"
-        "bocha" -> "$clean/v1/web-search"
-        "exa" -> "$clean/search"
-        "querit" -> "$clean/v1/search"
-        else -> clean
-    }
-}
-
-private suspend fun runSearchConnectivityTest(endpoint: String, apiKey: String): TestState =
-    withContext(Dispatchers.IO) {
-        runCatching {
-            val client = OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(10, TimeUnit.SECONDS)
-                .build()
-            val body = """{"query":"test","max_results":1}""".toRequestBody("application/json".toMediaType())
-            val req = Request.Builder()
-                .url(endpoint)
-                .post(body)
-                .addHeader("Content-Type", "application/json")
-                .apply { if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey") }
-                .build()
-            val start = System.currentTimeMillis()
-            client.newCall(req).execute().use { resp ->
-                val ms = System.currentTimeMillis() - start
-                if (resp.isSuccessful) TestState.Success(ms)
-                else TestState.Error("HTTP ${resp.code}")
-            }
-        }.getOrElse { e ->
-            TestState.Error(e.message ?: e.javaClass.simpleName)
-        }
-    }

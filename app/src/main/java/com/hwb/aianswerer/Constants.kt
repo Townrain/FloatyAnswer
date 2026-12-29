@@ -2,6 +2,7 @@ package com.hwb.aianswerer
 
 import com.hwb.aianswerer.api.search.WebSearchToolExecutor
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.mcp.McpToolPolicy
 import com.hwb.aianswerer.models.FunctionSpec
 import com.hwb.aianswerer.models.ToolSpec
 import com.hwb.aianswerer.utils.AppLog
@@ -82,6 +83,24 @@ object Constants {
                 parameters = parameters
             )
         )
+    }
+
+    /**
+     * 根据扩展工具调用策略生成附加系统提示词约束：
+     * - [McpToolPolicy.AUTO] 返回空串（常规按需自动调用）
+     * - [McpToolPolicy.UNCERTAIN] 返回仅在不确定时才调用工具的提示词指令
+     */
+    fun buildToolPolicyInstruction(policy: McpToolPolicy): String = when (policy) {
+        McpToolPolicy.AUTO -> ""
+        McpToolPolicy.UNCERTAIN -> promptStr(R.string.system_prompt_tool_policy_uncertain)
+    }
+
+    /**
+     * 根据扩展工具调用策略生成附加到 `web_search` 工具描述末尾的调用约束文案。
+     */
+    fun buildWebSearchToolPolicyNote(policy: McpToolPolicy): String = when (policy) {
+        McpToolPolicy.AUTO -> ""
+        McpToolPolicy.UNCERTAIN -> promptStr(R.string.tool_web_search_uncertain_note)
     }
     // Intent Actions
     const val ACTION_REFRESH_SETTINGS = "com.hwb.aianswerer.REFRESH_SETTINGS"

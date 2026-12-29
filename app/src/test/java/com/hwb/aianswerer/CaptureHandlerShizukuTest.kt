@@ -12,7 +12,7 @@ import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
-import com.hwb.aianswerer.ui.components.FloatingStatus
+import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.utils.ImageCropUtil
 import io.mockk.*
 import kotlinx.coroutines.CoroutineScope

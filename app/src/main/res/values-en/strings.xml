@@ -130,7 +130,9 @@
     <string name="system_prompt_type_template">Only handle the following question types: %1$s. If a question does not match, set questionType="%2$s".</string>
     <string name="system_prompt_search_header">## Reference Materials\nThe following are web search results. Usage rules:\n- Prioritize answering from the question itself; search results are supplementary only\n- If search results conflict with the question text, the question text takes precedence\n- If search results contain obvious errors, ignore them and note in the answer</string>
     <string name="tool_web_search_description">Search the internet for the latest or external information to supplement question-related knowledge. Call this when the question involves current events, proper nouns, or content beyond the model\'s knowledge. Search results will be provided as reference material.</string>
+    <string name="tool_web_search_uncertain_note">Call this ONLY when you are genuinely uncertain about the answer, need recent facts, or cannot verify obscure proper nouns; if you are confident, answer directly without calling this tool.</string>
     <string name="tool_web_search_query_description">Search keywords, should be concise and accurate</string>
+    <string name="system_prompt_tool_policy_uncertain">## Tool Call Policy (Call Only When Uncertain)\n- Prioritize answering directly from your own knowledge; do not invoke external tools for routine questions you can reliably answer\n- Call external tools (such as web_search) ONLY when you are genuinely uncertain about facts, recent events, or obscure proper nouns</string>
     <string name="system_prompt_user_message">Please analyze the following question:\n\n%1$s</string>
     <string name="system_prompt_vision_direct_user_message"><![CDATA[Read the question(s) directly from the image and output JSON answers following the system instructions.
 Rules:

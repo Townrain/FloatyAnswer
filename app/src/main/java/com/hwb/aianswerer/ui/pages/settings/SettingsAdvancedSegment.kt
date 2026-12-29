@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.api.OpenAIClient
+import com.hwb.aianswerer.api.search.WebSearchDiagnostics
 import com.hwb.aianswerer.api.vision.OpenAIVisionConfig
 import com.hwb.aianswerer.api.vision.OpenAIVisionProvider
 import com.hwb.aianswerer.config.AppConfig
@@ -59,11 +60,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
 
 internal sealed class ConnTest {
@@ -171,7 +169,12 @@ internal fun SettingsAdvancedSegment(
                     val url = AppConfig.getApiUrl()
                     if (key.isBlank()) { onToast("请先在模型厂商设置中配置 LLM API Key"); return@DiagActionTile }
                     diagnostics.llmTest = ConnTest.Testing
-                    actionScope.launch { diagnostics.llmTest = testConnection(url, key, "/models") }
+                    actionScope.launch {
+                        diagnostics.llmTest = OpenAIClient.getInstance().probeEndpoint(url, key, "/models").fold(
+                            { ms -> ConnTest.Ok(ms.toInt()) },
+                            { e -> ConnTest.Fail(e.message ?: "连接失败") }
+                        )
+                    }
                 }
                 DiagActionTile("⚡ 测试 VLM", diagnostics.vlmTest, t, Modifier.weight(1f)) {
                     if (diagnostics.vlmTest is ConnTest.Testing || isPreview) return@DiagActionTile
@@ -179,19 +182,30 @@ internal fun SettingsAdvancedSegment(
                     val url = AppConfig.getVisionBaseUrl()
                     if (key.isBlank()) { onToast("请先在视觉模型设置中配置 API Key"); return@DiagActionTile }
                     diagnostics.vlmTest = ConnTest.Testing
-                    actionScope.launch { diagnostics.vlmTest = testConnection(url, key, "/models") }
+                    actionScope.launch {
+                        diagnostics.vlmTest = OpenAIClient.getInstance().probeEndpoint(url, key, "/models").fold(
+                            { ms -> ConnTest.Ok(ms.toInt()) },
+                            { e -> ConnTest.Fail(e.message ?: "连接失败") }
+                        )
+                    }
                 }
                 DiagActionTile("🔍 测试搜索", diagnostics.searchTest, t, Modifier.weight(1f)) {
                     if (diagnostics.searchTest is ConnTest.Testing || isPreview) return@DiagActionTile
                     val enabled = WebSearchStorage.getEnabledProviders()
-                    if (enabled.isEmpty() || enabled.all { it.apiKey.isBlank() && it.requiresApiKey }) {
+                    val readyProviders = enabled.filter { !it.requiresApiKey || it.apiKey.isNotBlank() }
+                    if (readyProviders.isEmpty()) {
                         onToast("请先在扩展页启用并配置搜索服务商"); return@DiagActionTile
                     }
-                    val provider = enabled.firstOrNull { it.apiKey.isNotBlank() } ?: enabled.first()
-                    val targetHost = provider.customApiHost?.takeIf { it.isNotBlank() } ?: provider.apiHost.ifBlank { provider.url }
-                    if (targetHost.isBlank()) { onToast("${provider.name} 无需外部连接测试"); return@DiagActionTile }
+                    val preferredName = AppConfig.getWebSearchProvider()
+                    val provider = readyProviders.firstOrNull { it.name == preferredName }
+                        ?: readyProviders.first()
                     diagnostics.searchTest = ConnTest.Testing
-                    actionScope.launch { diagnostics.searchTest = testConnection(targetHost, provider.apiKey) }
+                    actionScope.launch {
+                        diagnostics.searchTest = WebSearchDiagnostics.testConnectivity(provider).fold(
+                            { ms -> ConnTest.Ok(ms.toInt()) },
+                            { e -> ConnTest.Fail(e.message ?: "搜索连接失败") }
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -405,37 +419,6 @@ private fun TestResultLine(name: String, state: ConnTest, t: Th) {
             modifier = Modifier.padding(top = 6.dp)
         )
         else -> Unit
-    }
-}
-
-private suspend fun testConnection(apiUrl: String, apiKey: String, path: String = ""): ConnTest {
-    return withContext(Dispatchers.IO) {
-        try {
-            val url = if (path.isNotEmpty()) {
-                val base = apiUrl.trimEnd('/')
-                val apiBase = if (base.matches(Regex(".*/v\\d+\\w*/.*"))) {
-                    Regex("(.*/v\\d+\\w*)/.*").find(base)?.groupValues?.get(1) ?: base
-                } else if (base.matches(Regex(".*/v\\d+\\w*$"))) {
-                    base
-                } else {
-                    base.substringBeforeLast("/")
-                }
-                "$apiBase$path"
-            } else apiUrl
-            val client = OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(10, TimeUnit.SECONDS).build()
-            val reqBuilder = Request.Builder().url(url).get()
-            if (apiKey.isNotBlank()) reqBuilder.addHeader("Authorization", "Bearer $apiKey")
-            val start = System.currentTimeMillis()
-            client.newCall(reqBuilder.build()).execute().use { resp ->
-                val ms = (System.currentTimeMillis() - start).toInt()
-                if (resp.isSuccessful) ConnTest.Ok(ms)
-                else ConnTest.Fail("HTTP ${resp.code}")
-            }
-        } catch (e: Exception) {
-            ConnTest.Fail(e.message ?: "未知错误")
-        }
     }
 }
 

@@ -2,7 +2,7 @@ package com.hwb.aianswerer
 
 import androidx.compose.runtime.mutableStateOf
 import com.hwb.aianswerer.models.AIAnswer
-import com.hwb.aianswerer.ui.components.FloatingStatus
+import com.hwb.aianswerer.models.FloatingStatus
 import io.mockk.*
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher

@@ -18,7 +18,7 @@ enum class McpTransport(val wireValue: String, val displayName: String) {
 /**
  * 扩展工具调用策略：
  * - [AUTO]：按需自动调用（常规 tool_choice=auto）
- * - [UNCERTAIN]：仅在模型对答案不确定时调用（后续供系统提示词/调度层使用）
+ * - [UNCERTAIN]：仅在模型对答案不确定时调用（通过系统提示词与工具描述约束模型）
  */
 enum class McpToolPolicy(val wireValue: String) {
     AUTO("auto"),

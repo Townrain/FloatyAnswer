@@ -14,7 +14,7 @@ import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.models.buildAutoCopyText
 import com.hwb.aianswerer.models.formatAnswerWithConfig
 import com.hwb.aianswerer.models.toPureCopyAnswer
-import com.hwb.aianswerer.ui.components.FloatingStatus
+import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope

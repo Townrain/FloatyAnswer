@@ -5,6 +5,8 @@ import com.hwb.aianswerer.MyApplication
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.api.search.WebSearchToolExecutor
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.mcp.McpServerStorage
+import com.hwb.aianswerer.mcp.McpToolPolicy
 import com.hwb.aianswerer.models.FunctionSpec
 import com.hwb.aianswerer.models.ToolSpec
 import com.google.gson.JsonObject
@@ -870,5 +872,65 @@ data: [DONE]
         val answers = result.getOrNull()!!
         assertTrue("工具块后的 Markdown 答案必须保留: $answers", answers.isNotEmpty())
         assertEquals("D 原神", answers[0].answer)
+    }
+
+    @Test
+    fun `analyzeQuestion - UNCERTAIN tool policy injects prompt instruction and tool note`() = runBlocking {
+        toolModeOn()
+        mockkObject(McpServerStorage)
+        try {
+            every { McpServerStorage.getToolPolicy() } returns McpToolPolicy.UNCERTAIN
+            every { Constants.buildToolPolicyInstruction(McpToolPolicy.UNCERTAIN) } returns "POLICY_UNCERTAIN_SYSTEM"
+            every { Constants.buildWebSearchToolPolicyNote(McpToolPolicy.UNCERTAIN) } returns "POLICY_UNCERTAIN_NOTE"
+            server.enqueue(MockResponse().setResponseCode(200).setBody(answerDelta("A")))
+
+            val result = client.analyzeQuestion("test", systemPrompt = "base_prompt")
+
+            assertTrue(result.isSuccess)
+            val body = server.takeRequest().body.readUtf8()
+            assertTrue("system prompt should contain uncertain policy: $body", body.contains("POLICY_UNCERTAIN_SYSTEM"))
+            assertTrue("tool description should contain uncertain note: $body", body.contains("POLICY_UNCERTAIN_NOTE"))
+        } finally {
+            unmockkObject(McpServerStorage)
+        }
+    }
+
+    @Test
+    fun `analyzeQuestion - AUTO tool policy does not inject uncertain instruction`() = runBlocking {
+        toolModeOn()
+        mockkObject(McpServerStorage)
+        try {
+            every { McpServerStorage.getToolPolicy() } returns McpToolPolicy.AUTO
+            every { Constants.buildToolPolicyInstruction(any()) } returns "POLICY_UNCERTAIN_SYSTEM"
+            every { Constants.buildWebSearchToolPolicyNote(any()) } returns "POLICY_UNCERTAIN_NOTE"
+            server.enqueue(MockResponse().setResponseCode(200).setBody(answerDelta("B")))
+
+            val result = client.analyzeQuestion("test", systemPrompt = "base_prompt")
+
+            assertTrue(result.isSuccess)
+            val body = server.takeRequest().body.readUtf8()
+            assertFalse("AUTO policy must not append uncertain system instruction", body.contains("POLICY_UNCERTAIN_SYSTEM"))
+            assertFalse("AUTO policy must not append uncertain tool note", body.contains("POLICY_UNCERTAIN_NOTE"))
+        } finally {
+            unmockkObject(McpServerStorage)
+        }
+    }
+
+    @Test
+    fun `analyzeQuestion - UNCERTAIN policy ignored when tool mode is inactive`() = runBlocking {
+        mockkObject(McpServerStorage)
+        try {
+            every { McpServerStorage.getToolPolicy() } returns McpToolPolicy.UNCERTAIN
+            every { Constants.buildToolPolicyInstruction(any()) } returns "POLICY_UNCERTAIN_SYSTEM"
+            server.enqueue(MockResponse().setResponseCode(200).setBody(answerDelta("C")))
+
+            val result = client.analyzeQuestion("test", systemPrompt = "base_prompt")
+
+            assertTrue(result.isSuccess)
+            val body = server.takeRequest().body.readUtf8()
+            assertFalse("inactive tool mode must not inject tool policy", body.contains("POLICY_UNCERTAIN_SYSTEM"))
+        } finally {
+            unmockkObject(McpServerStorage)
+        }
     }
 }

@@ -20,8 +20,9 @@ abstract class BaseWebSearchProvider(protected val config: LocalWebSearchConfig)
     /** 当前配置的 API Key */
     protected val apiKey: String get() = config.apiKey
 
-    /** 当前配置的 Host（自定义优先，否则默认） */
-    protected val apiHost: String get() = config.customApiHost?.takeIf { it.isNotBlank() } ?: config.apiHost
+    /** 当前配置的 Host（自定义优先，否则默认，自动去除首尾空白与末尾斜杠） */
+    protected val apiHost: String
+        get() = (config.customApiHost?.takeIf { it.isNotBlank() } ?: config.apiHost).trim().trimEnd('/')
 
     /**
      * 执行搜索

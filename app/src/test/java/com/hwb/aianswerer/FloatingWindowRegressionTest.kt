@@ -1,6 +1,6 @@
 package com.hwb.aianswerer
 
-import com.hwb.aianswerer.ui.components.FloatingStatus
+import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.ui.components.FWDims
 import com.hwb.aianswerer.ui.components.FWAnim
 import com.hwb.aianswerer.ui.components.pillVisual

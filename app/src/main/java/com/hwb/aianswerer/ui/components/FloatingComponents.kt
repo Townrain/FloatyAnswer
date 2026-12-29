@@ -22,20 +22,6 @@ data class QuickAction(
 )
 
 // =============================================================================
-// 状态枚举
-// =============================================================================
-
-sealed class FloatingStatus {
-    data object Idle : FloatingStatus()
-    data object Capturing : FloatingStatus()
-    data object Recognizing : FloatingStatus()
-    data object Searching : FloatingStatus()
-    data object GettingAnswer : FloatingStatus()
-    data object Success : FloatingStatus()
-    data object Error : FloatingStatus()
-}
-
-// =============================================================================
 // 设计常量
 // =============================================================================
 

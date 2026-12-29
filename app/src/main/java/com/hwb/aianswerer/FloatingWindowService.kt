@@ -34,7 +34,7 @@ import com.hwb.aianswerer.overlay.OverlayWindowCoordinator
 import com.hwb.aianswerer.overlay.OverlayWindowPositioner
 import com.hwb.aianswerer.overlay.OverlayWindowState
 import com.hwb.aianswerer.overlay.QuickActionFactory
-import com.hwb.aianswerer.ui.components.FloatingStatus
+import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.ClipboardUtil
 import com.hwb.aianswerer.utils.ImageCropUtil
