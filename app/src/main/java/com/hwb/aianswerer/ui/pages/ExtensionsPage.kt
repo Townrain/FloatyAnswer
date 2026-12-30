@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,7 +51,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.config.AppConfig
@@ -68,7 +68,6 @@ import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19Switch
-import com.hwb.aianswerer.ui.components.V19VersionPill
 import com.hwb.aianswerer.ui.components.V19WarnBanner
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.subtleSurface
@@ -142,7 +141,11 @@ fun ExtensionsPage(
     val lifecycleOwner = LocalLifecycleOwner.current
     val pageActive = LocalTabPageActive.current
     val pageVisible = LocalTabPageVisible.current
-    val handledRevision = remember { mutableIntStateOf(if (isPreview) -1 else ConfigRevision.current) }
+    // Record the revision before loading initial fields without subscribing composition to
+    // every config write; the visible observer catches any later revision.
+    val handledRevision = remember {
+        mutableIntStateOf(Snapshot.withoutReadObservation { ConfigRevision.current })
+    }
 
     var searchGlobalEnabled by remember { mutableStateOf(if (isPreview) true else WebSearchStorage.isSearchEnabled()) }
     var defaultSearchName by remember { mutableStateOf(if (isPreview) "Tavily" else AppConfig.getWebSearchProvider()) }
@@ -161,13 +164,14 @@ fun ExtensionsPage(
             searchRows = buildSearchRows(isPreview = true)
             return
         }
+        val revision = ConfigRevision.current
         searchGlobalEnabled = WebSearchStorage.isSearchEnabled()
         defaultSearchName = AppConfig.getWebSearchProvider()
         toolPolicy = McpServerStorage.getToolPolicy()
         currentRoute = AppConfig.resolveLlmRoute()
         searchRows = buildSearchRows(isPreview = false)
         mcpServers = McpServerStorage.getServers()
-        handledRevision.intValue = ConfigRevision.current
+        handledRevision.intValue = revision
     }
 
     fun writeConfig(block: () -> Unit) {
@@ -203,7 +207,7 @@ fun ExtensionsPage(
     }
 
     val scrollState = rememberScrollState()
-    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 62.dp)
+    val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 46.dp)
     val topBackdrop = LocalTopBarBackdrop.current
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 6.dp
@@ -599,11 +603,9 @@ fun ExtensionsPage(
         CollapsingTopAppBar(
             t = t,
             title = stringResource(R.string.tab_extensions),
-            subtitle = "管理联网搜索源与通用 MCP 扩展能力",
             state = topBarState,
             backdrop = topBackdrop,
-            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f),
-            trailingAction = { V19VersionPill("v${BuildConfig.VERSION_NAME}", t) }
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f)
         )
 
         if (showAddMcpSheet) {

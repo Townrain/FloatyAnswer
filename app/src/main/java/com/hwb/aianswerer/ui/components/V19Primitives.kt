@@ -294,28 +294,6 @@ internal fun V19StatusDot(color: Color, size: Dp = 7.dp) {
     )
 }
 
-@Composable
-internal fun V19VersionPill(text: String, t: Th, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(t.gt)
-            .border(1.dp, t.hairlineBorder(), RoundedCornerShape(999.dp))
-            .padding(horizontal = 10.dp, vertical = 4.dp)
-    ) {
-        Text(
-            text = text,
-            style = DW.LabelSmall.copy(
-                color = t.osv,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold
-            ),
-            maxLines = 1
-        )
-    }
-}
-
 // =============================================================================
 // Segmented Control (with optional subtitle per option + sliding indicator)
 // =============================================================================

@@ -12,7 +12,6 @@
     <string name="button_stop_mode">Stop Answer Mode</string>
     <string name="home_action_start_short">Start</string>
     <string name="home_action_stop_short">Stop</string>
-    <string name="home_action_configure_short">Configure</string>
     <string name="home_status_running">Running</string>
     <string name="home_status_not_configured">Unconfigured</string>
     <string name="home_status_ready">Ready</string>

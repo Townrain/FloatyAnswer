@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +53,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigRevision
@@ -70,7 +72,6 @@ import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
 import com.hwb.aianswerer.ui.components.V19Switch
-import com.hwb.aianswerer.ui.components.V19VersionPill
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.subtleSurface
 import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
@@ -91,6 +92,7 @@ import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.mix
 import kotlinx.coroutines.launch
 
 private enum class ModelsScope { ENABLED, CATALOG }
@@ -154,7 +156,11 @@ fun ModelsTabPage(
     val pageActive = LocalTabPageActive.current
     val pageVisible = LocalTabPageVisible.current
     val focusManager = LocalFocusManager.current
-    val handledRevision = remember { mutableIntStateOf(if (isPreview) -1 else ConfigRevision.current) }
+    // Record the revision before loading the initial fields, without subscribing the page
+    // composition to every config write. The visible observer catches any later revision.
+    val handledRevision = remember {
+        mutableIntStateOf(Snapshot.withoutReadObservation { ConfigRevision.current })
+    }
 
     val providers = remember {
         val initial = if (isPreview) previewProviderStates() else buildInitialProviders()
@@ -203,12 +209,13 @@ fun ModelsTabPage(
 
     fun reloadFromStorage() {
         if (isPreview) return
+        val revision = ConfigRevision.current
         val refreshed = buildInitialProviders()
         providers.clear()
         providers.addAll(refreshed)
         catalogMeta = try { ProviderStorage.getProviderData() } catch (_: Exception) { null }
         refreshActiveRoutes()
-        handledRevision.intValue = ConfigRevision.current
+        handledRevision.intValue = revision
     }
 
     fun writeConfig(block: () -> Unit) {
@@ -307,7 +314,7 @@ fun ModelsTabPage(
             activeLlm.modelId == activeVlm.modelId && activeLlm.providerId == activeVlm.providerId
     } else sameRuntimeTarget
 
-    val topBarState = rememberCollapsingTopBarState(listState, estimatedLargeTitleHeight = 62.dp)
+    val topBarState = rememberCollapsingTopBarState(listState, estimatedLargeTitleHeight = 46.dp)
     val topBackdrop = LocalTopBarBackdrop.current
     val density = LocalDensity.current
     val contentTopPadding = with(density) { topBarState.expandedHeightPx.toDp() } + 6.dp
@@ -519,23 +526,42 @@ fun ModelsTabPage(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Box(Modifier.size(36.dp)) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(11.dp))
-                                                .background(if (ps.enabled) ps.def.type.color else t.osv.copy(alpha = 0.42f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                ps.def.name.take(1).uppercase(),
-                                                style = DW.LabelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                                    Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+                                        // 品牌图标直接呈现不垫色块底；无品牌图标的厂商用柔和圆角底承载首字母，
+                                        // 右下角状态点描边贴合卡片面色而非窗口底色，并避让图标主体。
+                                        val iconRes = providerIconRes(ps.def.id)
+                                        val iconTint = providerIconTint(ps.def.id, ps.enabled, t)
+                                        val dotBorderColor = if (t.isLiquidGlass) {
+                                            t.mix(Color(0xFFF5F8FC), Color(0xFF111E32))
+                                        } else {
+                                            t.gt
+                                        }
+                                        if (iconRes != null) {
+                                            Icon(
+                                                painter = painterResource(iconRes),
+                                                contentDescription = null,
+                                                tint = iconTint,
+                                                modifier = Modifier.size(24.dp)
                                             )
+                                        } else {
+                                            Box(
+                                                Modifier
+                                                    .size(32.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(t.subtleSurface())
+                                                    .border(1.dp, t.hairlineBorder(), RoundedCornerShape(10.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    ps.def.name.take(1).uppercase(),
+                                                    style = DW.LabelLarge.copy(color = iconTint, fontWeight = FontWeight.Bold)
+                                                )
+                                            }
                                         }
                                         Box(
                                             Modifier
                                                 .align(Alignment.BottomEnd)
-                                                .size(10.dp)
+                                                .size(9.dp)
                                                 .clip(CircleShape)
                                                 .background(
                                                     when {
@@ -544,7 +570,7 @@ fun ModelsTabPage(
                                                         else -> t.to
                                                     }
                                                 )
-                                                .border(1.5.dp, t.bg1, CircleShape)
+                                                .border(1.5.dp, dotBorderColor, CircleShape)
                                         )
                                     }
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -589,7 +615,10 @@ fun ModelsTabPage(
                                         if (idx >= 0) {
                                             val updated = providers[idx].copy(enabled = wantEnabled)
                                             providers[idx] = updated
-                                            writeConfig { persistProviderState(updated) }
+                                            writeConfig {
+                                                persistProviderState(updated)
+                                                refreshActiveRoutes()
+                                            }
                                         }
                                     }
                                 )
@@ -637,11 +666,9 @@ fun ModelsTabPage(
         CollapsingTopAppBar(
             t = t,
             title = stringResource(R.string.tab_models),
-            subtitle = "配置厂商密钥、拉取模型并一键指派主/视槽位",
             state = topBarState,
             backdrop = topBackdrop,
-            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f),
-            trailingAction = { V19VersionPill("v${BuildConfig.VERSION_NAME}", t) }
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f)
         )
 
         // ── Quick LLM / VLM Route Switcher Sheets ──

@@ -36,7 +36,6 @@ import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19FlushCard
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
-import com.hwb.aianswerer.ui.components.V19Switch
 import com.hwb.aianswerer.ui.components.V19ToggleChip
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.theme.DW
@@ -173,48 +172,54 @@ internal fun HomeCaptureStepCard(
                     )
                 }
             } else {
-                V19SegmentedBar(
-                    options = listOf(
-                        SegmentOption(false, "截图模式", "MediaProjection"),
-                        SegmentOption(true, "屏幕读取", "无障碍节点树")
-                    ),
-                    selected = accessibilityMode,
-                    t = t,
-                    onSelect = { wantA11y ->
-                        if (wantA11y == accessibilityMode) return@V19SegmentedBar
-                        if (!wantA11y && !isPreview && FloatingWindowService.isRunning &&
-                            !FloatingWindowService.isScreenCaptureAuthorized
-                        ) {
-                            Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再切换", Toast.LENGTH_SHORT).show()
-                            return@V19SegmentedBar
-                        }
-                        onAccessibilityModeChange(wantA11y)
-                    }
-                )
-                if (!accessibilityMode) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "使用 VLM 视觉模型直传截图",
-                            style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp),
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        V19Switch(
-                            checked = visionEnabled,
-                            t = t,
-                            onCheckedChange = { enableVlm ->
-                                if (enableVlm && !isPreview && FloatingWindowService.isRunning &&
-                                    !FloatingWindowService.isScreenCaptureAuthorized
-                                ) {
-                                    Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再开启 VLM", Toast.LENGTH_SHORT).show()
-                                    return@V19Switch
-                                }
-                                onVisionEnabledChange(enableVlm)
+                // 分段条与 VLM 行编为一组（组内 8dp），行样式与 Shizuku 分支的「左标签 + 右侧 ToggleChip」保持一致
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    V19SegmentedBar(
+                        options = listOf(
+                            SegmentOption(false, "截图模式", "MediaProjection"),
+                            SegmentOption(true, "屏幕读取", "无障碍节点树")
+                        ),
+                        selected = accessibilityMode,
+                        t = t,
+                        onSelect = { wantA11y ->
+                            if (wantA11y == accessibilityMode) return@V19SegmentedBar
+                            if (!wantA11y && !isPreview && FloatingWindowService.isRunning &&
+                                !FloatingWindowService.isScreenCaptureAuthorized
+                            ) {
+                                Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再切换", Toast.LENGTH_SHORT).show()
+                                return@V19SegmentedBar
                             }
-                        )
+                            onAccessibilityModeChange(wantA11y)
+                        }
+                    )
+                    if (!accessibilityMode) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "VLM 视觉模型",
+                                style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp),
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            V19ToggleChip(
+                                label = "直传截图",
+                                selected = visionEnabled,
+                                leadingDot = true,
+                                t = t,
+                                onClick = {
+                                    val enableVlm = !visionEnabled
+                                    if (enableVlm && !isPreview && FloatingWindowService.isRunning &&
+                                        !FloatingWindowService.isScreenCaptureAuthorized
+                                    ) {
+                                        Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再开启 VLM", Toast.LENGTH_SHORT).show()
+                                        return@V19ToggleChip
+                                    }
+                                    onVisionEnabledChange(enableVlm)
+                                }
+                            )
+                        }
                     }
                 }
             }

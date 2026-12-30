@@ -118,6 +118,7 @@ internal fun SettingsSliderBlock(
     t: Th,
     steps: Int = 0,
     enabled: Boolean = true,
+    onValueChangeFinished: (() -> Unit)? = null,
     onValueChange: (Float) -> Unit
 ) {
     Column(Modifier.excludeTabSwipe().padding(vertical = 4.dp)) {
@@ -139,6 +140,7 @@ internal fun SettingsSliderBlock(
         Slider(
             value = value,
             onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
             valueRange = range,
             steps = steps,
             enabled = enabled,

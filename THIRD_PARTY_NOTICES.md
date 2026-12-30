@@ -40,3 +40,29 @@ This project adapts the following Miuix ideas/code for Jetpack Compose 1.8 / Kot
 Changes from upstream: Miuix APIs were reduced to the pieces needed by FloatyAnswer's
 existing `Th` theme and vendored `com.kyant.backdrop` pipeline; system bar insets, top-band
 capture bounds and the home `AI Answer` wordmark were integrated locally.
+
+## opencode provider icons
+
+- Source: https://github.com/anomalyco/opencode
+- Author: opencode contributors (anomalyco/opencode)
+- License: MIT License (Copyright (c) 2025 opencode)
+
+Provider brand icons used in the model provider list are converted from opencode's
+monochrome SVG icons (`packages/ui/src/assets/icons/provider/*.svg`) into Android vector
+drawables (`app/src/main/res/drawable/ic_provider_*.xml`, excluding `ic_provider_ollama.xml`).
+Changes from upstream: SVG paths converted to Android VectorDrawable XML with `currentColor`
+replaced by a `#FF000000` fill/stroke that the app tints dynamically at render time using
+contrast-adapted brand colours (or theme-adaptive monochrome/muted inactive tints); oversized
+paths were simplified for Android Lint compliance, duplicate brand variants were deduplicated,
+and full-bleed icons received optical viewport padding; the 302.AI icon, which uses hard-coded
+brand colours, was not included.
+
+## Simple Icons (Ollama icon)
+
+- Source: https://github.com/simple-icons/simple-icons (`icons/ollama.svg`)
+- Author: Simple Icons Collaborators
+- License: CC0 1.0 Universal (Public Domain Dedication)
+
+`app/src/main/res/drawable/ic_provider_ollama.xml` is converted from Simple Icons' monochrome
+Ollama llama SVG (`icons/ollama.svg`) into an Android VectorDrawable with centered optical
+viewport padding and path simplification, tinted dynamically at render time by the app.

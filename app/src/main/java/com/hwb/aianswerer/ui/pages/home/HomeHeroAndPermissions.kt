@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -186,22 +187,21 @@ internal fun HomePermissionCard(
     t: Th,
     readiness: HomeReadinessSummary,
     onItemAction: (ReadinessItemId) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expandSignal: Int = 0
 ) {
     var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(expandSignal) {
+        if (expandSignal > 0) expanded = true
+    }
     val chevRot by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
         animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
         label = "permChev"
     )
-    val warnBg = if (!readiness.allReady) t.warnColor().copy(alpha = 0.12f) else null
-    val border = if (!readiness.allReady) t.warnColor().copy(alpha = 0.36f) else null
-
     V19FlushCard(
         t = t,
         cornerRadius = 16.dp,
-        borderColor = border,
-        backgroundColor = warnBg,
         modifier = modifier
     ) {
         Row(

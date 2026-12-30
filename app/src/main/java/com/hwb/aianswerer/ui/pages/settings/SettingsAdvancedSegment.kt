@@ -52,11 +52,9 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.ui.components.AppTextField
-import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19EqualHeightRow
-import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19ToggleChip
 import com.hwb.aianswerer.ui.components.V19WarnBanner
 import com.hwb.aianswerer.ui.components.hairlineBorder
@@ -74,6 +72,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 import java.util.Locale
 
 private val CONCURRENCY_PRESETS = listOf(1, 3, 5, 10, 20, 50)
@@ -115,6 +114,7 @@ internal fun SettingsAdvancedSegment(
 
     var parallelMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isParallelModeEnabled()) }
     var maxConcurrency by remember { mutableIntStateOf(if (isPreview) 10 else AppConfig.getMaxConcurrency()) }
+    var sliderConcurrency by remember { mutableIntStateOf(maxConcurrency) }
     var customConcurrencyInput by remember { mutableStateOf(maxConcurrency.toString()) }
     var concurrencyError by remember { mutableStateOf<String?>(null) }
     var customSystemPrompt by remember { mutableStateOf(if (isPreview) "" else AppConfig.getCustomSystemPrompt()) }
@@ -131,6 +131,7 @@ internal fun SettingsAdvancedSegment(
     fun applyConcurrency(value: Int, showToast: Boolean = false) {
         val clamped = value.coerceIn(AppConfig.MIN_CONCURRENCY, AppConfig.MAX_CONCURRENCY)
         maxConcurrency = clamped
+        sliderConcurrency = clamped
         customConcurrencyInput = clamped.toString()
         concurrencyError = null
         writeAdvancedConfig { AppConfig.saveMaxConcurrency(clamped) }
@@ -155,6 +156,7 @@ internal fun SettingsAdvancedSegment(
         parallelMode = AppConfig.isParallelModeEnabled()
         val synced = AppConfig.getMaxConcurrency()
         maxConcurrency = synced
+        sliderConcurrency = synced
         customConcurrencyInput = synced.toString()
         concurrencyError = null
         customSystemPrompt = AppConfig.getCustomSystemPrompt()
@@ -182,23 +184,36 @@ internal fun SettingsAdvancedSegment(
                     .alpha(if (parallelMode) 1f else 0.45f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        "最大并发请求数 (${AppConfig.MIN_CONCURRENCY}–${AppConfig.MAX_CONCURRENCY})",
-                        style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                    )
-                    V19MicroBadge(text = "$maxConcurrency 题", t = t, tone = BadgeTone.ACCENT, mono = true)
-                }
+                SettingsSliderBlock(
+                    title = "最大并发请求数 (${AppConfig.MIN_CONCURRENCY}–${AppConfig.MAX_CONCURRENCY})",
+                    valueText = "$sliderConcurrency 题",
+                    value = sliderConcurrency.toFloat(),
+                    range = AppConfig.MIN_CONCURRENCY.toFloat()..AppConfig.MAX_CONCURRENCY.toFloat(),
+                    t = t,
+                    steps = 0,
+                    enabled = parallelMode,
+                    onValueChange = { value ->
+                        if (!parallelMode) return@SettingsSliderBlock
+                        focusManager.clearFocus()
+                        val rounded = value.roundToInt().coerceIn(AppConfig.MIN_CONCURRENCY, AppConfig.MAX_CONCURRENCY)
+                        if (rounded != sliderConcurrency) {
+                            sliderConcurrency = rounded
+                            customConcurrencyInput = rounded.toString()
+                            concurrencyError = null
+                        }
+                    },
+                    onValueChangeFinished = {
+                        if (parallelMode && sliderConcurrency != maxConcurrency) {
+                            applyConcurrency(sliderConcurrency)
+                        }
+                    }
+                )
 
                 V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CONCURRENCY_PRESETS.forEach { preset ->
                         V19ToggleChip(
                             label = "$preset",
-                            selected = maxConcurrency == preset,
+                            selected = sliderConcurrency == preset,
                             t = t,
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = {
@@ -271,7 +286,7 @@ internal fun SettingsAdvancedSegment(
                 }
             }
 
-            if (maxConcurrency > 20) {
+            if (sliderConcurrency > 20) {
                 Spacer(Modifier.height(8.dp))
                 V19WarnBanner(
                     text = "并发数 > 20 可能触发模型厂商 API 限流 (HTTP 429)",

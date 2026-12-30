@@ -1,6 +1,7 @@
 package com.hwb.aianswerer.providers
 
 import android.content.SharedPreferences
+import com.hwb.aianswerer.config.ConfigRevision
 import com.tencent.mmkv.MMKV
 import io.mockk.mockk
 import org.junit.After
@@ -96,14 +97,19 @@ class ProviderStorageApiKeyCacheTest {
     }
 
     @Test
-    fun `clearAll 同时清空缓存与底层存储`() {
+    fun `clearAll 同时清空缓存与底层存储并递增 ConfigRevision`() {
         ProviderStorage.saveUserApiKey("p", "sk-old")
         assertEquals("sk-old", ProviderStorage.getUserApiKey("p"))
+        val revBefore = ConfigRevision.current
 
         ProviderStorage.clearAll()
 
         assertFalse(prefs.contains(keyOf("p")))
         assertEquals("", ProviderStorage.getUserApiKey("p"))
+        assertTrue(
+            "clearAll() 应递增 ConfigRevision.current (before=$revBefore, after=${ConfigRevision.current})",
+            ConfigRevision.current > revBefore
+        )
     }
 
     @Test

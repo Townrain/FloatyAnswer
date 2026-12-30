@@ -81,8 +81,8 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable private fun SettingsDarkPreview() { Themed(DH) { SettingsPage(it) } }
 
 private enum class SettingsSegment(val label: String, private val baseBlockCount: Int) {
-    FLOAT("悬浮窗", 4),
     OUTPUT("呈现", 2),
+    FLOAT("悬浮窗", 4),
     THEME("外观", 1),
     ADVANCED("进阶", 4);
 
@@ -107,7 +107,7 @@ fun SettingsPage(
     val actionScope = rememberCoroutineScope()
     val supportsPredictiveBack = isPreview || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
-    var activeSegment by rememberSaveable { mutableStateOf(SettingsSegment.FLOAT) }
+    var activeSegment by rememberSaveable { mutableStateOf(SettingsSegment.OUTPUT) }
     // 设置页区块是少量大卡片：单独用更慢、错峰更大的 Gentle 节奏，逐张从容落位。
     val subTabAnim = rememberSubTabEntranceState(SubTabEntranceSpec.Gentle)
     var toastMsg by remember { mutableStateOf<String?>(null) }
