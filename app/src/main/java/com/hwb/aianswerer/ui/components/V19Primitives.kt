@@ -2,6 +2,7 @@ package com.hwb.aianswerer.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -10,10 +11,12 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,6 +27,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -37,10 +41,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -51,13 +54,17 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -66,40 +73,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.bottomSpecularRim
 import com.hwb.aianswerer.ui.theme.contrastOnColor
 import com.hwb.aianswerer.ui.theme.floatingPanelBorder
 import com.hwb.aianswerer.ui.theme.floatingPanelBrush
+import com.hwb.aianswerer.ui.theme.mix
 import com.hwb.aianswerer.ui.theme.topSpecularHighlight
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.sin
 
 // =============================================================================
 // Shared tonal helpers derived from Th (so every theme stays consistent)
 // =============================================================================
 
-internal fun Th.subtleSurface(): Color = when {
-    isLiquidGlass && isLight -> Color.White.copy(alpha = 0.44f)
-    isLiquidGlass -> Color.White.copy(alpha = 0.08f)
-    isLight -> Color(0xFFF0F1F4)
-    else -> Color(0xFF262629)
-}
+internal fun Th.subtleSurface(): Color =
+    mix(Color.White.copy(alpha = 0.44f), Color.White.copy(alpha = 0.08f))
 
-internal fun Th.hairlineBorder(): Color = when {
-    isLiquidGlass && isLight -> Color.White.copy(alpha = 0.72f)
-    isLiquidGlass -> Color.White.copy(alpha = 0.22f)
-    isLight -> Color.Black.copy(alpha = 0.06f)
-    else -> Color.White.copy(alpha = 0.08f)
-}
+internal fun Th.hairlineBorder(): Color =
+    mix(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.22f))
 
-internal fun Th.solidCardSurface(): Color = when {
-    isLiquidGlass && isLight -> Color(0xEBFFFFFF)
-    isLiquidGlass -> Color(0xEB152338)
-    isLight -> Color.White
-    else -> gt
-}
+internal fun Th.solidCardSurface(): Color =
+    mix(Color(0xEBFFFFFF), Color(0xEB152338))
 
 internal fun Th.warnColor(): Color = ac
 
@@ -121,13 +119,13 @@ private fun Modifier.v19CardChrome(
     }
 
     if (t.isLiquidGlass) {
-        val shadowTint = if (t.isLight) Color(0xFF1D3557).copy(alpha = 0.20f) else Color.Black.copy(alpha = 0.42f)
+        val shadowTint = t.mix(Color(0xFF1D3557).copy(alpha = 0.20f), Color.Black.copy(alpha = 0.42f))
         val effectiveBorder = borderColor ?: t.gb
         val topSpec = t.topSpecularHighlight()
         val botSpec = t.bottomSpecularRim()
         return this
             .shadow(
-                elevation = if (t.isLight) 10.dp else 12.dp,
+                elevation = androidx.compose.ui.unit.lerp(10.dp, 12.dp, t.lightMix.coerceIn(0f, 1f)),
                 shape = shape,
                 ambientColor = shadowTint,
                 spotColor = shadowTint
@@ -348,10 +346,10 @@ internal fun <T> V19SegmentedBar(
     val innerShape = RoundedCornerShape(if (compact) 8.dp else 9.dp)
     val pad = if (compact) 2.5.dp else 3.dp
     val indicatorColor = when {
-        usePrimaryContainer && t.isLiquidGlass -> if (t.isLight) Color(0xD8FFFFFF) else Color(0xCC1E385D)
+        usePrimaryContainer && t.isLiquidGlass -> t.mix(Color(0xD8FFFFFF), Color(0xCC1E385D))
         usePrimaryContainer -> t.pc
-        t.isLiquidGlass -> if (t.isLight) Color(0xE0FFFFFF) else Color(0xCC1B2E4B)
-        else -> if (t.isLight) Color.White else Color(0xFF3A3A3D)
+        t.isLiquidGlass -> t.mix(Color(0xE0FFFFFF), Color(0xCC1B2E4B))
+        else -> t.mix(Color.White, Color(0xFF3A3A3D))
     }
     val trackBorderMod = if (t.isLiquidGlass) {
         Modifier.border(1.dp, t.hairlineBorder(), outerShape)
@@ -378,8 +376,7 @@ internal fun <T> V19SegmentedBar(
         )
         if (rowHeightPx > 0) {
             val thumbBorderColor = when {
-                t.isLiquidGlass && t.isLight -> Color.White.copy(alpha = 0.92f)
-                t.isLiquidGlass -> Color.White.copy(alpha = 0.28f)
+                t.isLiquidGlass -> t.mix(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.28f))
                 usePrimaryContainer -> t.p.copy(alpha = 0.35f)
                 else -> Color.Transparent
             }
@@ -410,11 +407,13 @@ internal fun <T> V19SegmentedBar(
         ) {
             options.forEach { opt ->
                 val isSelected = opt.value == selected
-                val labelColor by animateColorAsState(
-                    targetValue = if (isSelected) t.p else t.osv,
+                // 选中进度单独做 180ms 过渡，颜色端点直接取正在渐变的主题色，避免颜色 tween 追主题动画而滞后
+                val selectedMix by animateFloatAsState(
+                    targetValue = if (isSelected) 1f else 0f,
                     animationSpec = tween(180),
-                    label = "v19SegColor"
+                    label = "v19SegSelectedMix"
                 )
+                val labelColor = lerp(t.osv, t.p, selectedMix)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -480,21 +479,15 @@ internal fun V19ToggleChip(
     modifier: Modifier = Modifier,
     leadingDot: Boolean = false
 ) {
-    val bg by animateColorAsState(
-        targetValue = if (selected) t.pc else t.subtleSurface(),
+    // 选中进度单独过渡，颜色端点取渐变中的主题色，避免颜色 tween 追主题动画而滞后
+    val selectedMix by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
         animationSpec = tween(180),
-        label = "v19ChipBg"
+        label = "v19ChipSelectedMix"
     )
-    val border by animateColorAsState(
-        targetValue = if (selected) t.p else t.hairlineBorder(),
-        animationSpec = tween(180),
-        label = "v19ChipBorder"
-    )
-    val fg by animateColorAsState(
-        targetValue = if (selected) t.opc else t.ob,
-        animationSpec = tween(180),
-        label = "v19ChipFg"
-    )
+    val bg = lerp(t.subtleSurface(), t.pc, selectedMix)
+    val border = lerp(t.hairlineBorder(), t.p, selectedMix)
+    val fg = lerp(t.ob, t.opc, selectedMix)
     val shape = RoundedCornerShape(10.dp)
     Row(
         modifier
@@ -618,9 +611,16 @@ internal fun V19SelectionTile(
 }
 
 // =============================================================================
-// Switch (Compact, Theme-Aligned)
+// Switch — Gooey 液态动效（全应用所有开关共用此实现）
 // =============================================================================
 
+/**
+ * 液态跟手开关，参照 gooey-switch 动效：
+ * - 拇指由带轻微回弹的 spring 驱动（dampingRatio 0.56），切换时有「甩过去再回弹」的果冻感；
+ * - 行程中拇指横向拉长、纵向略压扁（squash & stretch）；
+ * - 出发侧拖出一条向拇指收细的「液桥」尾巴，到站即消失，形成 gooey 粘连感；
+ * - 轨道颜色 tween 在 t.to 与 t.p 之间过渡；触控热区仍为 52×48dp，视觉轨道 52×32dp。
+ */
 @Composable
 internal fun V19Switch(
     checked: Boolean,
@@ -628,21 +628,90 @@ internal fun V19Switch(
     onCheckedChange: (Boolean) -> Unit,
     enabled: Boolean = true
 ) {
-    Switch(
-        checked = checked,
-        onCheckedChange = onCheckedChange,
-        enabled = enabled,
-        colors = SwitchDefaults.colors(
-            checkedThumbColor = t.w,
-            checkedTrackColor = t.p,
-            uncheckedThumbColor = t.w,
-            uncheckedTrackColor = t.to,
-            checkedBorderColor = Color.Transparent,
-            uncheckedBorderColor = Color.Transparent,
-            disabledCheckedTrackColor = t.p.copy(alpha = 0.35f),
-            disabledUncheckedTrackColor = t.to.copy(alpha = 0.45f)
-        )
+    // 轨道色 = t.to ↔ t.p 之间按开关进度插值：两端颜色随主题渐变，进度随开关 220ms 过渡，
+    // 不再用颜色 tween 去追每帧都在变的主题色（否则切主题时轨道比背景慢半拍）
+    val checkedMix by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = tween(220),
+        label = "v19SwitchTrackMix"
     )
+    val trackColor = lerp(t.to, t.p, checkedMix)
+    // 0 = 关，1 = 开；首次组合直接落在目标值，之后每次切换都走 spring
+    val progress = remember { Animatable(if (checked) 1f else 0f) }
+    LaunchedEffect(checked) {
+        progress.animateTo(
+            targetValue = if (checked) 1f else 0f,
+            animationSpec = spring(dampingRatio = 0.56f, stiffness = 360f)
+        )
+    }
+    val thumbColor = t.w
+    val interaction = remember { MutableInteractionSource() }
+
+    Box(
+        Modifier
+            .size(width = 52.dp, height = 48.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                interactionSource = interaction,
+                indication = null,
+                onValueChange = onCheckedChange
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.size(width = 52.dp, height = 32.dp)) {
+            val w = size.width
+            val h = size.height
+            // ── 轨道 ──
+            drawRoundRect(color = trackColor, cornerRadius = CornerRadius(h / 2f))
+
+            // ── 拇指几何 ──
+            val thumbD = 24.dp.toPx()
+            val pad = 4.dp.toPx()
+            val startX = pad + thumbD / 2f
+            val endX = w - pad - thumbD / 2f
+            val cy = h / 2f
+            val raw = progress.value
+            val p = raw.coerceIn(0f, 1f)
+            val cx = (startX + (endX - startX) * raw).coerceIn(startX, endX)
+
+            // ── 果冻拉伸：行程中横向拉长、纵向略压扁 ──
+            val jelly = sin(PI * p).toFloat().coerceAtLeast(0f)
+            val sx = 1f + 0.42f * jelly
+            val sy = 1f - 0.12f * jelly
+
+            // ── Gooey 液桥：出发侧的拖尾跟随拇指收细并缩短，避免末尾残留细线 ──
+            val tailRatio = (if (checked) 1f - p else p).coerceIn(0f, 1f)
+            val tailH = thumbD * tailRatio.toDouble().pow(0.65).toFloat()
+            if (tailH > 1.dp.toPx()) {
+                // 拖尾的固定端随行程向拇指靠拢：尾巴长度与粗细同步衰减到 0
+                val keep = (tailH / thumbD).coerceIn(0f, 1f)
+                val originX = if (checked) startX else endX
+                val anchorX = originX + (cx - originX) * (1f - keep)
+                val bridgeLen = abs(cx - anchorX)
+                if (bridgeLen > 0.5f) {
+                    val half = tailH / 2f
+                    drawRoundRect(
+                        color = thumbColor,
+                        topLeft = Offset(kotlin.math.min(anchorX, cx) - half, cy - half),
+                        size = Size(bridgeLen + tailH, tailH),
+                        cornerRadius = CornerRadius(half)
+                    )
+                }
+            }
+
+            // ── 拇指（可拉伸的椭圆，与液桥同色融合） ──
+            val th = thumbD * sy
+            val tw = thumbD * sx
+            drawOval(
+                color = thumbColor,
+                topLeft = Offset(cx - tw / 2f, cy - th / 2f),
+                size = Size(tw, th)
+            )
+        }
+    }
 }
 
 // =============================================================================
@@ -825,73 +894,12 @@ internal fun V19SheetDialog(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = Color.Transparent,
-                tonalElevation = 0.dp,
-                shadowElevation = 18.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(t.floatingPanelBrush())
-                    .border(1.dp, t.floatingPanelBorder(), RoundedCornerShape(24.dp))
-            ) {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Box(
-                        Modifier
-                            .align(Alignment.CenterHorizontally)
-                            .width(38.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(t.ob.copy(alpha = 0.18f))
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = title,
-                            style = DW.TitleMedium.copy(color = t.ob, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        )
-                        Box(
-                            Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(t.subtleSurface())
-                                .clickable(onClick = onDismiss),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text("✕", style = DW.LabelSmall.copy(color = t.osv))
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Column(
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 420.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        content()
-                    }
-                }
-            }
-        }
-    }
+    // 与「模型」「扩展」标签页自定义添加的浮岛抽屉共用同一实现：
+    // spring 上滑入场、跟手下拉关闭、遮罩与抽屉联动淡入淡出，全部复用 IosBottomSheet。
+    IosBottomSheet(
+        title = title,
+        t = t,
+        onDismiss = onDismiss,
+        content = content
+    )
 }

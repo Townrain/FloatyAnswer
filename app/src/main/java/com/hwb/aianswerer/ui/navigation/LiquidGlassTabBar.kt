@@ -59,6 +59,7 @@ import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.mix
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
@@ -104,14 +105,12 @@ internal fun LiquidGlassTabBar(
     val isLightTheme = t.isLight
     val accentColor = t.p
     val containerColor = when {
-        t.isLiquidGlass && isLightTheme -> Color.White.copy(alpha = 0.56f)
-        t.isLiquidGlass -> Color(0xFF0E1A2E).copy(alpha = 0.54f)
+        t.isLiquidGlass -> t.mix(Color.White.copy(alpha = 0.56f), Color(0xFF0E1A2E).copy(alpha = 0.54f))
         isLightTheme -> Color(0xFFFAFAFA).copy(alpha = 0.62f)
         else -> Color(0xFF18181A).copy(alpha = 0.68f)
     }
     val pillIndicatorRestColor = when {
-        t.isLiquidGlass && isLightTheme -> t.p.copy(alpha = 0.13f)
-        t.isLiquidGlass -> Color.White.copy(alpha = 0.14f)
+        t.isLiquidGlass -> t.mix(t.p.copy(alpha = 0.13f), Color.White.copy(alpha = 0.14f))
         isLightTheme -> Color.Black.copy(alpha = 0.07f)
         else -> Color.White.copy(alpha = 0.12f)
     }

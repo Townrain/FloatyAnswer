@@ -34,7 +34,7 @@ import com.hwb.aianswerer.mcp.McpTransport
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
-import com.hwb.aianswerer.ui.components.V19SheetDialog
+import com.hwb.aianswerer.ui.components.IosBottomSheet
 import com.hwb.aianswerer.ui.components.V19Switch
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.subtleSurface
@@ -94,7 +94,7 @@ internal fun AddMcpServerSheet(
     var token by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    V19SheetDialog(
+    IosBottomSheet(
         title = "添加自定义 MCP Server",
         t = t,
         onDismiss = onDismiss

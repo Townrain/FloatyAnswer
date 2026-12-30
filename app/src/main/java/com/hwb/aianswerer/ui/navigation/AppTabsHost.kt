@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -106,7 +107,12 @@ internal fun AppTabsHost(
     selectedTab: AppTab,
     onSelectTab: (AppTab) -> Unit,
     coveredByDetail: Boolean = false,
-    content: @Composable (tab: AppTab, bottomInset: Dp) -> Unit
+    /**
+     * 非活动页面使用的静止调色板（通常是目标主题）。主题过渡期间只有当前可见页拿到逐帧渐变的 [t]，
+     * 其余常驻页保持这个稳定值，避免整棵页面树每帧重组导致掉帧。
+     */
+    restingTheme: Th = t,
+    content: @Composable (tab: AppTab, bottomInset: Dp, pageTheme: Th) -> Unit
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
@@ -137,8 +143,8 @@ internal fun AppTabsHost(
         }
     }
     // 稳定 lambda：页面不因 AppTabsHost 每次重组拿到新 content 实例而一起重组。
-    val stableContent: @Composable (AppTab, Dp) -> Unit = remember {
-        { tab, inset -> contentState.value(tab, inset) }
+    val stableContent: @Composable (AppTab, Dp, Th) -> Unit = remember {
+        { tab, inset, pageTheme -> contentState.value(tab, inset, pageTheme) }
     }
 
     // 外部 selectedTab 变化（返回键、对话框跳转、状态恢复）也走同一状态机。
@@ -234,6 +240,8 @@ internal fun AppTabsHost(
             constraints.maxHeight.toFloat().coerceAtLeast(1f)
         )
         val drawBackdropBg = rememberThemeBackdropDrawer(t)
+        // 用稳定的 State 传给各页，主题渐变期间底板绘制器每帧更换也不会让非活动页跟着重组
+        val drawBackdropBgState = rememberUpdatedState(drawBackdropBg)
 
         val stageWidthPx = constraints.maxWidth.toFloat()
         Box(Modifier.fillMaxSize()) {
@@ -252,6 +260,7 @@ internal fun AppTabsHost(
                                 val active = tab == selectedTab && tab == transition.currentTab
                                 TabPage(
                                     tab = tab,
+                                    t = if (active) t else restingTheme,
                                     active = active,
                                     pageInteractive = active && !coveredByDetail,
                                     isTarget = tab == transition.currentTab,
@@ -259,7 +268,7 @@ internal fun AppTabsHost(
                                         (!renderedOnce[0] && tab == selectedTab),
                                     topCaptureBounds = topCaptureBounds,
                                     stageSize = stageSize,
-                                    drawBackdropBg = drawBackdropBg,
+                                    drawBackdropBg = drawBackdropBgState,
                                     transition = transition,
                                     widthPx = stageWidthPx,
                                     bottomInset = bottomInset,
@@ -304,24 +313,25 @@ internal fun AppTabsHost(
 @Composable
 private fun TabPage(
     tab: AppTab,
+    t: Th,
     active: Boolean,
     pageInteractive: Boolean,
     isTarget: Boolean,
     initialEntranceCompleted: Boolean,
     topCaptureBounds: IntRect?,
     stageSize: Size,
-    drawBackdropBg: DrawScope.(Size) -> Unit,
+    drawBackdropBg: State<DrawScope.(Size) -> Unit>,
     transition: TabTransitionState,
     widthPx: Float,
     bottomInset: Dp,
     saveableStateHolder: SaveableStateHolder,
-    content: @Composable (tab: AppTab, bottomInset: Dp) -> Unit
+    content: @Composable (tab: AppTab, bottomInset: Dp, pageTheme: Th) -> Unit
 ) {
     val topCaptureLayer = rememberGraphicsLayer().apply {
         compositingStrategy = CompositingStrategy.Offscreen
         clip = true
     }
-    val drawBgState = rememberUpdatedState(drawBackdropBg)
+    val drawBgState = drawBackdropBg
     val stageSizeState = rememberUpdatedState(stageSize)
     val topBackdropOnDraw = remember {
         // 标签模式下页面根节点是透明的：采集层里必须先补画主题背景（纯色或同相位流体光场）
@@ -393,7 +403,7 @@ private fun TabPage(
             LocalTopBarBackdrop provides topBackdrop
         ) {
             saveableStateHolder.SaveableStateProvider(tab.name) {
-                content(tab, bottomInset)
+                content(tab, bottomInset, t)
             }
         }
     }
@@ -407,7 +417,7 @@ private fun TabPage(
 private fun AppTabsHostPreview() {
     Themed(LH) { t ->
         var selected by remember { mutableStateOf(AppTab.HOME) }
-        AppTabsHost(t, selected, { selected = it }) { tab, bottomInset ->
+        AppTabsHost(t, selected, { selected = it }) { tab, bottomInset, _ ->
             Column(
                 Modifier.fillMaxSize().padding(
                     start = 24.dp, end = 24.dp, top = 72.dp, bottom = bottomInset

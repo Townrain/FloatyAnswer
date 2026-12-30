@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -45,19 +46,28 @@ data class Th(
     val gt: Color, val gb: Color, val gdp: Color,
     val ht: Color, val hdp: Color,
     val ac: Color, val ua: Color, val ual: Color, val to: Color, val err: Color, val w: Color,
-    val isLight: Boolean
+    val isLight: Boolean,
+    /**
+     * 深浅色过渡进度：1 = 浅色，0 = 深色。
+     * 切换外观时由 [ThemeManager.getCurrentTheme] 连续插值，所有 isLight 硬分支请改用 [mix] 取色，
+     * 这样过渡过程中不会在某一帧突然跳色。
+     */
+    val lightMix: Float = if (isLight) 1f else 0f
 ) {
     val isMiuix: Boolean get() = false
     val isLiquidGlass: Boolean get() = true
 }
 
+/** 按当前过渡进度在浅色/深色取色之间插值 */
+fun Th.mix(light: Color, dark: Color): Color = lerp(dark, light, lightMix)
+
 /** 悬浮窗 / 模态弹窗的高对比不透明底板顶色（跨第三方浅/深色应用保持清晰可读） */
 fun Th.floatingPanelTop(): Color =
-    if (isLight) Color(0xF5F4F8FD) else Color(0xF2101B2E)
+    mix(Color(0xF5F4F8FD), Color(0xF2101B2E))
 
 /** 悬浮窗 / 模态弹窗的高对比不透明底板底色 */
 fun Th.floatingPanelBottom(): Color =
-    if (isLight) Color(0xF0E8F1FC) else Color(0xF00B1424)
+    mix(Color(0xF0E8F1FC), Color(0xF00B1424))
 
 /** 悬浮窗 / 模态弹窗的高对比背景笔刷 */
 fun Th.floatingPanelBrush(): Brush = Brush.verticalGradient(
@@ -67,15 +77,15 @@ fun Th.floatingPanelBrush(): Brush = Brush.verticalGradient(
 
 /** 悬浮窗 / 模态弹窗边框色 */
 fun Th.floatingPanelBorder(): Color =
-    if (isLight) Color(0xD8FFFFFF) else Color(0x45FFFFFF)
+    mix(Color(0xD8FFFFFF), Color(0x45FFFFFF))
 
 /** Liquid Glass 卡片顶边 1px 镜面高光色 */
 fun Th.topSpecularHighlight(): Color =
-    if (isLight) Color(0xF2FFFFFF) else Color(0x4AFFFFFF)
+    mix(Color(0xF2FFFFFF), Color(0x4AFFFFFF))
 
 /** Liquid Glass 卡片底边微弱内反光色 */
 fun Th.bottomSpecularRim(): Color =
-    if (isLight) Color(0x59FFFFFF) else Color(0x1AFFFFFF)
+    mix(Color(0x59FFFFFF), Color(0x1AFFFFFF))
 
 val LH by lazy { ThemePresets.LiquidGlassLight }
 

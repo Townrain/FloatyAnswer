@@ -2,7 +2,7 @@ package com.hwb.aianswerer.ui.navigation
 
 import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -15,7 +15,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
  * AppTabsHost 为每个常驻页面提供该值；独立预览没有 Host 时默认为 true。
  * 页面可据此在失活时收起下拉菜单、弹窗等瞬态浮层，并刷新外部配置。
  */
-internal val LocalTabPageActive = staticCompositionLocalOf { true }
+internal val LocalTabPageActive = compositionLocalOf { true }
 
 /**
  * 非活动常驻页的无障碍 / 键盘焦点隔离。

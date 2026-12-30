@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.providers.CustomModelConfig
+import com.hwb.aianswerer.ui.components.IosBottomSheet
 import com.hwb.aianswerer.providers.ModelCapacityFormat
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
@@ -184,24 +185,12 @@ internal fun AddCustomProviderDialog(
     var selectedType by remember { mutableStateOf(ModelProviderType.OPENAI) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+    IosBottomSheet(
+        title = "新增自定义厂商",
+        subtitle = "支持添加多个自定义中转站、私有部署或本地模型端点",
+        t = t,
+        onDismiss = onDismiss
     ) {
-        Box(
-            Modifier.align(Alignment.Center).padding(horizontal = 22.dp)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
-        ) {
-            Column(
-                Modifier.clip(RoundedCornerShape(24.dp))
-                    .background(t.floatingPanelBrush())
-                    .border(1.dp, t.floatingPanelBorder(), RoundedCornerShape(24.dp))
-                    .padding(22.dp)
-            ) {
-                Text("新增自定义厂商", style = DW.TitleMedium.copy(color = t.ob))
-                Spacer(Modifier.height(4.dp))
-                Text("支持添加多个自定义中转站、私有部署或本地模型端点", style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp))
-                Spacer(Modifier.height(14.dp))
 
                 CompactTextField(t, "厂商名称（必填）", "如 公司内部网关 / 自建 vLLM", name) { name = it; errorMsg = null }
                 Spacer(Modifier.height(10.dp))
@@ -247,7 +236,5 @@ internal fun AddCustomProviderDialog(
                         contentAlignment = Alignment.Center
                     ) { Text("创建厂商", style = DW.LabelLarge.copy(color = Color.White)) }
                 }
-            }
-        }
     }
 }

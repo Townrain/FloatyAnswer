@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -40,8 +39,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -63,7 +62,9 @@ import com.hwb.aianswerer.providers.ProviderConfigResolver
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.providers.ProviderSyncManager
 import com.hwb.aianswerer.ui.components.BadgeTone
+import com.hwb.aianswerer.ui.components.BouncySearchInput
 import com.hwb.aianswerer.ui.components.SegmentOption
+import com.hwb.aianswerer.ui.components.dismissSearchOutside
 import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
@@ -145,6 +146,7 @@ fun ModelsTabPage(
     val isPreview = LocalInspectionMode.current
     val scope = rememberCoroutineScope()
     val pageActive = LocalTabPageActive.current
+    val focusManager = LocalFocusManager.current
     val handledRevision = remember { mutableIntStateOf(-1) }
 
     val providers = remember {
@@ -159,6 +161,8 @@ fun ModelsTabPage(
     }
     var catalogSync by remember { mutableStateOf<CatalogSyncState>(CatalogSyncState.Idle) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    // 错误态是一次性的交互反馈：不随页面保存恢复，离开页面或点空白处即复位
+    var searchInvalid by remember { mutableStateOf(false) }
     var scopeFilter by rememberSaveable {
         mutableStateOf(
             if (providers.any { it.enabled }) ModelsScope.ENABLED else ModelsScope.CATALOG
@@ -209,6 +213,9 @@ fun ModelsTabPage(
         if (!pageActive) {
             routeSheet = null
             showAddProviderDialog = false
+            // 切走标签页 / 进入二级页等同于点按搜索框外部：收起等待输入与空值错误状态
+            searchInvalid = false
+            focusManager.clearFocus()
             return@LaunchedEffect
         }
         if (isPreview) return@LaunchedEffect
@@ -281,7 +288,15 @@ fun ModelsTabPage(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            // 点击搜索框以外的空白处：取消聚焦（等待输入态）并复位空值错误态
+            .dismissSearchOutside {
+                focusManager.clearFocus()
+                searchInvalid = false
+            }
+    ) {
         PageBackground(topBackdrop, t)
         Box(Modifier.fillMaxSize().layerBackdropIfNotNull(topBackdrop)) {
             LazyColumn(
@@ -418,47 +433,14 @@ fun ModelsTabPage(
                             t = t,
                             onSelect = { scopeFilter = it }
                         )
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(13.dp))
-                                .background(t.gt)
-                                .border(1.dp, t.hairlineBorder(), RoundedCornerShape(13.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(LocalIcons.Search, contentDescription = "搜索", tint = t.osv, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Box(Modifier.weight(1f)) {
-                                if (searchQuery.isEmpty()) {
-                                    Text(
-                                        "搜索厂商名称或模型 ID...",
-                                        style = DW.BodySmall.copy(color = t.osv.copy(alpha = 0.65f), fontSize = 12.5.sp)
-                                    )
-                                }
-                                BasicTextField(
-                                    value = searchQuery,
-                                    onValueChange = { searchQuery = it },
-                                    singleLine = true,
-                                    textStyle = DW.BodySmall.copy(color = t.ob, fontSize = 12.5.sp),
-                                    cursorBrush = SolidColor(t.p),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                            if (searchQuery.isNotEmpty()) {
-                                Spacer(Modifier.width(6.dp))
-                                Box(
-                                    Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(t.subtleSurface())
-                                        .clickable { searchQuery = "" },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text("✕", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
-                                }
-                            }
-                        }
+                        BouncySearchInput(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "搜索厂商名称或模型 ID...",
+                            t = t,
+                            invalid = searchInvalid,
+                            onInvalidChange = { searchInvalid = it }
+                        )
                     }
                 }
 

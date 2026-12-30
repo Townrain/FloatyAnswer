@@ -183,6 +183,8 @@ class MainActivity : BaseActivity() {
 
         setContent {
             val t = sandboxTheme()
+            // 静止的目标调色板：主题过渡期间只让当前可见页逐帧渐变，其余常驻页保持最终配色不跟着重组
+            val restingT = ThemeManager.getTargetTheme()
             // 深浅色外观实时切换时同步更新系统状态栏与导航栏图标明暗
             DisposableEffect(t.isLight) {
                 enableEdgeToEdge(
@@ -210,10 +212,14 @@ class MainActivity : BaseActivity() {
             }
             CompositionLocalProvider(LocalIsDarkMode provides !t.isLight) {
                 Box(Modifier.fillMaxSize()) {
-                AppTabsHost(t, appTab, { onAppTabSelected(it) }, coveredByDetail = tabsCovered) { tab, bottomInset ->
+                AppTabsHost(
+                    t, appTab, { onAppTabSelected(it) },
+                    coveredByDetail = tabsCovered,
+                    restingTheme = restingT
+                ) { tab, bottomInset, pageT ->
                     when (tab) {
                         AppTab.HOME -> HomePage(
-                            t = t,
+                            t = pageT,
                             onStartClick = { checkAndRequestPermissions() },
                             isAnswerModeActive = isAnswerModeActive,
                             onStopClick = { showStopConfirmDialog = true },
@@ -222,14 +228,14 @@ class MainActivity : BaseActivity() {
                             modeSyncVersion = modeSyncVersion
                         )
                         AppTab.MODELS -> ModelsTabPage(
-                            t = t,
+                            t = pageT,
                             onOpenProviderDetail = { id ->
                                 activeSubpage = MainSubpage.ProviderDetail(id)
                             },
                             bottomInset = bottomInset
                         )
                         AppTab.EXTENSIONS -> ExtensionsPage(
-                            t = t,
+                            t = pageT,
                             onOpenSearchDetail = { id ->
                                 activeSubpage = MainSubpage.SearchDetail(id)
                             },
@@ -239,7 +245,7 @@ class MainActivity : BaseActivity() {
                             bottomInset = bottomInset
                         )
                         AppTab.SETTINGS -> SettingsPage(
-                            t = t,
+                            t = pageT,
                             onExportLogs = { exportLogsForShare() },
                             onOpenAbout = { activeSubpage = MainSubpage.About },
                             onLanguageChanged = { recreate() },

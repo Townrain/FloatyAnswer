@@ -1,0 +1,196 @@
+package com.hwb.aianswerer.ui.pages.settings
+
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.hwb.aianswerer.ui.theme.DH
+import com.hwb.aianswerer.ui.theme.LH
+import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.mix
+
+// =============================================================================
+// Previews
+// =============================================================================
+@Preview(showBackground = true, backgroundColor = 0xFFEBF1F7, widthDp = 120, heightDp = 62, name = "关于入口 方案A — Light")
+@Composable
+private fun AboutEntryLightPreview() {
+    Themed(LH) { t ->
+        Box(Modifier.background(t.bg2).padding(12.dp)) { AboutEntryButton(t = t, onClick = {}) }
+    }
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF0D1B30, widthDp = 120, heightDp = 62, name = "关于入口 方案A — Dark")
+@Composable
+private fun AboutEntryDarkPreview() {
+    Themed(DH) { t ->
+        Box(Modifier.background(t.bg2).padding(12.dp)) { AboutEntryButton(t = t, onClick = {}) }
+    }
+}
+
+// =============================================================================
+// 方案 A「光学 i」— 设置页顶栏「关于」入口
+//
+// 设计稿见 demo/settings-about-entry-demo.html：
+//  · 容器：34dp 圆形，155° 光学玻璃渐变（亮：白 → 浅主题蓝；暗：主题蓝薄雾 → 墨蓝晶玻）
+//  · 描边：1dp 主题蓝细环（亮 34% / 暗 48%）+ 内顶镜面高光弧 + 内底微暗弧
+//  · 投影：彩色柔光，静止 4dp，按下收缩到 2dp
+//  · 图形：19dp 自绘双色圆头 i（圆点亮蓝 / 竖笔主题蓝；暗色为白 / 浅天蓝），去掉"圆里套圆"
+//  · 按压：scale 0.92 弹簧回弹，不叠加全局 Indication 光晕
+// =============================================================================
+@Composable
+internal fun AboutEntryButton(
+    t: Th,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "关于 FloatyAnswer"
+) {
+    // 全部按 lightMix 连续取色，深浅色过渡时按钮不会在某一帧跳色
+    val fillTop = t.mix(Color(0xFFFFFFFF), Color(0x755CA0FA))
+    val fillMid = t.mix(Color(0xFFEAF3FF), Color(0xC724487A))
+    val fillEnd = t.mix(Color(0xFFCFE3FF), Color(0xEB0D1C38))
+    val rim = t.mix(Color(0x57156CDD), Color(0x7A7CC0FF))
+    val topHighlight = t.mix(Color(0xF5FFFFFF), Color(0x57FFFFFF))
+    val bottomShade = t.mix(Color(0x1F156CDD), Color(0x47000000))
+    val dotColor = t.mix(Color(0xFF2F86F5), Color(0xFFFFFFFF))
+    val stemColor = t.mix(Color(0xFF1160CC), Color(0xFF9AD3FF))
+    val glow = t.mix(Color(0x3D156CDD), Color(0x85165CC4))
+    val glowPressed = t.mix(Color(0x29156CDD), Color(0x5C165CC4))
+
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 900f),
+        label = "aboutEntryScale"
+    )
+    val elevation by animateDpAsState(
+        targetValue = if (pressed) 2.dp else 4.dp,
+        animationSpec = tween(durationMillis = 160),
+        label = "aboutEntryElevation"
+    )
+
+    Box(
+        modifier
+            .size(34.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = elevation,
+                shape = CircleShape,
+                ambientColor = if (pressed) glowPressed else glow,
+                spotColor = if (pressed) glowPressed else glow,
+                clip = false
+            )
+            .clip(CircleShape)
+            .drawBehind {
+                val w = size.width
+                val h = size.height
+                val c = center
+                // 155° 光学玻璃渐变：起点偏上、终点偏下，中点落在圆心
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colorStops = arrayOf(0f to fillTop, 0.52f to fillMid, 1f to fillEnd),
+                        start = Offset(w * 0.26f, 0f),
+                        end = Offset(w * 0.74f, h)
+                    )
+                )
+                // 内顶镜面高光弧（约 200° → 340°）
+                val hiR = w / 2f - 1.6.dp.toPx()
+                drawArc(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, topHighlight, Color.Transparent),
+                        startX = 0f,
+                        endX = w
+                    ),
+                    startAngle = 200f,
+                    sweepAngle = 140f,
+                    useCenter = false,
+                    topLeft = Offset(c.x - hiR, c.y - hiR),
+                    size = Size(hiR * 2f, hiR * 2f),
+                    style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
+                )
+                // 内底微暗弧（约 25° → 155°），托住玻璃厚度
+                val loR = w / 2f - 1.4.dp.toPx()
+                drawArc(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, bottomShade, Color.Transparent),
+                        startX = 0f,
+                        endX = w
+                    ),
+                    startAngle = 25f,
+                    sweepAngle = 130f,
+                    useCenter = false,
+                    topLeft = Offset(c.x - loR, c.y - loR),
+                    size = Size(loR * 2f, loR * 2f),
+                    style = Stroke(width = 1.0.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+            // 1dp 主题蓝细环（压在渐变与高光之上、图形之下）
+            .drawBehind {
+                val inset = 0.5.dp.toPx()
+                drawCircle(
+                    color = rim,
+                    radius = size.minDimension / 2f - inset,
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .semantics { this.contentDescription = contentDescription },
+        contentAlignment = Alignment.Center
+    ) {
+        // 自绘双色圆头 i（viewBox 24 → 19dp）
+        Canvas(Modifier.size(19.dp)) {
+            val s = size.minDimension / 24f
+            drawCircle(
+                color = dotColor,
+                radius = 2.65f * s,
+                center = Offset(12f * s, 5.9f * s)
+            )
+            drawRoundRect(
+                color = stemColor,
+                topLeft = Offset(9.65f * s, 10.6f * s),
+                size = Size(4.7f * s, 10f * s),
+                cornerRadius = CornerRadius(2.35f * s, 2.35f * s)
+            )
+        }
+    }
+}
