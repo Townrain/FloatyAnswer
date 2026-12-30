@@ -20,6 +20,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,11 +51,13 @@ import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.solidCardSurface
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
+import com.hwb.aianswerer.ui.navigation.LocalSubTabEntrance
 import com.hwb.aianswerer.ui.navigation.LocalTabPageActive
 import com.hwb.aianswerer.ui.navigation.LocalTopBarBackdrop
-import com.hwb.aianswerer.ui.navigation.collapsingTopBarNestedScroll
+import com.hwb.aianswerer.ui.navigation.SubTabEntranceSpec
 import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
 import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
+import com.hwb.aianswerer.ui.navigation.rememberSubTabEntranceState
 import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.pages.settings.SettingsAdvancedSegment
 import com.hwb.aianswerer.ui.pages.settings.SettingsDiagnosticsState
@@ -81,11 +84,11 @@ import kotlinx.coroutines.flow.collectLatest
 @Preview(showSystemUi = true, showBackground = true, name = "设置 v1.9 — Dark")
 @Composable private fun SettingsDarkPreview() { Themed(DH) { SettingsPage(it) } }
 
-private enum class SettingsSegment(val label: String) {
-    FLOAT("悬浮窗"),
-    OUTPUT("呈现"),
-    THEME("外观"),
-    ADVANCED("进阶")
+private enum class SettingsSegment(val label: String, val blockCount: Int) {
+    FLOAT("悬浮窗", 4),
+    OUTPUT("呈现", 2),
+    THEME("外观", 2),
+    ADVANCED("进阶", 4)
 }
 
 // =============================================================================
@@ -105,6 +108,8 @@ fun SettingsPage(
     val actionScope = rememberCoroutineScope()
 
     var activeSegment by rememberSaveable { mutableStateOf(SettingsSegment.FLOAT) }
+    // 设置页区块是少量大卡片：单独用更慢、错峰更大的 Gentle 节奏，逐张从容落位。
+    val subTabAnim = rememberSubTabEntranceState(SubTabEntranceSpec.Gentle)
     var toastMsg by remember { mutableStateOf<String?>(null) }
     val diagnostics = remember { SettingsDiagnosticsState() }
     val sandbox = remember { SettingsSandboxState() }
@@ -144,7 +149,6 @@ fun SettingsPage(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .collapsingTopBarNestedScroll(topBarState)
                     .verticalScroll(scrollState)
                     .padding(top = contentTopPadding, start = 16.dp, end = 16.dp, bottom = 36.dp + bottomInset),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -154,10 +158,15 @@ fun SettingsPage(
                     selected = activeSegment,
                     t = t,
                     usePrimaryContainer = true,
-                    onSelect = { activeSegment = it },
+                    onSelect = { segment ->
+                        // 切换分段时先同步复位入场时钟，新分段首帧即从上方开始依次滑入。
+                        if (segment != activeSegment) subTabAnim.prepare(segment.blockCount)
+                        activeSegment = segment
+                    },
                     modifier = Modifier.tabEntrance(1)
                 )
 
+                CompositionLocalProvider(LocalSubTabEntrance provides subTabAnim) {
                 when (activeSegment) {
                     SettingsSegment.FLOAT -> SettingsFloatSegment(
                         t = t,
@@ -186,6 +195,7 @@ fun SettingsPage(
                         onNotifyFloatingSettings = notifyFloatingSettings,
                         onToast = { toastMsg = it }
                     )
+                }
                 }
             }
         }

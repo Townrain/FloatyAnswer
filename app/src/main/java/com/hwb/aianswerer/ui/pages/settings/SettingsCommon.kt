@@ -25,6 +25,7 @@ import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19Switch
+import com.hwb.aianswerer.ui.navigation.excludeTabSwipe
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
 
@@ -133,6 +134,7 @@ internal fun SettingsSliderBlock(
         }
         Slider(
             value = value,
+            modifier = Modifier.excludeTabSwipe(),
             onValueChange = onValueChange,
             valueRange = range,
             steps = steps,

@@ -19,7 +19,9 @@ internal class TabSlidePlan(
     val target: AppTab,
     val direction: Int,
     val start: FloatArray,
-    val end: FloatArray
+    val end: FloatArray,
+    val swipeSettle: TabSwipeSettle? = null,
+    val swipePreview: AppTab? = null
 )
 
 /**
@@ -44,6 +46,93 @@ internal class TabTransitionState(initialTab: AppTab) {
     var progress: Float by mutableFloatStateOf(1f)
         private set
 
+    var isInteractiveDragging by mutableStateOf(false)
+        private set
+    private var dragOffset by mutableFloatStateOf(0f)
+    private var dragNeighbor by mutableStateOf<AppTab?>(null)
+    private var swipeArrival by mutableStateOf<AppTab?>(null)
+
+    fun skipSectionEntrance(tab: AppTab): Boolean =
+        tab == dragNeighbor || tab == plan?.swipePreview || tab == swipeArrival
+
+    fun wasSelectedBySwipe(tab: AppTab): Boolean = tab == swipeArrival && tab == currentTab
+
+    /** Read by the navigation capsule's graphics layer, so swipe frames skip composition. */
+    fun swipeIndicatorPosition(): Float? {
+        if (!isInteractiveDragging && plan?.swipeSettle == null) return null
+        return currentTab.ordinal - offsetOf(currentTab)
+    }
+
+    /** Start a pointer-driven transition without changing the selected tab yet. */
+    fun beginInteractiveDrag(): Boolean {
+        if (isInteractiveDragging || (plan != null && plan?.swipeSettle == null)) return false
+        val start = offsetOf(currentTab)
+        plan = null
+        isInteractiveDragging = true
+        updateInteractiveDrag(start)
+        return true
+    }
+
+    /** Update the current page in screen-width units and return the adjacent page being revealed. */
+    fun updateInteractiveDrag(offset: Float): AppTab? {
+        if (!isInteractiveDragging) return null
+        val ordinal = currentTab.ordinal
+        val minOffset = if (ordinal < AppTab.entries.lastIndex) -1f else 0f
+        val maxOffset = if (ordinal > 0) 1f else 0f
+        dragOffset = offset.coerceIn(minOffset, maxOffset)
+        dragNeighbor = when {
+            dragOffset < 0f -> AppTab.entries[ordinal + 1]
+            dragOffset > 0f -> AppTab.entries[ordinal - 1]
+            else -> null
+        }
+        return dragNeighbor
+    }
+
+    fun dragBy(delta: Float): AppTab? = updateInteractiveDrag(dragOffset + delta)
+
+    private fun clearInteractiveDrag() {
+        isInteractiveDragging = false
+        dragOffset = 0f
+        dragNeighbor = null
+    }
+
+    /** Settle from the actual drag position. Return the new selection only when changing tabs. */
+    fun settleInteractiveDrag(velocity: Float, isFling: Boolean, canceled: Boolean): AppTab? {
+        if (!isInteractiveDragging) return null
+        val origin = currentTab
+        val neighbor = dragNeighbor
+        val offset = dragOffset
+        if (neighbor == null) {
+            clearInteractiveDrag()
+            return null
+        }
+
+        val direction = if (offset < 0f) 1 else -1
+        val commit = !canceled && if (isFling) offset * velocity > 0f else abs(offset) >= 0.24f
+        val target = if (commit) neighbor else origin
+        val old = if (commit) origin else neighbor
+        val endOffset = if (commit) -direction.toFloat() else 0f
+        val start = FloatArray(AppTab.entries.size) { offsetOf(AppTab.entries[it]) }
+        val end = FloatArray(AppTab.entries.size) { index ->
+            when (AppTab.entries[index]) {
+                origin -> endOffset
+                neighbor -> endOffset + direction
+                else -> settledOffset(AppTab.entries[index])
+            }
+        }
+        val settle = TabSwipeSettle.fromRelease(offset, endOffset, if (canceled) 0f else velocity)
+
+        if (commit) {
+            directions[target.ordinal] = direction
+            swipeArrival = target
+        }
+        clearInteractiveDrag()
+        currentTab = target
+        progress = 0f
+        plan = TabSlidePlan(old, target, if (commit) direction else -direction, start, end, settle, neighbor)
+        return target.takeIf { commit }
+    }
+
     /**
      * 每个标签最近一次作为目标页时的入场方向。只更新本次目标页，退场页保持原方向，
      * 避免旧页入场尚未结束就切走时，剩余区块朝新方向折返。
@@ -58,6 +147,8 @@ internal class TabTransitionState(initialTab: AppTab) {
     fun prepare(target: AppTab, immediate: Boolean = false) {
         if (target == currentTab) return
         val old = currentTab
+        val offsets = FloatArray(AppTab.entries.size) { index -> offsetOf(AppTab.entries[index]) }
+        if (swipeArrival == target) swipeArrival = null
         val direction = if (target.ordinal > old.ordinal) 1 else -1
         val previousPlan = plan
         // 横移中途点回刚刚退场的旧页：页面滑动方向反转，但旧页区块入场可能尚未结束，
@@ -66,6 +157,7 @@ internal class TabTransitionState(initialTab: AppTab) {
             directions[target.ordinal] = direction
         }
         if (immediate) {
+            clearInteractiveDrag()
             currentTab = target
             plan = null
             progress = 1f
@@ -74,8 +166,8 @@ internal class TabTransitionState(initialTab: AppTab) {
 
         // 以“当前已选中的目标页”为退场页：它此刻可能停在半路（快速连点），
         // 新计划必须从它当前的实际位移接续，而不是从 0 重新开始。
-        val oldOffset = offsetOf(old)
-        val targetOffset = offsetOf(target)
+        val oldOffset = offsets[old.ordinal]
+        val targetOffset = offsets[target.ordinal]
         val start = FloatArray(AppTab.entries.size)
         val end = FloatArray(AppTab.entries.size)
 
@@ -92,7 +184,7 @@ internal class TabTransitionState(initialTab: AppTab) {
         }
 
         AppTab.entries.forEach { tab ->
-            val current = offsetOf(tab)
+            val current = offsets[tab.ordinal]
             start[tab.ordinal] = when {
                 tab == target -> when {
                     // 目标页本来就可见（例如切页中途点回上一页）：从当前可见位置继续。
@@ -110,6 +202,7 @@ internal class TabTransitionState(initialTab: AppTab) {
         }
 
         // 先写计划参数再挂 plan，保证读取方看到自洽的一帧。
+        clearInteractiveDrag()
         currentTab = target
         progress = 0f
         plan = TabSlidePlan(
@@ -139,6 +232,12 @@ internal class TabTransitionState(initialTab: AppTab) {
      * 其余页面直接返回常量 ±2，不会随逐帧进度失效。
      */
     fun offsetOf(tab: AppTab): Float {
+        if (isInteractiveDragging) {
+            if (tab == currentTab) return dragOffset
+            if (tab == dragNeighbor) {
+                return dragOffset + if (tab.ordinal > currentTab.ordinal) 1f else -1f
+            }
+        }
         val activePlan = plan ?: return settledOffset(tab)
         val start = activePlan.start[tab.ordinal]
         val end = activePlan.end[tab.ordinal]
@@ -147,16 +246,7 @@ internal class TabTransitionState(initialTab: AppTab) {
         return start + (end - start) * p
     }
 
-    /**
-     * 供底部浮岛采集层在绘制阶段读取：横移中订阅逐帧进度，停靠后只订阅 plan 变化，
-     * 让采集条带随页面移动逐帧重录。
-     */
-    fun backdropInvalidationKey(): Float {
-        val activePlan = plan ?: return 1f
-        return progress
-    }
-
-    val isTransitioning: Boolean get() = plan != null
+    val isTransitioning: Boolean get() = plan != null || isInteractiveDragging
 
     /**
      * 该页是否需要在布局阶段被放置。
@@ -167,6 +257,9 @@ internal class TabTransitionState(initialTab: AppTab) {
      * Tab/方向键遍历，同时释放离屏 layer、不再参与绘制。
      */
     fun isPagePlaced(tab: AppTab): Boolean {
+        if (isInteractiveDragging) {
+            return tab == currentTab || tab == dragNeighbor
+        }
         val activePlan = plan ?: return tab == currentTab
         if (tab == activePlan.old || tab == activePlan.target) return true
         val start = activePlan.start[tab.ordinal]

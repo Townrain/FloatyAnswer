@@ -59,6 +59,7 @@ import com.hwb.aianswerer.ui.components.V19StatusDot
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.solidCardSurface
 import com.hwb.aianswerer.ui.icons.LocalIcons
+import com.hwb.aianswerer.ui.navigation.subTabEntrance
 import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.pages.Sep
 import com.hwb.aianswerer.ui.theme.DW
@@ -151,7 +152,7 @@ internal fun SettingsFloatSegment(
             longPressDemoNonce = longPressDemoNonce,
             onTogglePaper = { sandbox.darkPaper = !sandbox.darkPaper },
             onTapBall = { sandbox.cardOpen = !sandbox.cardOpen },
-            modifier = Modifier.tabEntrance(2)
+            modifier = Modifier.tabEntrance(2).subTabEntrance(0)
         )
 
         // 3 Quick Presets
@@ -160,7 +161,7 @@ internal fun SettingsFloatSegment(
             (floatButtonAlpha * 100).roundToInt(),
             (floatCardAlpha * 100).roundToInt()
         )
-        V19EqualHeightRow(modifier = Modifier.tabEntrance(2)) {
+        V19EqualHeightRow(modifier = Modifier.tabEntrance(2).subTabEntrance(1)) {
             listOf(
                 Triple("stealth", "隐秘极简", "36dp · 55%"),
                 Triple("balanced", "均衡推荐", "40dp · 90%"),
@@ -224,7 +225,7 @@ internal fun SettingsFloatSegment(
             }
         }
 
-        V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(3).subTabEntrance(2)) {
             CardTitleRow("形态与通透度", t, trailingText = "UIConfig")
             SettingsSliderBlock(
                 title = "悬浮球尺寸 (32–80dp)",
@@ -276,7 +277,7 @@ internal fun SettingsFloatSegment(
             )
         }
 
-        V19Card(t = t, modifier = Modifier.tabEntrance(4)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(4).subTabEntrance(3)) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,

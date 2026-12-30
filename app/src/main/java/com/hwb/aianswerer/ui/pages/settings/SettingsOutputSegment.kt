@@ -35,6 +35,7 @@ import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SheetDialog
 import com.hwb.aianswerer.ui.components.V19ToggleChip
 import com.hwb.aianswerer.ui.components.V19WarnBanner
+import com.hwb.aianswerer.ui.navigation.subTabEntrance
 import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.pages.Sep
 import com.hwb.aianswerer.ui.pages.SheetChoiceRow
@@ -96,7 +97,7 @@ internal fun SettingsOutputSegment(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        V19Card(t = t, modifier = Modifier.tabEntrance(2)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(2).subTabEntrance(0)) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -200,7 +201,7 @@ internal fun SettingsOutputSegment(
             )
         }
 
-        V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(3).subTabEntrance(1)) {
             CardTitleRow("答案卡片内容", t, trailingText = "Window C / D")
             SettingsSwitchRow(
                 title = "自动展开详情卡 (Window D)",

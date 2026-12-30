@@ -27,8 +27,9 @@ class TabEntranceStateTest {
 
     @Test
     fun totalDurationsMatchEachPageAnimatedBlockCount() {
-        assertEquals(234, stateFor(AppTab.MODELS).totalDurationMillis)
-        assertEquals(234, stateFor(AppTab.EXTENSIONS).totalDurationMillis)
+        assertEquals(388, stateFor(AppTab.MODELS).totalDurationMillis)
+        // 扩展页 4 个入场区块：总控卡、子标签切换条、联网搜索区块、外部 MCP 区块。
+        assertEquals(256, stateFor(AppTab.EXTENSIONS).totalDurationMillis)
         assertEquals(256, stateFor(AppTab.SETTINGS).totalDurationMillis)
     }
 }

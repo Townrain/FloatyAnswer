@@ -60,6 +60,7 @@ import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.rememberThemeBackdropDrawer
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 private val TabBarHeight = 64.dp
@@ -123,6 +124,7 @@ internal fun AppTabsHost(
     // 转场状态机：所有 from/to/progress/方向写入都发生在点击回调或 LaunchedEffect 中，
     // 组合阶段只读，不在 Composable 函数体里修改状态。
     val transition = remember { TabTransitionState(selectedTab) }
+    val swipeExclusions = remember { TabSwipeExclusions() }
     val mountedTabs = remember { mutableStateListOf(selectedTab) }
     val onSelectTabState = rememberUpdatedState(onSelectTab)
     val contentState = rememberUpdatedState(content)
@@ -156,12 +158,29 @@ internal fun AppTabsHost(
             transition.finish(plan)
             return@LaunchedEffect
         }
-        animate(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = tween(TAB_SLIDE_MILLIS, easing = TabSlideEasing)
-        ) { value, _ -> transition.onProgress(value, plan) }
+        val settle = plan.swipeSettle
+        val duration = settle?.durationMillis ?: TAB_SLIDE_MILLIS
+        if (duration > 0) {
+            animate(
+                initialValue = 0f,
+                targetValue = 1f,
+                animationSpec = tween(duration, easing = settle ?: TabSlideEasing)
+            ) { value, _ -> transition.onProgress(value, plan) }
+        }
         transition.finish(plan)
+    }
+
+    // Compose neighbors outside the first drag frame when possible. Unplaced pages stay offscreen.
+    LaunchedEffect(selectedTab, inspection) {
+        if (inspection) return@LaunchedEffect
+        delay(240)
+        for (index in listOf(selectedTab.ordinal + 1, selectedTab.ordinal - 1)) {
+            val neighbor = AppTab.entries.getOrNull(index) ?: continue
+            if (neighbor in mountedTabs) continue
+            snapshotFlow { transition.isTransitioning }.first { !it }
+            if (neighbor !in mountedTabs) mountedTabs.add(neighbor)
+            delay(64)
+        }
     }
 
     // 仅当选中标签或已挂载集合变化时重建列表，避免每轮重组都 toList()。
@@ -261,6 +280,7 @@ internal fun AppTabsHost(
                                     stageSize = stageSize,
                                     drawBackdropBg = drawBackdropBg,
                                     transition = transition,
+                                    swipeExclusions = swipeExclusions,
                                     widthPx = stageWidthPx,
                                     bottomInset = bottomInset,
                                     saveableStateHolder = saveableStateHolder,
@@ -269,7 +289,15 @@ internal fun AppTabsHost(
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxSize().drawBehind { transition.backdropInvalidationKey() }
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .swipeBetweenTabs(
+                            transition = transition,
+                            exclusions = swipeExclusions,
+                            enabled = !inspection && !coveredByDetail,
+                            onReveal = { tab -> if (tab !in mountedTabs) mountedTabs.add(tab) },
+                            onCommit = { tab -> onSelectTabState.value(tab) }
+                        )
                 ) { measurables, constraints ->
                     val placeables = measurables.map { it.measure(constraints) }
                     layout(constraints.maxWidth, constraints.maxHeight) {
@@ -287,6 +315,7 @@ internal fun AppTabsHost(
                 onSelectTab = selectTab,
                 interactive = !coveredByDetail,
                 backdrop = backdrop,
+                swipeTransition = transition,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -312,6 +341,7 @@ private fun TabPage(
     stageSize: Size,
     drawBackdropBg: DrawScope.(Size) -> Unit,
     transition: TabTransitionState,
+    swipeExclusions: TabSwipeExclusions,
     widthPx: Float,
     bottomInset: Dp,
     saveableStateHolder: SaveableStateHolder,
@@ -342,7 +372,8 @@ private fun TabPage(
         TabEntranceState(
             itemCount = tab.entranceItemCount(),
             initialProgress = if (initialEntranceCompleted) 1f else 0f,
-            directionState = directionState
+            directionState = directionState,
+            skipAnimation = { transition.skipSectionEntrance(tab) }
         )
     }
     val firstActivationHandled = remember { booleanArrayOf(initialEntranceCompleted) }
@@ -352,6 +383,10 @@ private fun TabPage(
         if (!active) return@LaunchedEffect
         if (firstActivationHandled[0]) {
             firstActivationHandled[0] = false
+            return@LaunchedEffect
+        }
+        if (transition.skipSectionEntrance(tab)) {
+            entrance.clock.snapTo(1f)
             return@LaunchedEffect
         }
         val current = entrance.clock.value
@@ -390,6 +425,7 @@ private fun TabPage(
         CompositionLocalProvider(
             LocalTabPageActive provides pageInteractive,
             LocalTabEntrance provides entrance,
+            LocalTabSwipeExclusions provides swipeExclusions,
             LocalTopBarBackdrop provides topBackdrop
         ) {
             saveableStateHolder.SaveableStateProvider(tab.name) {

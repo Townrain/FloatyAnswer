@@ -43,6 +43,7 @@ import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.solidCardSurface
+import com.hwb.aianswerer.ui.navigation.subTabEntrance
 import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.pages.Sep
 import com.hwb.aianswerer.ui.theme.DH
@@ -66,7 +67,7 @@ internal fun SettingsThemeSegment(
     val isLightActive = t.isLight
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        V19Card(t = t, modifier = Modifier.tabEntrance(2)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(2).subTabEntrance(0)) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,

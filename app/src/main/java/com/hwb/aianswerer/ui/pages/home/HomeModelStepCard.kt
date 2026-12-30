@@ -36,6 +36,7 @@ import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
 import com.hwb.aianswerer.ui.components.V19ToggleChip
+import com.hwb.aianswerer.ui.navigation.excludeTabSwipe
 import com.hwb.aianswerer.ui.pages.formatReasoningLevelLabel
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
@@ -160,6 +161,7 @@ internal fun HomeModelStepCard(
                 }
                 Slider(
                     value = llmTemperature.toFloat(),
+                    modifier = Modifier.excludeTabSwipe(),
                     onValueChange = { raw ->
                         val snapped = kotlin.math.round(raw * 10.0) / 10.0
                         llmTemperature = snapped.coerceIn(0.0, 2.0)
