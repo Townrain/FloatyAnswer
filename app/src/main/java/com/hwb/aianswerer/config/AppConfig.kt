@@ -161,6 +161,8 @@ object AppConfig {
     fun getQuickModes(): Set<String> = UIConfig.getQuickModes()
     fun saveLongPressDuration(ms: Int) = write { UIConfig.saveLongPressDuration(ms) }
     fun getLongPressDuration(): Int = UIConfig.getLongPressDuration()
+    fun isPredictiveBackAnimationEnabled(): Boolean = UIConfig.isPredictiveBackAnimationEnabled()
+    fun savePredictiveBackAnimation(enabled: Boolean) = write { UIConfig.savePredictiveBackAnimation(enabled) }
     fun saveOutputLanguage(lang: String) = write { UIConfig.saveOutputLanguage(lang) }
     fun getOutputLanguage(): String = UIConfig.getOutputLanguage()
     fun isFirstLaunch(): Boolean = UIConfig.isFirstLaunch()

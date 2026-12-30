@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.focusGroup
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -44,12 +45,12 @@ import com.hwb.aianswerer.ui.dialogs.LanguageSelectionDialog
 import com.hwb.aianswerer.ui.dialogs.ModelSetupReminderDialog
 import com.hwb.aianswerer.ui.navigation.AppTab
 import com.hwb.aianswerer.ui.navigation.AppTabsHost
+import com.hwb.aianswerer.ui.navigation.PredictiveBackAnimationHandler
+import com.hwb.aianswerer.ui.navigation.SubpageTransitionHost
+import com.hwb.aianswerer.ui.navigation.SubpageTransitionState
 import com.hwb.aianswerer.ui.navigation.isolateTabPageWhenInactive
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
 import com.hwb.aianswerer.ui.pages.AboutPage
 import com.hwb.aianswerer.ui.pages.ExtensionsPage
@@ -62,6 +63,7 @@ import com.hwb.aianswerer.ui.pages.models.ProviderDetailPage
 import com.hwb.aianswerer.ui.theme.sandboxTheme
 import com.hwb.aianswerer.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val STATE_APP_TAB = "state_app_tab"
@@ -171,6 +173,28 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        restoreSystemBackProgress()
+    }
+
+    /**
+     * ColorOS 17（Android 17）上预测性返回 [androidx.activity.BackEventCompat.progress] 恒为 0 的规避：
+     *
+     * Android 15+ 的 ViewRootImpl.setView 会给 DecorView 窗口的 LayoutParams 副本加上
+     * PRIVATE_FLAG_APP_PROGRESS_GENERATION_ALLOWED，system_server 据此认为应用会自己根据触摸算进度，
+     * 让 Shell 不再下发进度；而 ColorOS 的边缘返回手势又会抢走触摸事件，应用既收不到触摸也算不出进度，
+     * 于是 onBackProgressed 只会收到 progress = 0。把 window.attributes 原样重设一次，ViewRootImpl 会用
+     * Window 自己的属性覆盖副本并清掉该标记，系统随即改回由 Shell 下发进度（Android 14 的行为）。
+     *
+     * 参考：suqi8/coui 的 PlatformBackProgress.android.kt、Hyoban《在 Compose 里复刻 Telegram 的返回和切换》。
+     */
+    private fun restoreSystemBackProgress() {
+        if (Build.VERSION.SDK_INT < 35) return
+        window.attributes = window.attributes
+        AppLog.d("PredictiveBack", "已重设 window.attributes（SDK ${Build.VERSION.SDK_INT}），恢复系统下发返回进度")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         savedInstanceState?.getString(STATE_APP_TAB)?.let { name ->
@@ -202,81 +226,102 @@ class MainActivity : BaseActivity() {
             var lastSubpage by remember { mutableStateOf<MainSubpage?>(null) }
             if (activeSubpage != null) lastSubpage = activeSubpage
 
-            val subpageVisibility = updateTransition(activeSubpage != null, label = "Main subpage")
-            val tabsCovered = subpageVisibility.currentState || subpageVisibility.targetState || subpageVisibility.isRunning
+            val subpageTransition = remember { SubpageTransitionState() }
+            val tabsCovered by remember(subpageTransition) {
+                derivedStateOf { activeSubpage != null || subpageTransition.progress > 0f }
+            }
             BackHandler(enabled = tabsCovered || appTab != AppTab.HOME) {
                 if (activeSubpage != null) activeSubpage = null
                 else if (!tabsCovered) onAppTabSelected(AppTab.HOME)
             }
+            // 二级页打开时接管系统返回手势：开启「预测性返回动画」后，返回进度直接驱动
+            // SubpageTransitionState（详情页跟手右移、一级页视差复位）；关闭开关则只做普通返回。
+            // 声明位置要早于 SubpageTransitionHost 内的页面内容，使其先于页内弹窗的 BackHandler 入队，
+            // 弹窗打开时仍由后入队的弹窗回调优先消费返回。
+            val backAnimationScope = rememberCoroutineScope()
+            PredictiveBackAnimationHandler(
+                enabled = activeSubpage != null,
+                onStart = {
+                    AppConfig.isPredictiveBackAnimationEnabled() &&
+                        subpageTransition.beginPredictiveBack()
+                },
+                onProgress = { systemProgress ->
+                    subpageTransition.dragPredictiveBack(systemProgress)
+                },
+                onCancel = {
+                    backAnimationScope.launch { subpageTransition.snapBack() }
+                },
+                onInvoke = { activeSubpage = null }
+            )
             CompositionLocalProvider(LocalIsDarkMode provides !t.isLight) {
                 Box(Modifier.fillMaxSize()) {
-                AppTabsHost(t, appTab, { onAppTabSelected(it) }, coveredByDetail = tabsCovered) { tab, bottomInset ->
-                    when (tab) {
-                        AppTab.HOME -> HomePage(
-                            t = t,
-                            onStartClick = { checkAndRequestPermissions() },
-                            isAnswerModeActive = isAnswerModeActive,
-                            onStopClick = { showStopConfirmDialog = true },
-                            onNavigateTab = { onAppTabSelected(it) },
-                            bottomInset = bottomInset,
-                            modeSyncVersion = modeSyncVersion
-                        )
-                        AppTab.MODELS -> ModelsTabPage(
-                            t = t,
-                            onOpenProviderDetail = { id ->
-                                activeSubpage = MainSubpage.ProviderDetail(id)
-                            },
-                            bottomInset = bottomInset
-                        )
-                        AppTab.EXTENSIONS -> ExtensionsPage(
-                            t = t,
-                            onOpenSearchDetail = { id ->
-                                activeSubpage = MainSubpage.SearchDetail(id)
-                            },
-                            onOpenMcpDetail = { id ->
-                                activeSubpage = MainSubpage.McpDetail(id)
-                            },
-                            bottomInset = bottomInset
-                        )
-                        AppTab.SETTINGS -> SettingsPage(
-                            t = t,
-                            onExportLogs = { exportLogsForShare() },
-                            onOpenAbout = { activeSubpage = MainSubpage.About },
-                            onLanguageChanged = { recreate() },
-                            bottomInset = bottomInset
-                        )
+                SubpageTransitionHost(
+                    state = subpageTransition,
+                    open = activeSubpage != null,
+                    onClose = { activeSubpage = null },
+                    detail = {
+                        DetailFocusPane(activeSubpage) {
+                          when (val page = activeSubpage ?: lastSubpage) {
+                            is MainSubpage.About -> AboutPage(
+                                t = t,
+                                onBack = { activeSubpage = null }
+                            )
+                            is MainSubpage.ProviderDetail -> ProviderDetailPage(
+                                t = t,
+                                providerId = page.providerId,
+                                onBack = { activeSubpage = null }
+                            )
+                            is MainSubpage.SearchDetail -> SearchProviderDetailPage(
+                                t = t,
+                                searchProviderId = page.searchProviderId,
+                                onBack = { activeSubpage = null }
+                            )
+                            is MainSubpage.McpDetail -> McpServerDetailPage(
+                                t = t,
+                                mcpServerId = page.mcpServerId,
+                                onBack = { activeSubpage = null }
+                            )
+                            null -> Unit
+                          }
+                        }
                     }
-                }
-
-                // Unified full-screen slide-in subpage stack (covers bottom liquid glass tab bar cleanly)
-                subpageVisibility.AnimatedVisibility(
-                    visible = { it },
-                    enter = slideInHorizontally(initialOffsetX = { it }),
-                    exit = slideOutHorizontally(targetOffsetX = { it })
                 ) {
-                    DetailFocusPane(activeSubpage) {
-                      when (val page = activeSubpage ?: lastSubpage) {
-                        is MainSubpage.About -> AboutPage(
-                            t = t,
-                            onBack = { activeSubpage = null }
-                        )
-                        is MainSubpage.ProviderDetail -> ProviderDetailPage(
-                            t = t,
-                            providerId = page.providerId,
-                            onBack = { activeSubpage = null }
-                        )
-                        is MainSubpage.SearchDetail -> SearchProviderDetailPage(
-                            t = t,
-                            searchProviderId = page.searchProviderId,
-                            onBack = { activeSubpage = null }
-                        )
-                        is MainSubpage.McpDetail -> McpServerDetailPage(
-                            t = t,
-                            mcpServerId = page.mcpServerId,
-                            onBack = { activeSubpage = null }
-                        )
-                        null -> Unit
-                      }
+                    AppTabsHost(t, appTab, { onAppTabSelected(it) }, coveredByDetail = tabsCovered) { tab, bottomInset ->
+                        when (tab) {
+                            AppTab.HOME -> HomePage(
+                                t = t,
+                                onStartClick = { checkAndRequestPermissions() },
+                                isAnswerModeActive = isAnswerModeActive,
+                                onStopClick = { showStopConfirmDialog = true },
+                                onNavigateTab = { onAppTabSelected(it) },
+                                bottomInset = bottomInset,
+                                modeSyncVersion = modeSyncVersion
+                            )
+                            AppTab.MODELS -> ModelsTabPage(
+                                t = t,
+                                onOpenProviderDetail = { id ->
+                                    activeSubpage = MainSubpage.ProviderDetail(id)
+                                },
+                                bottomInset = bottomInset
+                            )
+                            AppTab.EXTENSIONS -> ExtensionsPage(
+                                t = t,
+                                onOpenSearchDetail = { id ->
+                                    activeSubpage = MainSubpage.SearchDetail(id)
+                                },
+                                onOpenMcpDetail = { id ->
+                                    activeSubpage = MainSubpage.McpDetail(id)
+                                },
+                                bottomInset = bottomInset
+                            )
+                            AppTab.SETTINGS -> SettingsPage(
+                                t = t,
+                                onExportLogs = { exportLogsForShare() },
+                                onOpenAbout = { activeSubpage = MainSubpage.About },
+                                onLanguageChanged = { recreate() },
+                                bottomInset = bottomInset
+                            )
+                        }
                     }
                 }
 

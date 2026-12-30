@@ -184,6 +184,17 @@ internal object UIConfig {
         ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_LONG_PRESS_DURATION, ms.coerceIn(300, 3000))
     }
 
+    // ========== 二级页预测性返回动画 ==========
+
+    /** 系统返回手势拖动时是否让二级页跟手预览（预测性返回动画），默认开启 */
+    fun isPredictiveBackAnimationEnabled(): Boolean {
+        return ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_PREDICTIVE_BACK_ANIMATION, true)
+    }
+
+    fun savePredictiveBackAnimation(enabled: Boolean) {
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_PREDICTIVE_BACK_ANIMATION, enabled)
+    }
+
     // ========== 调试日志 ==========
 
     fun isDebugLogEnabled(): Boolean {
