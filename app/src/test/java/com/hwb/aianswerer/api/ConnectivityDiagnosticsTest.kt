@@ -9,6 +9,7 @@ import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpToolCallResult
 import com.hwb.aianswerer.mcp.McpTransport
+import com.hwb.aianswerer.mcp.UnimplementedMcpClient
 import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.WebSearchStorage
@@ -382,11 +383,12 @@ class ConnectivityDiagnosticsTest {
             transport = McpTransport.STREAMABLE_HTTP,
             endpoint = "http://127.0.0.1:3005/mcp"
         )
-        McpRegistry.resetClient()
-        val unimpl = McpRegistry.testConcurrency(srv, concurrency = 2)
-        assertTrue(unimpl.isFailure)
-
         try {
+            McpRegistry.registerClient(UnimplementedMcpClient)
+            val unimpl = McpRegistry.testConcurrency(srv, concurrency = 2)
+            assertTrue(unimpl.isFailure)
+            assertTrue(unimpl.exceptionOrNull() is UnsupportedOperationException)
+
             McpRegistry.registerClient(object : McpClient {
                 override val isImplemented: Boolean = true
                 override suspend fun testAndListTools(server: McpServerConfig): Result<McpHandshakeResult> =

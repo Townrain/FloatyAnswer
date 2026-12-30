@@ -5,9 +5,13 @@ import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeout
 
 /**
  * 扩展能力（联网搜索 / 外部 MCP）可用性检测器：
@@ -110,10 +114,19 @@ internal object ExtensionAvailabilityChecker {
         return runProbe(active)
     }
 
+    internal const val MCP_PROBE_TIMEOUT_MS = 20_000L
+
+    private data class McpProbeOutcome(
+        val server: McpServerConfig,
+        val latencyResult: Result<Long>,
+        val remoteToolCount: Int?
+    )
+
     suspend fun checkMcp(
         snapshot: AvailabilitySnapshot,
         llmSupportsTools: Boolean,
-        probeMcp: (suspend (McpServerConfig) -> Result<Long>)? = null
+        probeMcp: (suspend (McpServerConfig) -> Result<Long>)? = null,
+        probeTimeoutMs: Long = MCP_PROBE_TIMEOUT_MS
     ): AvailabilityCheckItem {
         val enabled = snapshot.enabledMcpServers
         if (enabled.isEmpty()) {
@@ -125,13 +138,14 @@ internal object ExtensionAvailabilityChecker {
                 detail = "未挂载外部 MCP Server"
             )
         }
-        if (!snapshot.searchGlobalEnabled) {
+        if (snapshot.llmTarget == null) {
             return AvailabilityCheckItem(
                 id = AvailabilityCheckId.MCP,
                 title = "外部 MCP",
-                status = AvailabilityStatus.SKIPPED,
-                badgeText = "已暂停",
-                detail = "扩展总开关已关闭（${enabled.size} 个 MCP 待启用）"
+                status = AvailabilityStatus.MISSING,
+                badgeText = "缺主模型",
+                detail = "尚未配置可用的主推理模型，请先在「模型」页配置支持 Tools 的模型",
+                remediation = AvailabilityRemediation.MODEL_CONFIG
             )
         }
         if (!llmSupportsTools) {
@@ -154,27 +168,39 @@ internal object ExtensionAvailabilityChecker {
             )
         }
 
-        val runMcpProbe: suspend (McpServerConfig) -> Result<Long> = probeMcp ?: { server ->
-            McpRegistry.client.testAndListTools(server).map { it.latencyMs }
+        val outcomes = coroutineScope {
+            enabled.map { server ->
+                async {
+                    try {
+                        withTimeout(probeTimeoutMs) {
+                            if (probeMcp != null) {
+                                McpProbeOutcome(server, probeMcp(server), remoteToolCount = null)
+                            } else {
+                                val res = McpRegistry.client.testAndListTools(server)
+                                McpProbeOutcome(
+                                    server = server,
+                                    latencyResult = res.map { it.latencyMs },
+                                    remoteToolCount = res.getOrNull()?.tools?.size
+                                )
+                            }
+                        }
+                    } catch (e: TimeoutCancellationException) {
+                        if (!currentCoroutineContext().isActive) throw e
+                        McpProbeOutcome(
+                            server = server,
+                            latencyResult = Result.failure(IllegalStateException("握手超时")),
+                            remoteToolCount = null
+                        )
+                    }
+                }
+            }.awaitAll()
         }
-        val results = coroutineScope {
-            enabled.map { server -> async { server to runMcpProbe(server) } }.awaitAll()
-        }
-        val failures = results.filter { it.second.isFailure }
-        return if (failures.isEmpty()) {
-            val maxMs = results.maxOfOrNull { it.second.getOrDefault(0L) } ?: 0L
-            AvailabilityCheckItem(
-                id = AvailabilityCheckId.MCP,
-                title = "外部 MCP",
-                status = AvailabilityStatus.OK,
-                badgeText = if (maxMs > 0) "${maxMs}ms" else "就绪",
-                detail = "${enabled.size} 个 MCP Server 全部握手正常"
-            )
-        } else {
-            val failedNames = failures.joinToString("、") { (srv, res) ->
-                "${srv.name}(${res.exceptionOrNull()?.message ?: "失败"})"
+        val failures = outcomes.filter { it.latencyResult.isFailure }
+        if (failures.isNotEmpty()) {
+            val failedNames = failures.joinToString("、") { outcome ->
+                "${outcome.server.name}(${outcome.latencyResult.exceptionOrNull()?.message ?: "失败"})"
             }
-            AvailabilityCheckItem(
+            return AvailabilityCheckItem(
                 id = AvailabilityCheckId.MCP,
                 title = "外部 MCP",
                 status = AvailabilityStatus.FAILED,
@@ -183,6 +209,44 @@ internal object ExtensionAvailabilityChecker {
                 remediation = AvailabilityRemediation.EXTENSION_CONFIG
             )
         }
+
+        val remoteTotalTools = outcomes.mapNotNull { it.remoteToolCount }.takeIf { it.isNotEmpty() }?.sum()
+        if (remoteTotalTools == 0) {
+            return AvailabilityCheckItem(
+                id = AvailabilityCheckId.MCP,
+                title = "外部 MCP",
+                status = AvailabilityStatus.MISSING,
+                badgeText = "无可用工具",
+                detail = "${enabled.size} 个 MCP Server 握手正常，但服务端未提供任何工具",
+                remediation = AvailabilityRemediation.EXTENSION_CONFIG
+            )
+        }
+
+        val localEnabledTools = enabled.sumOf { srv -> srv.tools.count { it.enabled } }
+        if (localEnabledTools == 0) {
+            val hasCachedDisabled = enabled.any { it.tools.isNotEmpty() }
+            return AvailabilityCheckItem(
+                id = AvailabilityCheckId.MCP,
+                title = "外部 MCP",
+                status = AvailabilityStatus.MISSING,
+                badgeText = "0 工具开启",
+                detail = if (hasCachedDisabled) {
+                    "${enabled.size} 个 MCP Server 握手正常，但所有工具均已关闭，实际答题不会调用 MCP"
+                } else {
+                    "${enabled.size} 个 MCP Server 握手正常，请进入扩展详情页同步并开启所需工具"
+                },
+                remediation = AvailabilityRemediation.EXTENSION_CONFIG
+            )
+        }
+
+        val maxMs = outcomes.maxOfOrNull { it.latencyResult.getOrDefault(0L) } ?: 0L
+        return AvailabilityCheckItem(
+            id = AvailabilityCheckId.MCP,
+            title = "外部 MCP",
+            status = AvailabilityStatus.OK,
+            badgeText = if (maxMs > 0) "${maxMs}ms" else "就绪",
+            detail = "${enabled.size} 个 MCP Server 握手正常（已启用 $localEnabledTools 个工具）"
+        )
     }
 
     private fun resolveActiveSearchProvider(snapshot: AvailabilitySnapshot): LocalWebSearchConfig? =

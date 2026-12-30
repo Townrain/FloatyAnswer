@@ -96,6 +96,14 @@ object Constants {
     }
 
     /**
+     * 仅启用外部 MCP 工具（未启用联网搜索）时的调用策略指令，避免误提示模型调用未挂载的 web_search。
+     */
+    fun buildMcpOnlyToolPolicyInstruction(policy: McpToolPolicy): String = when (policy) {
+        McpToolPolicy.AUTO -> ""
+        McpToolPolicy.UNCERTAIN -> promptStr(R.string.system_prompt_tool_policy_uncertain_mcp)
+    }
+
+    /**
      * 根据扩展工具调用策略生成附加到 `web_search` 工具描述末尾的调用约束文案。
      */
     fun buildWebSearchToolPolicyNote(policy: McpToolPolicy): String = when (policy) {

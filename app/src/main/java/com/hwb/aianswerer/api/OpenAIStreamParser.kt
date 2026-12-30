@@ -196,7 +196,7 @@ internal object OpenAIStreamParser {
                                                 val name = tc.function?.name
                                                 if (acc.name == null && !name.isNullOrBlank()) acc.name = name
                                                 val args = tc.function?.arguments
-                                                if (!args.isNullOrBlank()) acc.arguments.append(args)
+                                                if (!args.isNullOrEmpty()) acc.arguments.append(args)
                                             }
                                         }
                                         chunkCount++
@@ -217,7 +217,7 @@ internal object OpenAIStreamParser {
                                 }
                             }
                             val toolCalls = toolCallAccumulators.values
-                                .filter { !it.id.isNullOrBlank() && !it.name.isNullOrBlank() && it.arguments.isNotEmpty() }
+                                .filter { !it.id.isNullOrBlank() && !it.name.isNullOrBlank() }
                                 .map { ParsedToolCall(id = it.id!!, name = it.name!!, arguments = it.arguments.toString()) }
                             if (content.isBlank() && toolCalls.isEmpty()) {
                                 AppLog.w("API", "stream returned empty content (parsed $contentChunks content + $reasonChunks reasoning from $chunkCount total chunks)")

@@ -167,6 +167,7 @@
     <string name="tool_web_search_uncertain_note">Call this ONLY when you are genuinely uncertain about the answer, need recent facts, or cannot verify obscure proper nouns; if you are confident, answer directly without calling this tool.</string>
     <string name="tool_web_search_query_description">Search keywords, should be concise and accurate</string>
     <string name="system_prompt_tool_policy_uncertain">## Tool Call Policy (Call Only When Uncertain)\n- Prioritize answering directly from your own knowledge; do not invoke external tools for routine questions you can reliably answer\n- Call external tools (such as web_search) ONLY when you are genuinely uncertain about facts, recent events, or obscure proper nouns</string>
+    <string name="system_prompt_tool_policy_uncertain_mcp">## Tool Call Policy (Call Only When Uncertain)\n- Prioritize answering directly from your own knowledge; do not invoke external tools for routine questions you can reliably answer\n- Call the available external tools ONLY when you are genuinely uncertain about facts, data, or obscure proper nouns and need external verification</string>
     <string name="system_prompt_user_message">Please analyze the following question:\n\n%1$s</string>
     <string name="system_prompt_vision_direct_user_message"><![CDATA[Read the question(s) directly from the image and output JSON answers following the system instructions.
 Rules:
@@ -178,7 +179,7 @@ Rules:
     <string name="system_prompt_recording_header">## Batch Mode
 You are answering in batch mode. This is question %1$d of %2$d. Question numbers are auto-associated by the system: in your JSON output, the answer field must contain ONLY the answer itself (e.g., "C"), never a question-number prefix (like "Q%1$d:"); the question field must also contain only the question text, without a number prefix.</string>
     <string name="system_prompt_force_direct_answer"><![CDATA[## Answer Directly
-You MUST output the JSON answer directly. Do NOT call any tools, and do NOT output tool-call syntax (such as <tool_calls> or <invoke>). If the web search results are insufficient, answer directly based on your knowledge.]]></string>
+You MUST output the JSON answer directly. Do NOT call any tools, and do NOT output tool-call syntax (such as <tool_calls> or <invoke>). If the retrieved tool or search results are insufficient, answer directly based on your knowledge.]]></string>
     <string name="system_prompt_base"><![CDATA[# Role
 You are a professional answer assistant, skilled at parsing questions and options across various question types to provide accurate answers with concise analysis.
 

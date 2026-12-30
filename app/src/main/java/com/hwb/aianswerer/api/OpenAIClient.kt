@@ -10,7 +10,9 @@ import com.hwb.aianswerer.api.search.WebSearchToolExecutor
 import com.hwb.aianswerer.api.vision.ContentPart
 import com.hwb.aianswerer.api.vision.ImageUrlObj
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerStorage
+import com.hwb.aianswerer.mcp.McpToolExposure
 import com.hwb.aianswerer.mcp.McpToolPolicy
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.ChatMessage
@@ -121,11 +123,13 @@ class OpenAIClient {
                 apiKey = route.apiKey,
                 fallbackQuery = recognizedText,
                 logPrefix = "analyzeQuestion",
-                buildDirectAnswerMessages = { collectedSearch ->
+                webSearchActive = toolSetup.webSearchActive,
+                mcpToolsByFunctionName = toolSetup.mcpToolsByFunctionName,
+                buildDirectAnswerMessages = { collectedContext ->
                     val forcePrompt = baseSystemPrompt + "\n\n" +
                         MyApplication.getString(R.string.system_prompt_force_direct_answer)
-                    val userContent = baseUserMessage + if (collectedSearch.isNotEmpty()) {
-                        "\n\n【已获取的联网搜索结果（仅供参考，可能不足以作答）】\n$collectedSearch"
+                    val userContent = baseUserMessage + if (collectedContext.isNotEmpty()) {
+                        "\n\n【已获取的外部工具与搜索结果（仅供参考，可能不足以作答）】\n$collectedContext"
                     } else ""
                     mutableListOf(
                         ChatMessage(role = "system", content = forcePrompt),
@@ -241,11 +245,13 @@ class OpenAIClient {
                 apiKey = route.apiKey,
                 fallbackQuery = null,
                 logPrefix = "analyzeImageQuestion",
-                buildDirectAnswerMessages = { collectedSearch ->
+                webSearchActive = toolSetup.webSearchActive,
+                mcpToolsByFunctionName = toolSetup.mcpToolsByFunctionName,
+                buildDirectAnswerMessages = { collectedContext ->
                     val forcePrompt = baseSystemPrompt + "\n\n" +
                         MyApplication.getString(R.string.system_prompt_force_direct_answer)
-                    val userText = userInstruction + if (collectedSearch.isNotEmpty()) {
-                        "\n\n【已获取的联网搜索结果（仅供参考，可能不足以作答）】\n$collectedSearch"
+                    val userText = userInstruction + if (collectedContext.isNotEmpty()) {
+                        "\n\n【已获取的外部工具与搜索结果（仅供参考，可能不足以作答）】\n$collectedContext"
                     } else ""
                     mutableListOf(
                         MultimodalChatMessage(role = "system", content = forcePrompt),
@@ -314,13 +320,16 @@ class OpenAIClient {
 
     private data class ActiveToolSetup(
         val systemPrompt: String,
-        val tools: List<ToolSpec>?
+        val tools: List<ToolSpec>?,
+        val webSearchActive: Boolean = false,
+        val mcpToolsByFunctionName: Map<String, McpToolExposure.ExposedMcpTool> = emptyMap()
     )
 
     /**
-     * 解析当前工具模式与 [McpToolPolicy] 策略：
-     * - 工具模式未激活时原样返回基础提示词且 `tools = null`
-     * - [McpToolPolicy.UNCERTAIN] 时在系统提示词和工具描述中注入"仅不确定时调用"约束
+     * 解析当前工具模式与 [McpToolPolicy] 策略，并一次性生成请求级 MCP 工具映射快照：
+     * - 联网搜索未激活且没有已启用的 MCP 工具时，原样返回基础提示词且 `tools = null`
+     * - 联网搜索已激活时附加 web_search；存在已启用 MCP 工具时附加 mcp__* 工具定义
+     * - [McpToolPolicy.UNCERTAIN] 时根据是否挂载联网搜索注入匹配的系统提示词约束
      */
     private fun resolveToolSetup(
         baseSystemPrompt: String,
@@ -328,37 +337,64 @@ class OpenAIClient {
         messageCount: Int,
         supportsTools: Boolean
     ): ActiveToolSetup {
-        if (!WebSearchToolExecutor.isToolModeActive(supportsTools)) {
-            AppLog.d("TOOL", "$logPrefix: tool mode inactive, answering without web search")
+        val webSearchActive = WebSearchToolExecutor.isToolModeActive(supportsTools)
+        val toolPolicy = runCatching { McpServerStorage.getToolPolicy() }.getOrDefault(McpToolPolicy.AUTO)
+        val policyNote = if (toolPolicy == McpToolPolicy.UNCERTAIN) {
+            runCatching { Constants.buildWebSearchToolPolicyNote(toolPolicy) }.getOrDefault("")
+        } else {
+            ""
+        }
+        val mcpSnapshot = if (supportsTools && McpRegistry.isClientReady()) {
+            runCatching { McpToolExposure.buildSnapshot(policyNote) }
+                .onFailure { AppLog.w("TOOL", "$logPrefix: failed to build MCP tool snapshot: ${it.message}") }
+                .getOrNull()
+        } else {
+            null
+        }
+        val mcpSpecs = mcpSnapshot?.toolSpecs.orEmpty()
+        val mcpToolMap = mcpSnapshot?.toolMap.orEmpty()
+        if (!webSearchActive && mcpSpecs.isEmpty()) {
+            AppLog.d("TOOL", "$logPrefix: tool mode inactive, answering without tools")
             return ActiveToolSetup(systemPrompt = baseSystemPrompt, tools = null)
         }
-        val toolPolicy = McpServerStorage.getToolPolicy()
-        val baseSpec = Constants.buildWebSearchToolSpec()
-        val effectiveSpec = if (toolPolicy == McpToolPolicy.UNCERTAIN) {
-            val note = runCatching { Constants.buildWebSearchToolPolicyNote(toolPolicy) }.getOrDefault("")
-            if (note.isNotBlank()) {
+        val effectiveTools = mutableListOf<ToolSpec>()
+        if (webSearchActive) {
+            val baseSpec = Constants.buildWebSearchToolSpec()
+            val effectiveSpec = if (policyNote.isNotBlank()) {
                 baseSpec.copy(
                     function = baseSpec.function.copy(
-                        description = "${baseSpec.function.description} $note"
+                        description = "${baseSpec.function.description} $policyNote"
                     )
                 )
             } else {
                 baseSpec
             }
-        } else {
-            baseSpec
+            effectiveTools.add(effectiveSpec)
         }
+        effectiveTools.addAll(mcpSpecs)
         val effectiveSystemPrompt = if (toolPolicy == McpToolPolicy.UNCERTAIN) {
-            val instruction = runCatching { Constants.buildToolPolicyInstruction(toolPolicy) }.getOrDefault("")
+            val instruction = runCatching {
+                if (webSearchActive) {
+                    Constants.buildToolPolicyInstruction(toolPolicy)
+                } else {
+                    Constants.buildMcpOnlyToolPolicyInstruction(toolPolicy)
+                }
+            }.getOrDefault("")
             if (instruction.isNotBlank()) "$baseSystemPrompt\n\n$instruction" else baseSystemPrompt
         } else {
             baseSystemPrompt
         }
         AppLog.d(
             "TOOL",
-            "$logPrefix: tool mode active (policy=${toolPolicy.wireValue}), attaching tool '${effectiveSpec.function.name}' with messages=$messageCount"
+            "$logPrefix: tool mode active (policy=${toolPolicy.wireValue}, webSearch=$webSearchActive, mcpTools=${mcpSpecs.size}), " +
+                "attaching tools=${effectiveTools.joinToString { it.function.name }} with messages=$messageCount"
         )
-        return ActiveToolSetup(systemPrompt = effectiveSystemPrompt, tools = listOf(effectiveSpec))
+        return ActiveToolSetup(
+            systemPrompt = effectiveSystemPrompt,
+            tools = effectiveTools,
+            webSearchActive = webSearchActive,
+            mcpToolsByFunctionName = mcpToolMap
+        )
     }
 
     private fun encodeBitmapToJpegBase64(bitmap: Bitmap, maxSize: Int = 1024, quality: Int = 75): String {

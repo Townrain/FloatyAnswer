@@ -26,6 +26,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,8 +110,17 @@ fun McpServerDetailPage(
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    fun connectionConfigMatches(a: McpServerConfig, b: McpServerConfig): Boolean =
+        a.endpoint.trim() == b.endpoint.trim() &&
+            a.transport == b.transport &&
+            a.authToken.trim() == b.authToken.trim()
+
+    fun loadLatestServer(): McpServerConfig? =
+        if (isPreview) server else McpServerStorage.getServers().firstOrNull { it.id == mcpServerId }
+
     fun saveServer(next: McpServerConfig, saveDraft: Boolean = false, toastText: String? = null): Boolean {
-        val updateToken = saveDraft && next.authToken != server?.authToken.orEmpty()
+        val currentToken = loadLatestServer()?.authToken ?: server?.authToken.orEmpty()
+        val updateToken = saveDraft && next.authToken != currentToken
         if (!isPreview && !McpServerStorage.saveServer(next, updateToken = updateToken)) {
             statusMessage = false to context.getString(R.string.mcp_token_save_failed)
             return false
@@ -125,6 +135,43 @@ fun McpServerDetailPage(
         return true
     }
 
+    // 新添加的 MCP Server 首次进入详情页且尚无工具清单时，自动握手拉取 Tools，免去手动点击
+    var autoHandshakeAttempted by rememberSaveable(mcpServerId) { mutableStateOf(false) }
+    LaunchedEffect(mcpServerId) {
+        val target = server ?: return@LaunchedEffect
+        if (isPreview || autoHandshakeAttempted || !target.enabled || target.tools.isNotEmpty()) return@LaunchedEffect
+        if (!McpRegistry.isClientReady()) return@LaunchedEffect
+        autoHandshakeAttempted = true
+        testing = true
+        statusMessage = null
+        val res = try {
+            McpRegistry.client.testAndListTools(target)
+        } finally {
+            testing = false
+        }
+        res.fold(
+            onSuccess = { hs ->
+                val latest = loadLatestServer() ?: return@fold
+                if (!connectionConfigMatches(latest, target)) {
+                    statusMessage = false to "配置已在握手中变更，请重新测试刷新"
+                    return@fold
+                }
+                val mergedTools = McpRegistry.mergeRefreshedTools(latest.tools, hs.tools)
+                val updated = latest.copy(tools = mergedTools, lastLatencyMs = hs.latencyMs.toInt())
+                if (saveServer(updated, saveDraft = false)) {
+                    statusMessage = if (mergedTools.isEmpty()) {
+                        false to "握手成功，但该 Server 未提供任何工具"
+                    } else {
+                        true to "已自动握手 · 发现 ${mergedTools.size} 个工具 (${hs.latencyMs}ms)"
+                    }
+                }
+            },
+            onFailure = { e ->
+                statusMessage = false to ("自动握手失败：" + (e.message ?: "MCP 握手失败"))
+            }
+        )
+    }
+
     Box(Modifier.fillMaxSize().themeBackdrop(t)) {
         Column(Modifier.fillMaxSize()) {
             ExtensionSubpageTopHeader(
@@ -132,7 +179,10 @@ fun McpServerDetailPage(
                 checked = current.enabled,
                 t = t,
                 onBack = onBack,
-                onCheckedChange = { enable -> saveServer(current.copy(enabled = enable)) }
+                onCheckedChange = { enable ->
+                    val latest = loadLatestServer() ?: current
+                    saveServer(latest.copy(enabled = enable))
+                }
             )
 
             Column(
@@ -205,8 +255,9 @@ fun McpServerDetailPage(
                             modifier = Modifier.weight(1f).fillMaxHeight(),
                             onClick = {
                                 if (isPreview) return@V19ActionButton
-                                val candidate = current.copy(
-                                    name = name.trim().ifBlank { current.name },
+                                val base = loadLatestServer() ?: current
+                                val candidate = base.copy(
+                                    name = name.trim().ifBlank { base.name },
                                     transport = transport,
                                     endpoint = endpoint.trim(),
                                     authToken = token.trim()
@@ -214,16 +265,37 @@ fun McpServerDetailPage(
                                 testing = true
                                 statusMessage = null
                                 scope.launch {
-                                    val res = McpRegistry.client.testAndListTools(candidate)
-                                    testing = false
+                                    val res = try {
+                                        McpRegistry.client.testAndListTools(candidate)
+                                    } finally {
+                                        testing = false
+                                    }
                                     res.fold(
                                         onSuccess = { hs ->
-                                            val updated = candidate.copy(
-                                                tools = hs.tools,
-                                                lastLatencyMs = hs.latencyMs.toInt()
-                                            )
-                                            if (saveServer(updated, saveDraft = true)) {
-                                                statusMessage = true to "握手成功 · 发现 ${hs.tools.size} 个工具 (${hs.latencyMs}ms)"
+                                            val latest = loadLatestServer() ?: return@fold
+                                            if (connectionConfigMatches(latest, candidate)) {
+                                                val mergedTools = McpRegistry.mergeRefreshedTools(latest.tools, hs.tools)
+                                                val updated = latest.copy(
+                                                    tools = mergedTools,
+                                                    lastLatencyMs = hs.latencyMs.toInt()
+                                                )
+                                                if (saveServer(updated, saveDraft = false)) {
+                                                    statusMessage = if (mergedTools.isEmpty()) {
+                                                        false to "握手成功，但该 Server 未提供任何工具"
+                                                    } else {
+                                                        true to "握手成功 · 发现 ${mergedTools.size} 个工具 (${hs.latencyMs}ms)"
+                                                    }
+                                                }
+                                            } else {
+                                                val draftStillMatches =
+                                                    endpoint.trim() == candidate.endpoint &&
+                                                        transport == candidate.transport &&
+                                                        token.trim() == candidate.authToken
+                                                statusMessage = if (draftStillMatches) {
+                                                    true to "测试连通成功 · 发现 ${hs.tools.size} 个工具 (${hs.latencyMs}ms)，请先点击「保存配置」再刷新工具清单"
+                                                } else {
+                                                    false to "配置已在测试过程中变更，请重新测试刷新"
+                                                }
                                             }
                                         },
                                         onFailure = { e ->
@@ -293,15 +365,24 @@ fun McpServerDetailPage(
                                     statusMessage = false to "Endpoint 必须以 http:// 或 https:// 开头"
                                     return@V19ActionButton
                                 }
+                                val latest = loadLatestServer() ?: current
+                                val endpointOrTransportChanged =
+                                    latest.endpoint.trim() != trimmedEp || latest.transport != transport
                                 saveServer(
-                                    current.copy(
-                                        name = name.trim().ifBlank { current.name },
+                                    latest.copy(
+                                        name = name.trim().ifBlank { latest.name },
                                         transport = transport,
                                         endpoint = trimmedEp,
-                                        authToken = token.trim()
+                                        authToken = token.trim(),
+                                        tools = if (endpointOrTransportChanged) emptyList() else latest.tools,
+                                        lastLatencyMs = if (endpointOrTransportChanged) null else latest.lastLatencyMs
                                     ),
                                     saveDraft = true,
-                                    toastText = "MCP Server 配置已保存"
+                                    toastText = if (endpointOrTransportChanged) {
+                                        "MCP Server 配置已保存，请重新刷新 Tools"
+                                    } else {
+                                        "MCP Server 配置已保存"
+                                    }
                                 )
                             }
                         )
@@ -332,7 +413,7 @@ fun McpServerDetailPage(
                     if (current.tools.isEmpty()) {
                         Text(
                             text = if (McpRegistry.isClientReady()) {
-                                "尚未拉取工具清单，点击上方「测试连接并刷新 Tools」完成握手即可发现该 Server 提供的所有工具。"
+                                "尚未拉取工具清单，点击上方「测试并刷新 Tools」完成握手即可发现该 Server 提供的所有工具。"
                             } else {
                                 "当前已预留 McpClient 扩展接口，尚未注册 MCP 协议实现。后续通过 McpRegistry.registerClient(...) 接入后，点击上方刷新按钮即可在此逐个控制暴露给模型的 Tools。"
                             },
@@ -375,10 +456,11 @@ fun McpServerDetailPage(
                                         checked = tool.enabled,
                                         t = t,
                                         onCheckedChange = { enableTool ->
-                                            val updatedTools = current.tools.map {
+                                            val latest = loadLatestServer() ?: current
+                                            val updatedTools = latest.tools.map {
                                                 if (it.name == tool.name) it.copy(enabled = enableTool) else it
                                             }
-                                            saveServer(current.copy(tools = updatedTools))
+                                            saveServer(latest.copy(tools = updatedTools))
                                         }
                                     )
                                 }

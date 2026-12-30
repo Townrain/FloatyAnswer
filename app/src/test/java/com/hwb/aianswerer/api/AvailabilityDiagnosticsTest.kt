@@ -9,9 +9,11 @@ import com.hwb.aianswerer.api.diagnostics.ExtensionAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.ModelAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.PermissionAvailabilityChecker
 import com.hwb.aianswerer.mcp.McpServerConfig
+import com.hwb.aianswerer.mcp.McpToolDefinition
 import com.hwb.aianswerer.mcp.McpTransport
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.ResolvedModelRoute
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -294,5 +296,63 @@ class AvailabilityDiagnosticsTest {
         assertEquals("Tavily", com.hwb.aianswerer.api.search.WebSearchSelection.restoredProviderName("关闭", listOf("Tavily", "Bing")))
         assertEquals("", com.hwb.aianswerer.api.search.WebSearchSelection.restoredProviderName("关闭", emptyList()))
         assertEquals(null, com.hwb.aianswerer.api.search.WebSearchSelection.restoredProviderName("Tavily", listOf("Bing")))
+    }
+
+    @Test
+    fun `checkMcp runs independently of web search switch, checks enabled tools, and enforces probe timeout`() = runBlocking {
+        val srvWithEnabledTool = McpServerConfig(
+            id = "mcp_ok",
+            name = "MathMCP",
+            transport = McpTransport.STREAMABLE_HTTP,
+            endpoint = "http://127.0.0.1:3001/mcp",
+            enabled = true,
+            tools = listOf(McpToolDefinition(name = "calc", enabled = true))
+        )
+        // 1) Web search switch is OFF, but MCP must still be checked and report OK when tools are enabled
+        val okItem = ExtensionAvailabilityChecker.checkMcp(
+            snapshot = baseSnapshot(
+                searchGlobalEnabled = false,
+                mcpServers = listOf(srvWithEnabledTool),
+                mcpClientReady = true
+            ),
+            llmSupportsTools = true,
+            probeMcp = { Result.success(25L) }
+        )
+        assertEquals(AvailabilityStatus.OK, okItem.status)
+        assertEquals("25ms", okItem.badgeText)
+
+        // 2) Server handshake succeeds, but all local tools are disabled -> MISSING ("0 工具开启")
+        val allDisabledSrv = srvWithEnabledTool.copy(
+            tools = listOf(McpToolDefinition(name = "calc", enabled = false))
+        )
+        val noToolsItem = ExtensionAvailabilityChecker.checkMcp(
+            snapshot = baseSnapshot(
+                searchGlobalEnabled = false,
+                mcpServers = listOf(allDisabledSrv),
+                mcpClientReady = true
+            ),
+            llmSupportsTools = true,
+            probeMcp = { Result.success(20L) }
+        )
+        assertEquals(AvailabilityStatus.MISSING, noToolsItem.status)
+        assertEquals("0 工具开启", noToolsItem.badgeText)
+        assertEquals(AvailabilityRemediation.EXTENSION_CONFIG, noToolsItem.remediation)
+
+        // 3) Slow probe exceeds probeTimeoutMs -> FAILED with timeout message
+        val timeoutItem = ExtensionAvailabilityChecker.checkMcp(
+            snapshot = baseSnapshot(
+                searchGlobalEnabled = false,
+                mcpServers = listOf(srvWithEnabledTool),
+                mcpClientReady = true
+            ),
+            llmSupportsTools = true,
+            probeMcp = {
+                delay(5_000L)
+                Result.success(5_000L)
+            },
+            probeTimeoutMs = 100L
+        )
+        assertEquals(AvailabilityStatus.FAILED, timeoutItem.status)
+        assertTrue("Expected timeout detail, got: ${timeoutItem.detail}", timeoutItem.detail.contains("超时"))
     }
 }

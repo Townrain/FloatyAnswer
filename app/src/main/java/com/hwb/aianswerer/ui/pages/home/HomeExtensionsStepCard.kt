@@ -71,12 +71,16 @@ internal fun HomeExtensionsStepCard(
     }
 
     val enabledMcpServers = remember(mcpServers) { mcpServers.filter { it.enabled } }
+    val searchActive = searchGlobalEnabled && activeSearchProviderName != null
+    val mcpClientReady = McpRegistry.isClientReady()
+    val mcpActive = enabledMcpServers.isNotEmpty() && mcpClientReady
 
     V19FlushCard(t = t, modifier = modifier) {
         val (extBadgeText, extBadgeTone) = when {
             !llmSupportsTools -> "已旁路" to BadgeTone.WARN
-            searchGlobalEnabled && (activeSearchProviderName != null || enabledMcpServers.isNotEmpty()) ->
-                (if (McpRegistry.isClientReady()) "MCP 就绪" else "搜索就绪") to BadgeTone.OK
+            searchActive && mcpActive -> "搜索 & MCP 就绪" to BadgeTone.OK
+            mcpActive -> "MCP 就绪" to BadgeTone.OK
+            searchActive -> "搜索就绪" to BadgeTone.OK
             else -> "已暂停" to BadgeTone.NEUTRAL
         }
         Column(
@@ -107,13 +111,17 @@ internal fun HomeExtensionsStepCard(
                 )
                 V19SelectionTile(
                     topLabel = "外部 MCP",
-                    value = if (enabledMcpServers.isEmpty()) "预留接口" else "${enabledMcpServers.size} 个已配置",
+                    value = when {
+                        enabledMcpServers.isNotEmpty() -> "${enabledMcpServers.size} 个已启用"
+                        mcpClientReady -> "未启用"
+                        else -> "预留接口"
+                    },
                     subtitle = if (enabledMcpServers.isNotEmpty()) {
                         enabledMcpServers.joinToString(" · ") { it.name }
                     } else {
-                        if (McpRegistry.isClientReady()) "点击管理 MCP" else "接口就绪 · 待接入协议"
+                        if (mcpClientReady) "点击管理 MCP" else "接口就绪 · 待接入协议"
                     },
-                    highlighted = searchGlobalEnabled && enabledMcpServers.isNotEmpty() && McpRegistry.isClientReady(),
+                    highlighted = mcpActive && llmSupportsTools,
                     trailingHint = "›",
                     monoValue = false,
                     t = t,
@@ -125,7 +133,7 @@ internal fun HomeExtensionsStepCard(
 
         val policyLabel = if (toolPolicy == McpToolPolicy.AUTO) "按需自动调用" else "仅不确定时调用"
         V19AccordionDrawer(
-            summary = "调用策略：$policyLabel · 总开关${if (searchGlobalEnabled) "开" else "关"}",
+            summary = "调用策略：$policyLabel · 联网搜索${if (searchGlobalEnabled) "开" else "关"}",
             expanded = drawerOpen,
             t = t,
             onToggle = { drawerOpen = !drawerOpen }
@@ -135,7 +143,7 @@ internal fun HomeExtensionsStepCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("启用全局工具调用 (Function Calling)", style = DW.BodySmall.copy(color = t.ob, fontSize = 12.sp))
+                Text("启用联网搜索 (Web Search)", style = DW.BodySmall.copy(color = t.ob, fontSize = 12.sp))
                 V19Switch(
                     checked = searchGlobalEnabled,
                     t = t,

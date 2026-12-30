@@ -222,9 +222,9 @@ fun ExtensionsPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text("扩展工具总控 (搜索 & MCP)", style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp))
+                            Text("联网搜索开关 & 调用策略", style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp))
                             Spacer(Modifier.height(2.dp))
-                            Text("${WebSearchProviders.PROVIDERS.size} 家内置搜索 + 外部 MCP Server 统一调度", style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp))
+                            Text("${WebSearchProviders.PROVIDERS.size} 家内置搜索总开关（外部 MCP 独立按服务启停）", style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp))
                         }
                         V19Switch(
                             checked = searchGlobalEnabled,
@@ -447,7 +447,11 @@ fun ExtensionsPage(
                     if (visibleMcp.isEmpty()) {
                         V19Card(t = t, contentPadding = 14.dp) {
                             Text(
-                                text = "已预留 McpClient / McpServerStorage / McpRegistry 扩展接口。可提前登记 MCP Server，接入协议客户端后点击条目即可拉取并按需开关每个 Tool。",
+                                text = if (scopeFilter == ExtScope.ENABLED && mcpServers.isNotEmpty()) {
+                                    "当前没有已启用的外部 MCP Server，请切换至「全部扩展」开启。"
+                                } else {
+                                    "尚未添加外部 MCP Server。点击下方「+ 添加自定义 MCP Server」登记服务地址，保存并进入详情页后会自动握手拉取可用 Tools，开启的工具将暴露给支持 Function Calling 的模型。"
+                                },
                                 style = DW.BodySmall.copy(color = t.osv, fontSize = 11.5.sp, lineHeight = 17.sp)
                             )
                         }

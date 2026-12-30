@@ -45,16 +45,18 @@ class Phase1V19UiAndMcpTest {
     }
 
     @Test
-    fun `default MCP client is unimplemented and custom client can be registered`() = runBlocking {
-        assertFalse(McpRegistry.isClientReady())
+    fun `default MCP client is implemented and custom client can be registered`() = runBlocking {
+        assertTrue(McpRegistry.isClientReady())
         val server = McpServerConfig(
             id = "mcp_1",
             name = "Test MCP",
             transport = McpTransport.SSE,
             endpoint = "http://127.0.0.1:3001/sse"
         )
-        assertTrue(McpRegistry.client.testAndListTools(server).isFailure)
-        assertTrue(McpRegistry.client.callTool(server, "ping", "{}").isFailure)
+        // 非法 Endpoint 必须立即失败，不得伪造成功
+        val invalidServer = server.copy(endpoint = "invalid-endpoint")
+        assertTrue(McpRegistry.client.testAndListTools(invalidServer).isFailure)
+        assertTrue(McpRegistry.client.callTool(invalidServer, "ping", "{}").isFailure)
 
         val stubClient = object : McpClient {
             override val isImplemented: Boolean = true
