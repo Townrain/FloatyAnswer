@@ -82,8 +82,8 @@ import kotlinx.coroutines.flow.collectLatest
 @Composable private fun SettingsDarkPreview() { Themed(DH) { SettingsPage(it) } }
 
 private enum class SettingsSegment(val label: String) {
-    FLOAT("悬浮窗"),
     OUTPUT("呈现"),
+    FLOAT("悬浮窗"),
     THEME("外观"),
     ADVANCED("进阶")
 }
@@ -104,7 +104,7 @@ fun SettingsPage(
     val pageActive = LocalTabPageActive.current
     val actionScope = rememberCoroutineScope()
 
-    var activeSegment by rememberSaveable { mutableStateOf(SettingsSegment.FLOAT) }
+    var activeSegment by rememberSaveable { mutableStateOf(SettingsSegment.OUTPUT) }
     var toastMsg by remember { mutableStateOf<String?>(null) }
     val diagnostics = remember { SettingsDiagnosticsState() }
     val sandbox = remember { SettingsSandboxState() }

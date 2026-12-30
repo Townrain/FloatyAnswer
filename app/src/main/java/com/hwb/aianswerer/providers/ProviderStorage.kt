@@ -515,5 +515,6 @@ object ProviderStorage {
                 cachedApiKeys.clear()
             }
         }
+        com.hwb.aianswerer.config.ConfigRevision.bump()
     }
 }

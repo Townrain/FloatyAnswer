@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -52,7 +54,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigRevision
@@ -70,7 +71,6 @@ import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
 import com.hwb.aianswerer.ui.components.V19Switch
-import com.hwb.aianswerer.ui.components.V19VersionPill
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.subtleSurface
 import com.hwb.aianswerer.ui.icons.LocalIcons
@@ -145,7 +145,11 @@ fun ModelsTabPage(
     val isPreview = LocalInspectionMode.current
     val scope = rememberCoroutineScope()
     val pageActive = LocalTabPageActive.current
-    val handledRevision = remember { mutableIntStateOf(-1) }
+    // Record the revision before loading the initial fields, without subscribing the page
+    // composition to every config write. The active observer catches any later revision.
+    val handledRevision = remember {
+        mutableIntStateOf(Snapshot.withoutReadObservation { ConfigRevision.current })
+    }
 
     val providers = remember {
         val initial = if (isPreview) previewProviderStates() else buildInitialProviders()
@@ -191,12 +195,13 @@ fun ModelsTabPage(
 
     fun reloadFromStorage() {
         if (isPreview) return
+        val revision = ConfigRevision.current
         val refreshed = buildInitialProviders()
         providers.clear()
         providers.addAll(refreshed)
         catalogMeta = try { ProviderStorage.getProviderData() } catch (_: Exception) { null }
         refreshActiveRoutes()
-        handledRevision.intValue = ConfigRevision.current
+        handledRevision.intValue = revision
     }
 
     fun writeConfig(block: () -> Unit) {
@@ -212,7 +217,6 @@ fun ModelsTabPage(
             return@LaunchedEffect
         }
         if (isPreview) return@LaunchedEffect
-        reloadFromStorage()
         snapshotFlow { ConfigRevision.current }.collect { rev ->
             if (rev == handledRevision.intValue) return@collect
             reloadFromStorage()
@@ -505,17 +509,26 @@ fun ModelsTabPage(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Box(Modifier.size(36.dp)) {
-                                        Box(
-                                            Modifier
-                                                .fillMaxSize()
-                                                .clip(RoundedCornerShape(11.dp))
-                                                .background(if (ps.enabled) ps.def.type.color else t.osv.copy(alpha = 0.42f)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
+                                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                                        // 只保留厂商图标本身，不再垫色块底；启用时点亮为厂商品牌色，未启用时灰淡
+                                        val iconRes = providerIconRes(ps.def.id)
+                                        val iconTint = if (ps.enabled) {
+                                            val brand = providerBrandColor(ps.def.id)
+                                            if (brand == Color.Unspecified) monochromeBrandColor(t.isLight) else brand
+                                        } else {
+                                            t.osv.copy(alpha = 0.55f)
+                                        }
+                                        if (iconRes != null) {
+                                            Icon(
+                                                painter = painterResource(iconRes),
+                                                contentDescription = null,
+                                                tint = iconTint,
+                                                modifier = Modifier.size(26.dp)
+                                            )
+                                        } else {
                                             Text(
                                                 ps.def.name.take(1).uppercase(),
-                                                style = DW.LabelLarge.copy(color = Color.White, fontWeight = FontWeight.Bold)
+                                                style = DW.TitleMedium.copy(color = iconTint, fontWeight = FontWeight.Bold)
                                             )
                                         }
                                         Box(
@@ -575,7 +588,10 @@ fun ModelsTabPage(
                                         if (idx >= 0) {
                                             val updated = providers[idx].copy(enabled = wantEnabled)
                                             providers[idx] = updated
-                                            writeConfig { persistProviderState(updated) }
+                                            writeConfig {
+                                                persistProviderState(updated)
+                                                refreshActiveRoutes()
+                                            }
                                         }
                                     }
                                 )
@@ -616,11 +632,9 @@ fun ModelsTabPage(
         CollapsingTopAppBar(
             t = t,
             title = stringResource(R.string.tab_models),
-            subtitle = "配置厂商密钥、拉取模型并一键指派主/视槽位",
             state = topBarState,
             backdrop = topBackdrop,
-            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f),
-            trailingAction = { V19VersionPill("v${BuildConfig.VERSION_NAME}", t) }
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f)
         )
 
         // ── Quick LLM / VLM Route Switcher Sheets ──

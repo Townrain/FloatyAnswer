@@ -193,14 +193,9 @@ internal fun HomePermissionCard(
         animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
         label = "permChev"
     )
-    val warnBg = if (!readiness.allReady) t.warnColor().copy(alpha = 0.12f) else null
-    val border = if (!readiness.allReady) t.warnColor().copy(alpha = 0.36f) else null
-
     V19FlushCard(
         t = t,
         cornerRadius = 16.dp,
-        borderColor = border,
-        backgroundColor = warnBg,
         modifier = modifier
     ) {
         Row(

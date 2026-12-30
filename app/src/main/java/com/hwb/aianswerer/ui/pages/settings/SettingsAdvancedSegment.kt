@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -72,6 +73,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.roundToInt
 import java.util.Locale
 
 private val CONCURRENCY_PRESETS = listOf(1, 3, 5, 10, 20, 50)
@@ -191,6 +193,17 @@ internal fun SettingsAdvancedSegment(
                     )
                     V19MicroBadge(text = "$maxConcurrency 题", t = t, tone = BadgeTone.ACCENT, mono = true)
                 }
+
+                Slider(
+                    value = maxConcurrency.toFloat(),
+                    onValueChange = { value ->
+                        if (parallelMode) applyConcurrency(value.roundToInt())
+                    },
+                    valueRange = AppConfig.MIN_CONCURRENCY.toFloat()..AppConfig.MAX_CONCURRENCY.toFloat(),
+                    steps = AppConfig.MAX_CONCURRENCY - AppConfig.MIN_CONCURRENCY - 1,
+                    enabled = parallelMode,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     CONCURRENCY_PRESETS.forEach { preset ->

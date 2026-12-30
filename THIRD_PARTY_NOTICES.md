@@ -40,3 +40,17 @@ This project adapts the following Miuix ideas/code for Jetpack Compose 1.8 / Kot
 Changes from upstream: Miuix APIs were reduced to the pieces needed by FloatyAnswer's
 existing `Th` theme and vendored `com.kyant.backdrop` pipeline; system bar insets, top-band
 capture bounds and the home `AI Answer` wordmark were integrated locally.
+
+## opencode provider icons
+
+- Source: https://github.com/anomalyco/opencode
+- Author: opencode contributors (anomalyco/opencode)
+- License: MIT License (Copyright (c) 2025 opencode)
+
+Provider brand icons used in the model provider list are converted from opencode's
+monochrome SVG icons (`packages/ui/src/assets/icons/provider/*.svg`, plus
+`services/site/public/logos/providers/ollama.svg` for Ollama) into Android vector
+drawables (`app/src/main/res/drawable/ic_provider_*.xml`). Changes from upstream:
+SVG paths converted to Android VectorDrawable XML with `currentColor` replaced by a
+black fill/stroke that the app tints white at render time; the 302.AI icon, which
+uses hard-coded brand colours, was not included.

@@ -49,7 +49,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.config.AppConfig
@@ -67,7 +66,6 @@ import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19Switch
-import com.hwb.aianswerer.ui.components.V19VersionPill
 import com.hwb.aianswerer.ui.components.V19WarnBanner
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.subtleSurface
@@ -138,6 +136,7 @@ fun ExtensionsPage(
             }
             return
         }
+        val revision = ConfigRevision.current
         searchGlobalEnabled = WebSearchStorage.isSearchEnabled()
         defaultSearchName = AppConfig.getWebSearchProvider()
         toolPolicy = McpServerStorage.getToolPolicy()
@@ -152,7 +151,7 @@ fun ExtensionsPage(
             SearchRowModel(entry = entry, enabled = cfg.enabled, hasCredential = credOk)
         }
         mcpServers = McpServerStorage.getServers()
-        handledRevision.intValue = ConfigRevision.current
+        handledRevision.intValue = revision
     }
 
     fun writeConfig(block: () -> Unit) {
@@ -166,8 +165,10 @@ fun ExtensionsPage(
             showAddMcpSheet = false
             return@LaunchedEffect
         }
-        reloadAll()
-        if (isPreview) return@LaunchedEffect
+        if (isPreview) {
+            reloadAll()
+            return@LaunchedEffect
+        }
         snapshotFlow { ConfigRevision.current }.collect { rev ->
             if (rev == handledRevision.intValue) return@collect
             reloadAll()
@@ -553,11 +554,9 @@ fun ExtensionsPage(
         CollapsingTopAppBar(
             t = t,
             title = stringResource(R.string.tab_extensions),
-            subtitle = "管理联网搜索源与通用 MCP 扩展能力",
             state = topBarState,
             backdrop = topBackdrop,
-            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f),
-            trailingAction = { V19VersionPill("v${BuildConfig.VERSION_NAME}", t) }
+            modifier = Modifier.align(Alignment.TopCenter).zIndex(10f)
         )
 
         if (showAddMcpSheet) {
