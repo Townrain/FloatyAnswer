@@ -281,6 +281,12 @@ Output only the cleaned complete text itself, with no explanations, markers, or 
     <!-- Debug Logging -->
     <string name="debug_log_toggle">Detailed Debug Logs</string>
     <string name="debug_log_toggle_desc">Record detailed debug information in logs for troubleshooting</string>
+    <!-- Predictive back animation -->
+    <string name="predictive_back_section_title">Back Gesture</string>
+    <string name="predictive_back_title">Predictive back animation</string>
+    <string name="predictive_back_desc">Preview the previous page while swiping back from a secondary page; when off, it goes back only after you release</string>
+    <string name="predictive_back_toast_on">Predictive back animation enabled</string>
+    <string name="predictive_back_toast_off">Predictive back animation disabled</string>
     <string name="debug_export_success">Logs exported</string>
     <string name="debug_no_logs">No log files available</string>
     <string name="debug_log_share_title">FloatyAnswer Debug Logs</string>

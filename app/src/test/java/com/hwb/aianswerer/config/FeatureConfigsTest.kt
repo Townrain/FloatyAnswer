@@ -245,6 +245,23 @@ class FeatureConfigsTest {
         }
     }
 
+    @Test
+    fun `UIConfig预测性返回动画默认为true`() {
+        safelyInvoke {
+            assertTrue(UIConfig.isPredictiveBackAnimationEnabled())
+        }
+    }
+
+    @Test
+    fun `UIConfig预测性返回动画保存和读取应一致`() {
+        safelyInvoke {
+            UIConfig.savePredictiveBackAnimation(false)
+            assertFalse(UIConfig.isPredictiveBackAnimationEnabled())
+            UIConfig.savePredictiveBackAnimation(true)
+            assertTrue(UIConfig.isPredictiveBackAnimationEnabled())
+        }
+    }
+
     // ─────────────────────────────────────────────
     // CaptureConfig
     // ─────────────────────────────────────────────

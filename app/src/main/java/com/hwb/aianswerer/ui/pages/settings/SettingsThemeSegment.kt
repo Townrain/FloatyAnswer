@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.ui.pages.settings
 
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -23,7 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,11 +36,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.R
+import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19EqualHeightRow
@@ -57,13 +65,14 @@ import com.hwb.aianswerer.ui.theme.contrastOnColor
 @Composable
 internal fun SettingsThemeSegment(
     t: Th,
-    @Suppress("UNUSED_PARAMETER") pageActive: Boolean,
+    pageActive: Boolean,
     onToast: (String) -> Unit
 ) {
     val isPreview = LocalInspectionMode.current
     val darkMode = if (isPreview) 0 else ThemeState.darkMode
     val followSystem = darkMode == 0
     val isLightActive = t.isLight
+    val supportsPredictiveBack = isPreview || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         V19Card(t = t, modifier = Modifier.tabEntrance(2)) {
@@ -135,6 +144,40 @@ internal fun SettingsThemeSegment(
                     }
                 }
             )
+        }
+
+        if (supportsPredictiveBack) {
+            val handledRevision = remember { mutableIntStateOf(-1) }
+            var predictiveBackAnimation by remember {
+                mutableStateOf(if (isPreview) true else AppConfig.isPredictiveBackAnimationEnabled())
+            }
+            SettingsConfigSyncEffect(
+                isPreview = isPreview,
+                pageActive = pageActive,
+                handledRevision = handledRevision
+            ) {
+                predictiveBackAnimation = AppConfig.isPredictiveBackAnimationEnabled()
+            }
+
+            val toastOn = stringResource(R.string.predictive_back_toast_on)
+            val toastOff = stringResource(R.string.predictive_back_toast_off)
+            V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+                CardTitleRow(stringResource(R.string.predictive_back_section_title), t)
+                SettingsSwitchRow(
+                    title = stringResource(R.string.predictive_back_title),
+                    subtitle = stringResource(R.string.predictive_back_desc),
+                    checked = predictiveBackAnimation,
+                    t = t,
+                    onCheckedChange = { enabled ->
+                        predictiveBackAnimation = enabled
+                        if (!isPreview) {
+                            AppConfig.savePredictiveBackAnimation(enabled)
+                            handledRevision.intValue = ConfigRevision.current
+                            onToast(if (enabled) toastOn else toastOff)
+                        }
+                    }
+                )
+            }
         }
     }
 }
