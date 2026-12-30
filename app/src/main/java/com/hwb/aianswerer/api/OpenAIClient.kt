@@ -10,7 +10,9 @@ import com.hwb.aianswerer.api.search.WebSearchToolExecutor
 import com.hwb.aianswerer.api.vision.ContentPart
 import com.hwb.aianswerer.api.vision.ImageUrlObj
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerStorage
+import com.hwb.aianswerer.mcp.McpToolExposure
 import com.hwb.aianswerer.mcp.McpToolPolicy
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.ChatMessage
@@ -319,7 +321,8 @@ class OpenAIClient {
 
     /**
      * 解析当前工具模式与 [McpToolPolicy] 策略：
-     * - 工具模式未激活时原样返回基础提示词且 `tools = null`
+     * - 联网搜索未激活且没有已启用的 MCP 工具时，原样返回基础提示词且 `tools = null`
+     * - 联网搜索已激活时附加 web_search；存在已启用 MCP 工具时附加 mcp__* 工具定义
      * - [McpToolPolicy.UNCERTAIN] 时在系统提示词和工具描述中注入"仅不确定时调用"约束
      */
     private fun resolveToolSetup(
@@ -328,26 +331,39 @@ class OpenAIClient {
         messageCount: Int,
         supportsTools: Boolean
     ): ActiveToolSetup {
-        if (!WebSearchToolExecutor.isToolModeActive(supportsTools)) {
-            AppLog.d("TOOL", "$logPrefix: tool mode inactive, answering without web search")
+        val webSearchActive = WebSearchToolExecutor.isToolModeActive(supportsTools)
+        val toolPolicy = runCatching { McpServerStorage.getToolPolicy() }.getOrDefault(McpToolPolicy.AUTO)
+        val policyNote = if (toolPolicy == McpToolPolicy.UNCERTAIN) {
+            runCatching { Constants.buildWebSearchToolPolicyNote(toolPolicy) }.getOrDefault("")
+        } else {
+            ""
+        }
+        val mcpSpecs = if (supportsTools && McpRegistry.isClientReady()) {
+            runCatching { McpToolExposure.buildToolSpecs(policyNote) }
+                .onFailure { AppLog.w("TOOL", "$logPrefix: failed to build MCP tool specs: ${it.message}") }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+        if (!webSearchActive && mcpSpecs.isEmpty()) {
+            AppLog.d("TOOL", "$logPrefix: tool mode inactive, answering without tools")
             return ActiveToolSetup(systemPrompt = baseSystemPrompt, tools = null)
         }
-        val toolPolicy = McpServerStorage.getToolPolicy()
-        val baseSpec = Constants.buildWebSearchToolSpec()
-        val effectiveSpec = if (toolPolicy == McpToolPolicy.UNCERTAIN) {
-            val note = runCatching { Constants.buildWebSearchToolPolicyNote(toolPolicy) }.getOrDefault("")
-            if (note.isNotBlank()) {
+        val effectiveTools = mutableListOf<ToolSpec>()
+        if (webSearchActive) {
+            val baseSpec = Constants.buildWebSearchToolSpec()
+            val effectiveSpec = if (policyNote.isNotBlank()) {
                 baseSpec.copy(
                     function = baseSpec.function.copy(
-                        description = "${baseSpec.function.description} $note"
+                        description = "${baseSpec.function.description} $policyNote"
                     )
                 )
             } else {
                 baseSpec
             }
-        } else {
-            baseSpec
+            effectiveTools.add(effectiveSpec)
         }
+        effectiveTools.addAll(mcpSpecs)
         val effectiveSystemPrompt = if (toolPolicy == McpToolPolicy.UNCERTAIN) {
             val instruction = runCatching { Constants.buildToolPolicyInstruction(toolPolicy) }.getOrDefault("")
             if (instruction.isNotBlank()) "$baseSystemPrompt\n\n$instruction" else baseSystemPrompt
@@ -356,9 +372,10 @@ class OpenAIClient {
         }
         AppLog.d(
             "TOOL",
-            "$logPrefix: tool mode active (policy=${toolPolicy.wireValue}), attaching tool '${effectiveSpec.function.name}' with messages=$messageCount"
+            "$logPrefix: tool mode active (policy=${toolPolicy.wireValue}, webSearch=$webSearchActive, mcpTools=${mcpSpecs.size}), " +
+                "attaching tools=${effectiveTools.joinToString { it.function.name }} with messages=$messageCount"
         )
-        return ActiveToolSetup(systemPrompt = effectiveSystemPrompt, tools = listOf(effectiveSpec))
+        return ActiveToolSetup(systemPrompt = effectiveSystemPrompt, tools = effectiveTools)
     }
 
     private fun encodeBitmapToJpegBase64(bitmap: Bitmap, maxSize: Int = 1024, quality: Int = 75): String {

@@ -125,6 +125,34 @@ fun McpServerDetailPage(
         return true
     }
 
+    // 新添加的 MCP Server 首次进入详情页且尚无工具清单时，自动握手拉取 Tools，免去手动点击
+    var autoHandshakeAttempted by remember(mcpServerId) { mutableStateOf(false) }
+    LaunchedEffect(mcpServerId) {
+        val target = server ?: return@LaunchedEffect
+        if (isPreview || autoHandshakeAttempted || !target.enabled || target.tools.isNotEmpty()) return@LaunchedEffect
+        if (!McpRegistry.isClientReady()) return@LaunchedEffect
+        autoHandshakeAttempted = true
+        testing = true
+        statusMessage = null
+        val res = McpRegistry.client.testAndListTools(target)
+        testing = false
+        res.fold(
+            onSuccess = { hs ->
+                val updated = target.copy(tools = hs.tools, lastLatencyMs = hs.latencyMs.toInt())
+                if (saveServer(updated, saveDraft = true)) {
+                    statusMessage = if (hs.tools.isEmpty()) {
+                        false to "握手成功，但该 Server 未提供任何工具"
+                    } else {
+                        true to "已自动握手 · 发现 ${hs.tools.size} 个工具 (${hs.latencyMs}ms)"
+                    }
+                }
+            },
+            onFailure = { e ->
+                statusMessage = false to ("自动握手失败：" + (e.message ?: "MCP 握手失败"))
+            }
+        )
+    }
+
     Box(Modifier.fillMaxSize().themeBackdrop(t)) {
         Column(Modifier.fillMaxSize()) {
             ExtensionSubpageTopHeader(

@@ -12,20 +12,21 @@ object McpRegistry {
 
     const val MAX_CONCURRENCY_TEST_REQUESTS = 50
 
+    /** 默认接入真实 MCP 协议客户端（Streamable HTTP / 旧版 SSE）。 */
     @Volatile
-    private var activeClient: McpClient = UnimplementedMcpClient
+    private var activeClient: McpClient = HttpMcpClient
 
     val client: McpClient
         get() = activeClient
 
-    /** 注册外部 MCP 协议实现（可在 MyApplication.onCreate 或模块初始化时调用）。 */
+    /** 注册自定义 MCP 协议实现（测试替身或后续扩展协议栈）。 */
     fun registerClient(client: McpClient) {
         activeClient = client
     }
 
-    /** 重置为默认占位实现（主要用于测试清理）。 */
+    /** 重置为默认的真实协议客户端（主要用于测试清理）。 */
     fun resetClient() {
-        activeClient = UnimplementedMcpClient
+        activeClient = HttpMcpClient
     }
 
     /** 是否已接入真实可用的 MCP 客户端。 */

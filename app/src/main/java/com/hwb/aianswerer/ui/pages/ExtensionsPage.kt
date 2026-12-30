@@ -447,7 +447,7 @@ fun ExtensionsPage(
                     if (visibleMcp.isEmpty()) {
                         V19Card(t = t, contentPadding = 14.dp) {
                             Text(
-                                text = "已预留 McpClient / McpServerStorage / McpRegistry 扩展接口。可提前登记 MCP Server，接入协议客户端后点击条目即可拉取并按需开关每个 Tool。",
+                                text = "尚未添加外部 MCP Server。点击下方「+ 添加自定义 MCP Server」登记服务地址，保存后会自动握手并拉取可用 Tools，开启的工具将暴露给支持 Function Calling 的模型。",
                                 style = DW.BodySmall.copy(color = t.osv, fontSize = 11.5.sp, lineHeight = 17.sp)
                             )
                         }
@@ -580,6 +580,10 @@ fun ExtensionsPage(
                         if (!saved) {
                             Toast.makeText(context, R.string.mcp_token_save_failed, Toast.LENGTH_LONG).show()
                             return@AddMcpServerSheet
+                        }
+                        // 保存新的 MCP Server 即视为启用扩展：自动打开扩展工具总控，保证模型可立即调用
+                        if (!WebSearchStorage.isSearchEnabled()) {
+                            WebSearchStorage.saveSearchEnabled(true)
                         }
                         reloadAll()
                         Toast.makeText(context, "已保存 MCP 配置：$name", Toast.LENGTH_SHORT).show()

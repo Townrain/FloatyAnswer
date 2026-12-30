@@ -2,6 +2,8 @@ package com.hwb.aianswerer.api
 
 import com.hwb.aianswerer.api.search.WebSearchToolExecutor
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.mcp.McpRegistry
+import com.hwb.aianswerer.mcp.McpToolExposure
 import com.hwb.aianswerer.models.ToolCall
 import com.hwb.aianswerer.models.ToolCallFunction
 import com.hwb.aianswerer.models.ToolSpec
@@ -108,28 +110,38 @@ internal object OpenAIToolLoop {
                     )
                 )
                 for (tc in streamResult.toolCalls) {
-                    val parsed = OpenAIStreamParser.parseToolQuery(tc.arguments)
-                    val rawQuery = parsed ?: fallbackQuery.orEmpty()
-                    val query = OpenAIStreamParser.sanitizeToolQuery(rawQuery)
-                    AppLog.d(
-                        "TOOL",
-                        "round $rounds: executing ${tc.name}: argsParsed=${parsed != null}, fallbackToQuestion=${parsed == null && !fallbackQuery.isNullOrBlank()}, queryLen=${query.length}"
-                    )
-                    val searchResult = if (query.isNotBlank()) {
-                        WebSearchToolExecutor.execute(query, 2)
-                    } else ""
-                    AppLog.d("TOOL", "round $rounds: tool result: chars=${searchResult.length}, blank=${searchResult.isBlank()}")
-                    if (searchResult.isBlank()) {
-                        forceDirectAnswer = true
-                    } else {
-                        searchContextBuilder.append(searchResult).append('\n')
-                    }
-                    messages.add(
-                        buildToolResultMessage(
-                            searchResult.ifBlank { "（无搜索结果）" },
-                            tc.id
+                    if (tc.name == WebSearchToolExecutor.TOOL_NAME) {
+                        val parsed = OpenAIStreamParser.parseToolQuery(tc.arguments)
+                        val rawQuery = parsed ?: fallbackQuery.orEmpty()
+                        val query = OpenAIStreamParser.sanitizeToolQuery(rawQuery)
+                        AppLog.d(
+                            "TOOL",
+                            "round $rounds: executing ${tc.name}: argsParsed=${parsed != null}, fallbackToQuestion=${parsed == null && !fallbackQuery.isNullOrBlank()}, queryLen=${query.length}"
                         )
-                    )
+                        val searchResult = if (query.isNotBlank()) {
+                            WebSearchToolExecutor.execute(query, 2)
+                        } else ""
+                        AppLog.d("TOOL", "round $rounds: tool result: chars=${searchResult.length}, blank=${searchResult.isBlank()}")
+                        if (searchResult.isBlank()) {
+                            forceDirectAnswer = true
+                        } else {
+                            searchContextBuilder.append(searchResult).append('\n')
+                        }
+                        messages.add(
+                            buildToolResultMessage(
+                                searchResult.ifBlank { "（无搜索结果）" },
+                                tc.id
+                            )
+                        )
+                    } else {
+                        val toolResult = executeMcpToolCall(tc.name, tc.arguments, rounds)
+                        messages.add(
+                            buildToolResultMessage(
+                                toolResult.ifBlank { "（工具无返回内容）" },
+                                tc.id
+                            )
+                        )
+                    }
                 }
                 continue
             }
@@ -150,5 +162,38 @@ internal object OpenAIToolLoop {
 
         AppLog.d("TOOL", "$logPrefix tool loop finished: rounds=$rounds, answerLen=${answerContent.length}")
         return answerContent
+    }
+
+    /**
+     * 执行模型请求的 MCP 工具调用：
+     * 通过 [McpToolExposure] 将暴露给模型的函数名还原为 (Server, Tool)，
+     * 再经 [McpRegistry.client] 调用 tools/call，并统一整理为回填给模型的文本。
+     */
+    private suspend fun executeMcpToolCall(functionName: String, arguments: String, round: Int): String {
+        val exposed = McpToolExposure.resolve(functionName)
+        if (exposed == null) {
+            AppLog.w("TOOL", "round $round: unknown tool '$functionName' requested by model")
+            return "未知工具：$functionName（当前未启用或不存在）"
+        }
+        if (!McpRegistry.isClientReady()) {
+            AppLog.w("TOOL", "round $round: MCP client not ready for '$functionName'")
+            return "MCP 客户端未就绪，无法调用工具 $functionName"
+        }
+        val args = arguments.trim().ifBlank { "{}" }
+        AppLog.d(
+            "TOOL",
+            "round $round: executing MCP tool $functionName -> server='${exposed.server.name}', tool='${exposed.tool.name}', argsLen=${args.length}"
+        )
+        val result = McpRegistry.client.callTool(exposed.server, exposed.tool.name, args)
+        val text = result.fold(
+            onSuccess = { r ->
+                if (r.isError) "工具返回错误：" + r.content.ifBlank { "（无详细信息）" } else r.content
+            },
+            onFailure = { e ->
+                "工具调用失败：" + (e.message ?: "未知错误")
+            }
+        )
+        AppLog.d("TOOL", "round $round: MCP tool $functionName result: chars=${text.length}, blank=${text.isBlank()}")
+        return text
     }
 }
