@@ -29,6 +29,8 @@ class RecordingCoordinatorProgressTest {
 
     private val pipeline = mockk<CapturePipeline>(relaxed = true)
     private val callbacks = mockk<RecordingCoordinator.Callbacks>(relaxed = true)
+    private lateinit var coordinatorJob: CompletableJob
+    private lateinit var coordinatorScope: CoroutineScope
     private lateinit var coordinator: RecordingCoordinator
 
     @Before
@@ -47,13 +49,24 @@ class RecordingCoordinatorProgressTest {
         every { MyApplication.getString(any<Int>(), *anyVararg()) } returns "MOCK_LABEL"
         every { callbacks.getString(any(), *anyVararg()) } returns "mock_string"
         every { callbacks.getString(any()) } returns "mock_string"
-        coordinator = RecordingCoordinator(pipeline, CoroutineScope(Dispatchers.Unconfined), callbacks)
+        coordinatorJob = Job()
+        coordinatorScope = CoroutineScope(coordinatorJob + Dispatchers.Unconfined)
+        coordinator = RecordingCoordinator(pipeline, coordinatorScope, callbacks)
     }
 
     @After
     fun tearDown() {
-        Dispatchers.resetMain()
-        unmockkAll()
+        try {
+            if (::coordinator.isInitialized) coordinator.cancel()
+            if (::coordinatorJob.isInitialized) {
+                runBlocking {
+                    withTimeoutOrNull(5_000L) { coordinatorJob.cancelAndJoin() }
+                }
+            }
+        } finally {
+            Dispatchers.resetMain()
+            unmockkAll()
+        }
     }
 
     private fun mockBitmap(): Bitmap = mockk<Bitmap>(relaxed = true).also {

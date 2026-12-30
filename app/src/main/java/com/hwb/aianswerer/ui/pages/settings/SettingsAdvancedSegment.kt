@@ -61,6 +61,8 @@ import com.hwb.aianswerer.ui.components.V19ToggleChip
 import com.hwb.aianswerer.ui.components.V19WarnBanner
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.subtleSurface
+import com.hwb.aianswerer.ui.navigation.excludeTabSwipe
+import com.hwb.aianswerer.ui.navigation.subTabEntrance
 import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.pages.Sep
 import com.hwb.aianswerer.ui.theme.DW
@@ -161,7 +163,7 @@ internal fun SettingsAdvancedSegment(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        V19Card(t = t, modifier = Modifier.tabEntrance(2)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(2).subTabEntrance(0)) {
             SettingsSwitchRow(
                 title = "多题并发答题",
                 subtitle = "批量录制与一图多题时并行请求模型",
@@ -214,6 +216,7 @@ internal fun SettingsAdvancedSegment(
                         Modifier
                             .weight(1f)
                             .fillMaxHeight()
+                            .excludeTabSwipe()
                             .clip(RoundedCornerShape(10.dp))
                             .background(t.subtleSurface())
                             .border(
@@ -283,7 +286,7 @@ internal fun SettingsAdvancedSegment(
         }
 
         // Single-link connectivity diagnostics reusing api/diagnostics checkers
-        V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(3).subTabEntrance(1)) {
             CardTitleRow("全局链路诊断", t)
             V19EqualHeightRow {
                 DiagActionTile("测试 LLM", diagnostics.llmTest, t, Modifier.weight(1f).fillMaxHeight()) {
@@ -322,7 +325,7 @@ internal fun SettingsAdvancedSegment(
             TestResultLine("默认搜索", diagnostics.searchTest, t)
         }
 
-        V19Card(t = t, modifier = Modifier.tabEntrance(4)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(4).subTabEntrance(2)) {
             CardTitleRow("自定义提示词", t, trailingText = "留空用内置模板")
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -374,7 +377,7 @@ internal fun SettingsAdvancedSegment(
             )
         }
 
-        V19Card(t = t, modifier = Modifier.tabEntrance(4)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(4).subTabEntrance(3)) {
             SettingsSwitchRow(
                 title = context.getString(R.string.debug_log_toggle),
                 subtitle = context.getString(R.string.debug_log_toggle_desc),

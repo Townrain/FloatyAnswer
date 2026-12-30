@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.hwb.aianswerer.ui.navigation.excludeTabSwipe
 import com.hwb.aianswerer.ui.theme.*
 
 @Composable
@@ -51,6 +52,7 @@ fun AppTextField(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = TouchMin)
+            .excludeTabSwipe()
             .clip(RoundedCornerShape(InputRadius))
             .background(if (isDark) GlassDark else InputBackground)
             .then(

@@ -50,6 +50,9 @@ class LayerBackdrop internal constructor(
 
     internal var layerCoordinates: LayoutCoordinates? by mutableStateOf(null)
 
+    /** Optional draw-phase predicate set by the consumer of a backdrop that can be hidden. */
+    internal var captureWhen: (() -> Boolean)? by mutableStateOf(null)
+
     /**
      * Optional sub-region, relative to the layerBackdrop node, that is actually recorded.
      * Coordinates passed to [drawBackdrop] stay in full-content coordinates; the draw

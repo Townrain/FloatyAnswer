@@ -65,6 +65,7 @@ import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.solidCardSurface
+import com.hwb.aianswerer.ui.navigation.subTabEntrance
 import com.hwb.aianswerer.ui.navigation.tabEntrance
 import com.hwb.aianswerer.ui.pages.Sep
 import com.hwb.aianswerer.ui.theme.DH
@@ -98,7 +99,7 @@ internal fun SettingsThemeSegment(
     val supportsPredictiveBack = isPreview || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        V19Card(t = t, modifier = Modifier.tabEntrance(2)) {
+        V19Card(t = t, modifier = Modifier.tabEntrance(2).subTabEntrance(0)) {
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -184,7 +185,7 @@ internal fun SettingsThemeSegment(
 
             val toastOn = stringResource(R.string.predictive_back_toast_on)
             val toastOff = stringResource(R.string.predictive_back_toast_off)
-            V19Card(t = t, modifier = Modifier.tabEntrance(3)) {
+            V19Card(t = t, modifier = Modifier.tabEntrance(3).subTabEntrance(1)) {
                 CardTitleRow(stringResource(R.string.predictive_back_section_title), t)
                 SettingsSwitchRow(
                     title = stringResource(R.string.predictive_back_title),

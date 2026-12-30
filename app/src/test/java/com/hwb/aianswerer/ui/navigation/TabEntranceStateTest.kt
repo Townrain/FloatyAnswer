@@ -27,8 +27,58 @@ class TabEntranceStateTest {
 
     @Test
     fun totalDurationsMatchEachPageAnimatedBlockCount() {
-        assertEquals(234, stateFor(AppTab.MODELS).totalDurationMillis)
-        assertEquals(234, stateFor(AppTab.EXTENSIONS).totalDurationMillis)
+        assertEquals(388, stateFor(AppTab.MODELS).totalDurationMillis)
+        // 扩展页 4 个入场区块：总控卡、子标签切换条、联网搜索区块、外部 MCP 区块。
+        assertEquals(256, stateFor(AppTab.EXTENSIONS).totalDurationMillis)
         assertEquals(256, stateFor(AppTab.SETTINGS).totalDurationMillis)
+    }
+
+    @Test
+    fun subTabEntranceCapsStaggerSlotsForLargeLists() {
+        val state = SubTabEntranceState(SubTabEntranceSpec.Default)
+        state.prepare(count = 70)
+
+        assertEquals(SUB_TAB_ENTRANCE_MAX_SLOTS, state.itemCount)
+        assertEquals(1, state.generation)
+        assertEquals(0f, state.progress, 0f)
+        assertEquals(
+            SubTabEntranceSpec.Default.itemDurationMillis +
+                (SUB_TAB_ENTRANCE_MAX_SLOTS - 1) * SubTabEntranceSpec.Default.staggerMillis,
+            state.totalDurationMillis
+        )
+    }
+
+    @Test
+    fun subTabEntranceDynamicGrowthClampsTailItemsWithoutFinishTeleport() {
+        val state = SubTabEntranceState(SubTabEntranceSpec.Default)
+        state.prepare(count = 2)
+        assertEquals(2, state.itemCount)
+
+        state.progress = 0.5f
+        val lastScheduled = state.easedProgressAt(1)
+        val newlyAppended = state.easedProgressAt(9)
+        assertEquals(lastScheduled, newlyAppended, 0.0001f)
+
+        state.progress = 1f
+        assertEquals(1f, state.easedProgressAt(0), 0.0001f)
+        assertEquals(1f, state.easedProgressAt(1), 0.0001f)
+        assertEquals(1f, state.easedProgressAt(9), 0.0001f)
+    }
+
+    @Test
+    fun subTabEntranceGentleSpecComputesDurationAndTracksGenerations() {
+        val state = SubTabEntranceState(SubTabEntranceSpec.Gentle)
+        state.prepare(count = 1)
+        assertEquals(1, state.itemCount)
+        assertEquals(420, state.totalDurationMillis)
+        assertEquals(1, state.generation)
+
+        state.prepare(count = 2)
+        assertEquals(2, state.itemCount)
+        assertEquals(490, state.totalDurationMillis)
+        assertEquals(2, state.generation)
+
+        state.finish()
+        assertEquals(1f, state.progress, 0f)
     }
 }

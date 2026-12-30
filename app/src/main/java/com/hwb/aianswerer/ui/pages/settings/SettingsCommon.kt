@@ -25,6 +25,8 @@ import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19Switch
+import com.hwb.aianswerer.ui.navigation.LocalTabPageVisible
+import com.hwb.aianswerer.ui.navigation.excludeTabSwipe
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
 
@@ -39,11 +41,14 @@ internal fun SettingsConfigSyncEffect(
     handledRevision: MutableIntState,
     onRefresh: () -> Unit
 ) {
+    val syncActive = pageActive || LocalTabPageVisible.current
     val currentOnRefresh by rememberUpdatedState(onRefresh)
-    LaunchedEffect(pageActive, isPreview) {
-        if (isPreview || !pageActive) return@LaunchedEffect
-        currentOnRefresh()
-        handledRevision.intValue = ConfigRevision.current
+    LaunchedEffect(syncActive, isPreview) {
+        if (isPreview || !syncActive) return@LaunchedEffect
+        if (ConfigRevision.current != handledRevision.intValue) {
+            currentOnRefresh()
+            handledRevision.intValue = ConfigRevision.current
+        }
         snapshotFlow { ConfigRevision.current }.collect { rev ->
             if (rev == handledRevision.intValue) return@collect
             currentOnRefresh()
@@ -115,7 +120,7 @@ internal fun SettingsSliderBlock(
     enabled: Boolean = true,
     onValueChange: (Float) -> Unit
 ) {
-    Column(Modifier.padding(vertical = 4.dp)) {
+    Column(Modifier.excludeTabSwipe().padding(vertical = 4.dp)) {
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

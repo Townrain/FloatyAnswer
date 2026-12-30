@@ -2,8 +2,11 @@ package com.hwb.aianswerer.ui.navigation
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.MutatorMutex
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -11,7 +14,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -51,38 +55,53 @@ class DampedDragAnimation(
     private val scaleYAnimation =
         Animatable(initialScale, 0.001f)
 
-    private val mutatorMutex = MutatorMutex()
-
     private val velocityTracker = VelocityTracker()
+    private var positionJob: Job? = null
+    private var velocityJob: Job? = null
+    private var releaseJob: Job? = null
+    // Pointer callbacks and selection effects run on the UI thread. Record the target before
+    // launching so consecutive drag events and the selection callback see the same destination.
+    private var requestedTarget by mutableFloatStateOf(initialValue)
+
+    var isDragging by mutableStateOf(false)
+        private set
 
     val value: Float get() = valueAnimation.value
     val progress: Float get() = (value - valueRange.start) / (valueRange.endInclusive - valueRange.start)
-    val targetValue: Float get() = valueAnimation.targetValue
+    val targetValue: Float get() = requestedTarget
     val pressProgress: Float get() = pressProgressAnimation.value
     val scaleX: Float get() = scaleXAnimation.value
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
 
     val modifier: Modifier = Modifier.pointerInput(Unit) {
-        inspectDragGestures(
-            onDragStart = { down ->
-                onDragStarted(down.position)
-                press()
-            },
-            onDragEnd = {
-                onDragStopped()
-                release()
-            },
-            onDragCancel = {
-                onDragStopped()
-                release()
+        try {
+            inspectDragGestures(
+                onDragStart = { down ->
+                    isDragging = true
+                    onDragStarted(down.position)
+                    press()
+                },
+                onDragEnd = {
+                    isDragging = false
+                    onDragStopped()
+                    release()
+                },
+                onDragCancel = {
+                    isDragging = false
+                    onDragStopped()
+                    release()
+                }
+            ) { _, dragAmount ->
+                onDrag(size, dragAmount)
             }
-        ) { change, dragAmount ->
-            onDrag(size, dragAmount)
+        } finally {
+            isDragging = false
         }
     }
 
     fun press() {
+        releaseJob?.cancel()
         velocityTracker.resetTracking()
         animationScope.launch {
             launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
@@ -92,13 +111,12 @@ class DampedDragAnimation(
     }
 
     fun release() {
-        animationScope.launch {
+        releaseJob?.cancel()
+        releaseJob = animationScope.launch {
             awaitFrame()
             if (value != targetValue) {
                 val threshold = (valueRange.endInclusive - valueRange.start) * 0.025f
-                snapshotFlow { valueAnimation.value }
-                    .filter { abs(it - valueAnimation.targetValue) < threshold }
-                    .first()
+                snapshotFlow { abs(value - targetValue) }.first { it == 0f || it < threshold }
             }
             launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
             launch { scaleXAnimation.animateTo(initialScale, scaleXAnimationSpec) }
@@ -107,23 +125,62 @@ class DampedDragAnimation(
     }
 
     fun updateValue(value: Float) {
-        val targetValue = value.coerceIn(valueRange)
-        animationScope.launch {
-            launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) { updateVelocity() } }
+        val target = value.coerceIn(valueRange)
+        if (target == requestedTarget) return
+        requestedTarget = target
+        positionJob?.cancel()
+        positionJob = animationScope.launch {
+            // Follow the pointer 1:1 while dragging. Restarting a critically damped spring from
+            // rest on every pointer event made slow drags lag far behind the finger and only
+            // catch up after release; the settle animation after release is unchanged.
+            valueAnimation.snapTo(target)
+            updateVelocity()
         }
     }
 
     fun animateToValue(value: Float) {
-        animationScope.launch {
-            mutatorMutex.mutate {
-                press()
-                val targetValue = value.coerceIn(valueRange)
-                launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) }
-                if (velocity != 0f) {
-                    launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
-                }
-                release()
+        val target = value.coerceIn(valueRange)
+        // The drag handler already requested this target before committing the selected tab.
+        if (target == requestedTarget) return
+        press()
+        settleAfterDrag(target)
+        release()
+    }
+
+    /** The page swipe already animates the capsule. Prepare its position for the handoff. */
+    suspend fun snapToValue(value: Float) {
+        val target = value.coerceIn(valueRange)
+        requestedTarget = target
+        positionJob?.cancel()
+        velocityJob?.cancel()
+        valueAnimation.snapTo(target)
+        velocityAnimation.snapTo(0f)
+    }
+
+    /** Non-suspending handoff when pointer drag starts mid-swipe-settle. */
+    fun snapToValueAsync(value: Float) {
+        val target = value.coerceIn(valueRange)
+        requestedTarget = target
+        positionJob?.cancel()
+        velocityJob?.cancel()
+        positionJob = animationScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            valueAnimation.snapTo(target)
+            velocityAnimation.snapTo(0f)
+        }
+    }
+
+    fun settleAfterDrag(value: Float) {
+        val target = value.coerceIn(valueRange)
+        requestedTarget = target
+        positionJob?.cancel()
+        if (this.value != target) {
+            positionJob = animationScope.launch {
+                valueAnimation.animateTo(target, valueAnimationSpec)
             }
+        }
+        velocityJob?.cancel()
+        if (velocity != 0f) {
+            velocityJob = animationScope.launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
         }
     }
 
@@ -133,6 +190,9 @@ class DampedDragAnimation(
             Offset(value, 0f)
         )
         val targetVelocity = velocityTracker.calculateVelocity().x / (valueRange.endInclusive - valueRange.start)
-        animationScope.launch { velocityAnimation.animateTo(targetVelocity, velocityAnimationSpec) }
+        velocityJob?.cancel()
+        velocityJob = animationScope.launch {
+            velocityAnimation.animateTo(targetVelocity, velocityAnimationSpec)
+        }
     }
 }

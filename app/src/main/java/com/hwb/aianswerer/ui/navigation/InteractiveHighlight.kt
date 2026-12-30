@@ -100,30 +100,44 @@ half4 main(float2 coord) {
             drawContent()
         }
 
+    fun reset() {
+        animationScope.launch {
+            launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
+            launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
+        }
+    }
+
+    suspend fun snapReset() {
+        pressProgressAnimation.snapTo(0f)
+        positionAnimation.snapTo(startPosition)
+    }
+
     val gestureModifier: Modifier =
         Modifier.pointerInput(animationScope) {
-            inspectDragGestures(
-                onDragStart = { down ->
-                    startPosition = down.position
-                    animationScope.launch {
-                        launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
-                        launch { positionAnimation.snapTo(startPosition) }
+            try {
+                inspectDragGestures(
+                    onDragStart = { down ->
+                        startPosition = down.position
+                        animationScope.launch {
+                            launch { pressProgressAnimation.animateTo(1f, pressProgressAnimationSpec) }
+                            launch { positionAnimation.snapTo(startPosition) }
+                        }
+                    },
+                    onDragEnd = {
+                        reset()
+                    },
+                    onDragCancel = {
+                        reset()
                     }
-                },
-                onDragEnd = {
-                    animationScope.launch {
-                        launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
-                        launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
-                    }
-                },
-                onDragCancel = {
-                    animationScope.launch {
-                        launch { pressProgressAnimation.animateTo(0f, pressProgressAnimationSpec) }
-                        launch { positionAnimation.animateTo(startPosition, positionAnimationSpec) }
-                    }
+                ) { change, _ ->
+                    animationScope.launch { positionAnimation.snapTo(change.position) }
                 }
-            ) { change, _ ->
-                animationScope.launch { positionAnimation.snapTo(change.position) }
+            } finally {
+                // Ensure pressed highlight never stays stuck if gestureModifier is detached mid-press
+                // (for example when opening a detail page flips interactive to false).
+                if (pressProgressAnimation.value > 0f || pressProgressAnimation.isRunning) {
+                    reset()
+                }
             }
         }
 }

@@ -16,8 +16,11 @@ import io.mockk.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -247,21 +250,31 @@ class VlmDirectAndQuickPanelTest {
             latch.countDown()
         }
 
-        val coordinator = RecordingCoordinator(pipeline, CoroutineScope(Dispatchers.Unconfined), callbacks)
-        coordinator.start()
-        coordinator.processBitmap(bitmap)
+        val coordinatorJob = Job()
+        val coordinator = RecordingCoordinator(
+            pipeline,
+            CoroutineScope(coordinatorJob + Dispatchers.Unconfined),
+            callbacks
+        )
+        try {
+            coordinator.start()
+            coordinator.processBitmap(bitmap)
 
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (coordinator.totalQuestions == 0 && System.currentTimeMillis() < deadline) {
-            delay(10)
+            val deadline = System.currentTimeMillis() + 3_000L
+            while (coordinator.totalQuestions == 0 && System.currentTimeMillis() < deadline) {
+                delay(10)
+            }
+            delay(50)
+
+            coordinator.stop()
+            assertTrue("应及时回调录题结果", latch.await(3, TimeUnit.SECONDS))
+            assertEquals(1, capturedResults.size)
+            coVerify(exactly = 1) { pipeline.askVlmDirect(any(), any(), "rec_prompt") }
+            coVerify(exactly = 0) { pipeline.recognizeVlm(any()) }
+            coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
+        } finally {
+            coordinator.cancel()
+            withTimeoutOrNull(5_000L) { coordinatorJob.cancelAndJoin() }
         }
-        delay(50)
-
-        coordinator.stop()
-        assertTrue("应及时回调录题结果", latch.await(3, TimeUnit.SECONDS))
-        assertEquals(1, capturedResults.size)
-        coVerify(exactly = 1) { pipeline.askVlmDirect(any(), any(), "rec_prompt") }
-        coVerify(exactly = 0) { pipeline.recognizeVlm(any()) }
-        coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
     }
 }

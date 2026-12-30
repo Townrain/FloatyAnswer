@@ -18,6 +18,14 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 internal val LocalTabPageActive = compositionLocalOf { true }
 
 /**
+ * 当前常驻标签页是否在屏幕上可见（含横移 / 拖拽露出期间，但被二级详情页遮挡时为 false）。
+ *
+ * 预组合停靠屏外的页面该值为 false，零后台刷新；手指刚开始横滑揭开该页的首帧即翻为 true，
+ * 便于页面在未提交前同步过期的配置修订，避免横滑过程看到旧数据、松手才突然跳变。
+ */
+internal val LocalTabPageVisible = compositionLocalOf { true }
+
+/**
  * 非活动常驻页的无障碍 / 键盘焦点隔离。
  *
  * - [clearAndSetSemantics] 把整棵子树从语义树移除，TalkBack 不会线性扫到屏外页面。

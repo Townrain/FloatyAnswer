@@ -77,8 +77,8 @@ import com.hwb.aianswerer.ui.navigation.AppTab
 import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
 import com.hwb.aianswerer.ui.navigation.CollapsingTopBarState
 import com.hwb.aianswerer.ui.navigation.LocalTabPageActive
+import com.hwb.aianswerer.ui.navigation.LocalTabPageVisible
 import com.hwb.aianswerer.ui.navigation.LocalTopBarBackdrop
-import com.hwb.aianswerer.ui.navigation.collapsingTopBarNestedScroll
 import com.hwb.aianswerer.ui.navigation.layerBackdropIfNotNull
 import com.hwb.aianswerer.ui.navigation.rememberCollapsingTopBarState
 import com.hwb.aianswerer.ui.navigation.tabEntrance
@@ -128,7 +128,8 @@ internal fun HomePage(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val pageActive = LocalTabPageActive.current
-    val handledRevision = remember { mutableIntStateOf(-1) }
+    val pageVisible = LocalTabPageVisible.current
+    val handledRevision = remember { mutableIntStateOf(if (isPreview) -1 else ConfigRevision.current) }
     val checkScope = rememberCoroutineScope()
     var availabilityTesting by remember { mutableStateOf(false) }
     var checkedAvailability by remember { mutableStateOf<CheckedHomeAvailability?>(null) }
@@ -212,9 +213,8 @@ internal fun HomePage(
         externalSyncVersion++
     }
 
-    // 仅在主页激活时通过 snapshotFlow 观察外部 ConfigRevision 变化：
-    // 1) 失活时自动取消，屏外零重组；
-    // 2) 本页/子抽屉写入同步更新 handledRevision，避免触发顶层重组或重复读取厂商列表。
+    // 失活时收起弹窗；激活时刷新系统权限与快照；预组合页面在横滑揭开首帧即按需同步过期配置，
+    // 避免缓慢横滑切回首页时看到旧路由、松手才突然跳变。
     LaunchedEffect(pageActive, isPreview) {
         if (!pageActive) {
             activeSheet = null
@@ -222,6 +222,12 @@ internal fun HomePage(
         }
         if (isPreview) return@LaunchedEffect
         refreshExternalSnapshots()
+    }
+    LaunchedEffect(pageVisible, isPreview) {
+        if (!pageVisible || isPreview) return@LaunchedEffect
+        if (ConfigRevision.current != handledRevision.intValue) {
+            refreshExternalSnapshots()
+        }
         snapshotFlow { ConfigRevision.current }.collect { rev ->
             if (rev == handledRevision.intValue) return@collect
             refreshExternalSnapshots()
@@ -318,7 +324,6 @@ internal fun HomePage(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .collapsingTopBarNestedScroll(topBarState)
                     .verticalScroll(scrollState)
                     .padding(top = contentTopPadding, start = 16.dp, end = 16.dp, bottom = 28.dp + bottomInset),
                 verticalArrangement = Arrangement.spacedBy(12.dp)

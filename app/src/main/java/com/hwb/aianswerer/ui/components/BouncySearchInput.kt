@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.ui.icons.LocalIcons
+import com.hwb.aianswerer.ui.navigation.excludeTabSwipe
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.contrastOnColor
@@ -222,7 +223,7 @@ internal fun BouncySearchInput(
     val submitBg = lerp(t.p, t.err.copy(alpha = 0.14f), clampedInvalid)
     val submitFg = lerp(t.p.contrastOnColor(), t.err, clampedInvalid)
 
-    Column(modifier) {
+    Column(modifier.excludeTabSwipe()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()

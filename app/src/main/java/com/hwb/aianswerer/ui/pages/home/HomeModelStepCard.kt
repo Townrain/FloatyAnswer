@@ -36,6 +36,7 @@ import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
 import com.hwb.aianswerer.ui.components.V19ToggleChip
+import com.hwb.aianswerer.ui.navigation.excludeTabSwipe
 import com.hwb.aianswerer.ui.pages.formatReasoningLevelLabel
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
@@ -149,7 +150,7 @@ internal fun HomeModelStepCard(
                 }
             )
 
-            Column {
+            Column(Modifier.excludeTabSwipe()) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

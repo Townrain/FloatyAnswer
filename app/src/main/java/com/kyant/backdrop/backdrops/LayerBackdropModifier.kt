@@ -57,6 +57,7 @@ private class LayerBackdropNode(
 
     override fun ContentDrawScope.draw() {
         drawContent()
+        if (backdrop.captureWhen?.invoke() == false) return
         val bounds = backdrop.captureBounds
         if (bounds == null || bounds.width <= 0 || bounds.height <= 0) {
             recordLayer(this@LayerBackdropNode, backdrop.graphicsLayer) {

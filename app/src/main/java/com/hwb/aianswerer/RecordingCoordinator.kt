@@ -469,11 +469,12 @@ class RecordingCoordinator(
             }
         }
         jobs.add(job)
-        job.invokeOnCompletion {
+        job.invokeOnCompletion { cause ->
             jobs.remove(job)
             // P0-3: 钳制防负值 — 旧任务被取消/完成时仍会执行本回调，可能把新会话计数拉负
             activeJobCount.getAndUpdate { if (it > 0) it - 1 else 0 }
             AppLog.d("REC", "计数器-1(API完成): activeJobs=${activeJobCount.get()}")
+            if (cause is CancellationException) return@invokeOnCompletion
             // P0-3: 仅当前会话任务完成才更新进度
             if (isProcessing && gen == sessionGeneration.get()) {
                 // M12: 每个答案完成也走进度检查，保证 (x/N) 进度随答案增长更新，
