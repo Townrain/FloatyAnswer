@@ -583,13 +583,12 @@ fun ExtensionsPage(
                         )
                         if (!saved) {
                             Toast.makeText(context, R.string.mcp_token_save_failed, Toast.LENGTH_LONG).show()
-                            return@AddMcpServerSheet
+                            return@AddMcpServerSheet null
                         }
                         reloadAll()
                         Toast.makeText(context, "已保存 MCP 配置：$name", Toast.LENGTH_SHORT).show()
                     }
-                    showAddMcpSheet = false
-                    onOpenMcpDetail(newId)
+                    { onOpenMcpDetail(newId) }
                 }
             )
         }

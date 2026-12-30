@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,9 +20,9 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -33,6 +32,8 @@ import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.providers.DynamicApiClient
 import com.hwb.aianswerer.providers.ProviderStorage
+import com.hwb.aianswerer.ui.components.BouncySearchInput
+import com.hwb.aianswerer.ui.components.dismissSearchOutside
 import com.hwb.aianswerer.ui.theme.*
 import kotlinx.coroutines.launch
 
@@ -50,11 +51,13 @@ internal fun ModelPickerDialog(
     var models by remember { mutableStateOf(availableModels) }
     var fetchedModels by remember { mutableStateOf<List<String>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
+    var searchInvalid by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var hasFetched by remember { mutableStateOf(availableModels.isNotEmpty()) }
     val selected = remember { mutableStateListOf(*initiallySelected.toTypedArray()) }
     val collapsedGroups = remember { mutableStateMapOf<String, Boolean>() }
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentOnConfirm by rememberUpdatedState(onConfirm)
 
@@ -67,7 +70,7 @@ internal fun ModelPickerDialog(
             loadError = "请先填写 API Key"
             return
         }
-        loading = true; loadError = null
+        loading = true; loadError = null; searchInvalid = false
         scope.launch {
             val result = DynamicApiClient.fetchModelList(apiHost.trim(), apiKey.trim(), providerType)
             if (result.isSuccess) {
@@ -89,7 +92,11 @@ internal fun ModelPickerDialog(
     )) {
         Box(
             Modifier.align(Alignment.Center).padding(horizontal = 24.dp)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
+                // 点按面板空白处：取消搜索框的等待输入 / 空值错误状态，同时吞掉事件避免穿透到遮罩关闭弹窗
+                .dismissSearchOutside {
+                    focusManager.clearFocus()
+                    searchInvalid = false
+                }
         ) {
             Column(
                 Modifier.clip(RoundedCornerShape(24.dp))
@@ -150,33 +157,23 @@ internal fun ModelPickerDialog(
                         }
                     }
                     else -> {
-                        // 搜索框（方便在数百个模型中快速定位）
-                        Box(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                                .background(t.gb.copy(alpha = if (t.isLight) 0.65f else 0.08f))
-                                .border(1.dp, t.ac.copy(alpha = if (t.isLight) 0.22f else 0.1f), RoundedCornerShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 9.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.weight(1f)) {
-                                    if (searchQuery.isEmpty()) {
-                                        Text("筛选模型 ID (${models.size}) …", style = DW.BodySmall.copy(color = t.osv.copy(alpha = 0.55f), fontSize = 12.sp))
-                                    }
-                                    BasicTextField(
-                                        value = searchQuery,
-                                        onValueChange = { searchQuery = it },
-                                        singleLine = true,
-                                        textStyle = DW.BodySmall.copy(color = t.ob, fontSize = 12.sp),
-                                        cursorBrush = SolidColor(t.p),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                if (searchQuery.isNotEmpty()) {
-                                    Text("\u2715", style = DW.LabelSmall.copy(color = t.osv),
-                                        modifier = Modifier.clickable { searchQuery = "" }.padding(start = 6.dp))
-                                }
-                            }
-                        }
+                        // 搜索框（方便在数百个模型中快速定位）：弹性聚焦、空提交晃动提示
+                        BouncySearchInput(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "筛选模型 ID (${models.size}) …",
+                            t = t,
+                            invalid = searchInvalid,
+                            onInvalidChange = { searchInvalid = it },
+                            submitLabel = "筛选",
+                            showLeadingIcon = false,
+                            textStyle = DW.BodySmall.copy(color = t.ob, fontSize = 12.sp),
+                            placeholderStyle = DW.BodySmall.copy(color = t.osv.copy(alpha = 0.55f), fontSize = 12.sp),
+                            containerColor = t.gb.copy(alpha = t.mix(0.65f, 0.08f)),
+                            idleBorderColor = t.ac.copy(alpha = t.mix(0.22f, 0.1f)),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+                        )
                         Spacer(Modifier.height(10.dp))
 
                         val filteredModels = remember(models, searchQuery) {
@@ -260,8 +257,8 @@ internal fun ModelPickerDialog(
                     val cancelScale = remember { Animatable(1f) }
                     val cancelScope = rememberCoroutineScope()
                     Box(Modifier.weight(1f).scale(cancelScale.value).clip(RoundedCornerShape(14.dp))
-                        .background(t.gb.copy(alpha = if (t.isLight) 0.5f else 0.1f))
-                        .border(1.dp, t.ac.copy(alpha = if (t.isLight) 0.25f else 0.1f), RoundedCornerShape(14.dp))
+                        .background(t.gb.copy(alpha = t.mix(0.5f, 0.1f)))
+                        .border(1.dp, t.ac.copy(alpha = t.mix(0.25f, 0.1f)), RoundedCornerShape(14.dp))
                         .pointerInput(Unit) {
                             detectTapGestures(onPress = {
                                 cancelScale.snapTo(0.92f); val released = tryAwaitRelease()

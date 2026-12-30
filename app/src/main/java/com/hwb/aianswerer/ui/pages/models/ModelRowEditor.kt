@@ -43,6 +43,7 @@ import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import com.hwb.aianswerer.ui.theme.mix
 
 internal val REASONING_CHOICES = listOf(
     "" to "跟随全局",
@@ -156,7 +157,7 @@ internal fun EditableModelRow(
     Column(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(t.p.copy(alpha = if (expanded) (if (t.isLight) 0.08f else 0.13f) else (if (t.isLight) 0.05f else 0.08f)))
+            .background(t.p.copy(alpha = if (expanded) t.mix(0.08f, 0.13f) else t.mix(0.05f, 0.08f)))
             .border(
                 1.dp,
                 if (expanded) t.p.copy(alpha = 0.35f) else Color.Transparent,
@@ -211,7 +212,7 @@ internal fun EditableModelRow(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (isActiveLlm) t.p else t.gb.copy(alpha = if (t.isLight) 0.7f else 0.14f))
+                        .background(if (isActiveLlm) t.p else t.gb.copy(alpha = t.mix(0.7f, 0.14f)))
                         .border(
                             1.dp,
                             if (isActiveLlm) t.p else t.ac.copy(alpha = 0.22f),
@@ -237,7 +238,7 @@ internal fun EditableModelRow(
                 Box(
                     Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (isActiveVlm) vlmBlue else t.gb.copy(alpha = if (t.isLight) 0.7f else 0.14f))
+                        .background(if (isActiveVlm) vlmBlue else t.gb.copy(alpha = t.mix(0.7f, 0.14f)))
                         .border(
                             1.dp,
                             if (isActiveVlm) vlmBlue else t.ac.copy(alpha = 0.22f),
@@ -304,7 +305,7 @@ internal fun EditableModelRow(
                     if (idDirty) {
                         Box(
                             Modifier.clip(RoundedCornerShape(10.dp))
-                                .background(t.p.copy(alpha = if (t.isLight) 0.15f else 0.25f))
+                                .background(t.p.copy(alpha = t.mix(0.15f, 0.25f)))
                                 .border(1.dp, t.p.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                                 .clickable { commitIdRename() }
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
@@ -471,8 +472,8 @@ internal fun CompactTextField(
         Text(label, style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp), modifier = Modifier.padding(bottom = 4.dp))
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                .background(t.gb.copy(alpha = if (t.isLight) 0.65f else 0.08f))
-                .border(1.dp, t.ac.copy(alpha = if (t.isLight) 0.22f else 0.1f), RoundedCornerShape(10.dp))
+                .background(t.gb.copy(alpha = t.mix(0.65f, 0.08f)))
+                .border(1.dp, t.ac.copy(alpha = t.mix(0.22f, 0.1f)), RoundedCornerShape(10.dp))
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             if (value.isEmpty()) {
@@ -493,9 +494,9 @@ internal fun CompactTextField(
 
 @Composable
 internal fun SelectableChip(label: String, selected: Boolean, accent: Color, t: Th, onClick: () -> Unit) {
-    val bg = if (selected) accent.copy(alpha = if (t.isLight) 0.18f else 0.25f) else t.gb.copy(alpha = if (t.isLight) 0.55f else 0.08f)
+    val bg = if (selected) accent.copy(alpha = t.mix(0.18f, 0.25f)) else t.gb.copy(alpha = t.mix(0.55f, 0.08f))
     val border = if (selected) accent.copy(alpha = 0.55f) else t.ac.copy(alpha = 0.18f)
-    val fg = if (selected) (if (t.isLight) accent else Color.White) else t.osv
+    val fg = if (selected) t.mix(accent, Color.White) else t.osv
     Box(
         Modifier.clip(RoundedCornerShape(9.dp))
             .background(bg)
@@ -514,7 +515,7 @@ private fun MiniTag(label: String, color: Color, t: Th) {
             .background(color.copy(alpha = 0.14f))
             .padding(horizontal = 5.dp, vertical = 1.5.dp)
     ) {
-        Text(label, style = DW.LabelSmall.copy(color = if (t.isLight) color.copy(alpha = 0.9f) else color.copy(alpha = 0.85f), fontSize = 9.sp))
+        Text(label, style = DW.LabelSmall.copy(color = color.copy(alpha = t.mix(0.9f, 0.85f)), fontSize = 9.sp))
     }
 }
 

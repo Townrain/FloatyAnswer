@@ -54,7 +54,7 @@ internal fun HomePickerSheets(
                         t = t,
                         onClick = {
                             onSelectLlm(choice)
-                            onDismiss()
+                            requestDismiss()
                         }
                     )
                 }
@@ -74,7 +74,7 @@ internal fun HomePickerSheets(
                     t = t,
                     onClick = {
                         onDisableVlm()
-                        onDismiss()
+                        requestDismiss()
                     }
                 )
                 visionModelChoices.forEach { choice ->
@@ -95,7 +95,7 @@ internal fun HomePickerSheets(
                                 return@SheetChoiceRow
                             }
                             onSelectVlm(choice)
-                            onDismiss()
+                            requestDismiss()
                         }
                     )
                 }
@@ -115,7 +115,7 @@ internal fun HomePickerSheets(
                     t = t,
                     onClick = {
                         onDisableSearch()
-                        onDismiss()
+                        requestDismiss()
                     }
                 )
                 enabledSearchProviders.forEach { sp ->
@@ -128,7 +128,7 @@ internal fun HomePickerSheets(
                         t = t,
                         onClick = {
                             onSelectSearch(sp)
-                            onDismiss()
+                            requestDismiss()
                         }
                     )
                 }

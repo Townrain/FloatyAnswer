@@ -35,11 +35,16 @@ fun rememberThemeBackdropDrawer(
             )
             drawRect(brush = baseBrush)
 
-            if (t.isLight) {
+            // 浅色 / 深色光场按 lightMix 交叉淡入淡出（不再是 isLight 硬切换），
+            // 深浅色切换时两层光晕随底色一起柔和过渡，不会在某一帧突然换一套光。
+            val lightMix = t.lightMix.coerceIn(0f, 1f)
+            if (lightMix > 0.001f) {
                 // 主光源：右上冰蓝云雾
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x9673A2DD), Color(0x38B5D5F6), Color.Transparent),
+                        colors = listOf(
+                            Color(0x9673A2DD).atMix(lightMix), Color(0x38B5D5F6).atMix(lightMix), Color.Transparent
+                        ),
                         center = Offset(targetW * 0.86f, targetH * 0.22f),
                         radius = orbRadius
                     )
@@ -47,7 +52,9 @@ fun rememberThemeBackdropDrawer(
                 // 左上纯净白光晕，强化标题与首屏卡片通透感
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xB8FFFFFF), Color(0x33FFFFFF), Color.Transparent),
+                        colors = listOf(
+                            Color(0xB8FFFFFF).atMix(lightMix), Color(0x33FFFFFF).atMix(lightMix), Color.Transparent
+                        ),
                         center = Offset(targetW * 0.16f, targetH * 0.12f),
                         radius = orbRadius * 0.82f
                     )
@@ -55,16 +62,22 @@ fun rememberThemeBackdropDrawer(
                 // 左下柔和天青漫反射，呼应底部液态玻璃浮岛
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x6692BEF2), Color(0x20D0E3F7), Color.Transparent),
+                        colors = listOf(
+                            Color(0x6692BEF2).atMix(lightMix), Color(0x20D0E3F7).atMix(lightMix), Color.Transparent
+                        ),
                         center = Offset(targetW * 0.18f, targetH * 0.84f),
                         radius = orbRadius * 0.90f
                     )
                 )
-            } else {
+            }
+            val darkMix = 1f - lightMix
+            if (darkMix > 0.001f) {
                 // 暗色主光源：深海星蓝光晕
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x94345780), Color(0x3A102038), Color.Transparent),
+                        colors = listOf(
+                            Color(0x94345780).atMix(darkMix), Color(0x3A102038).atMix(darkMix), Color.Transparent
+                        ),
                         center = Offset(targetW * 0.84f, targetH * 0.22f),
                         radius = orbRadius
                     )
@@ -72,7 +85,9 @@ fun rememberThemeBackdropDrawer(
                 // 左下微弱渊蓝辉光，衬托底部液态玻璃浮岛折射
                 drawRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0x5221426B), Color(0x1C0D1B30), Color.Transparent),
+                        colors = listOf(
+                            Color(0x5221426B).atMix(darkMix), Color(0x1C0D1B30).atMix(darkMix), Color.Transparent
+                        ),
                         center = Offset(targetW * 0.20f, targetH * 0.82f),
                         radius = orbRadius * 0.85f
                     )
@@ -82,6 +97,9 @@ fun rememberThemeBackdropDrawer(
         draw
     }
 }
+
+/** 按权重缩放光晕颜色的透明度（用于浅/深色光场交叉淡入淡出） */
+private fun Color.atMix(weight: Float): Color = copy(alpha = alpha * weight)
 
 /** 便捷修饰符：为二级详情页和独立预览绘制统一液态玻璃静态光学背景。 */
 @Composable

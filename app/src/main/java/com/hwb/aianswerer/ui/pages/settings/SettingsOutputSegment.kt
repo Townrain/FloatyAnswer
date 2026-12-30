@@ -253,7 +253,7 @@ internal fun SettingsOutputSegment(
                     onClick = {
                         outputLang = lang
                         writeOutputConfig { AppConfig.saveOutputLanguage(lang) }
-                        showLangSheet = false
+                        requestDismiss()
                     }
                 )
             }

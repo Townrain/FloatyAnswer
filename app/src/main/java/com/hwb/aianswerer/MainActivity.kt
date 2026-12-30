@@ -211,6 +211,8 @@ class MainActivity : BaseActivity() {
 
         setContent {
             val t = sandboxTheme()
+            // 静止的目标调色板：主题过渡期间只让当前可见页逐帧渐变，其余常驻页保持最终配色不跟着重组
+            val restingT = ThemeManager.getTargetTheme()
             // 深浅色外观实时切换时同步更新系统状态栏与导航栏图标明暗
             DisposableEffect(t.isLight) {
                 enableEdgeToEdge(
@@ -286,77 +288,82 @@ class MainActivity : BaseActivity() {
                     activeSubpage = null
                 }
             )
-            CompositionLocalProvider(LocalIsDarkMode provides !t.isLight) {
+            // 提供静止目标暗色标志，避免主题渐变中点（lightMix 越过 0.5）触发整棵树重组
+            CompositionLocalProvider(LocalIsDarkMode provides !restingT.isLight) {
                 Box(Modifier.fillMaxSize()) {
-                SubpageTransitionHost(
-                    state = subpageTransition,
-                    open = activeSubpage != null,
-                    backingColor = t.bg1,
-                    detail = {
-                        DetailFocusPane(activeSubpage) {
-                          when (val page = activeSubpage ?: lastSubpage) {
-                            is MainSubpage.About -> AboutPage(
-                                t = t,
-                                onBack = { activeSubpage = null }
-                            )
-                            is MainSubpage.ProviderDetail -> ProviderDetailPage(
-                                t = t,
-                                providerId = page.providerId,
-                                onBack = { activeSubpage = null }
-                            )
-                            is MainSubpage.SearchDetail -> SearchProviderDetailPage(
-                                t = t,
-                                searchProviderId = page.searchProviderId,
-                                onBack = { activeSubpage = null }
-                            )
-                            is MainSubpage.McpDetail -> McpServerDetailPage(
-                                t = t,
-                                mcpServerId = page.mcpServerId,
-                                onBack = { activeSubpage = null }
-                            )
-                            null -> Unit
-                          }
+                    SubpageTransitionHost(
+                        state = subpageTransition,
+                        open = activeSubpage != null,
+                        backingColor = t.bg1,
+                        detail = {
+                            DetailFocusPane(activeSubpage) {
+                                when (val page = activeSubpage ?: lastSubpage) {
+                                    is MainSubpage.About -> AboutPage(
+                                        t = t,
+                                        onBack = { activeSubpage = null }
+                                    )
+                                    is MainSubpage.ProviderDetail -> ProviderDetailPage(
+                                        t = t,
+                                        providerId = page.providerId,
+                                        onBack = { activeSubpage = null }
+                                    )
+                                    is MainSubpage.SearchDetail -> SearchProviderDetailPage(
+                                        t = t,
+                                        searchProviderId = page.searchProviderId,
+                                        onBack = { activeSubpage = null }
+                                    )
+                                    is MainSubpage.McpDetail -> McpServerDetailPage(
+                                        t = t,
+                                        mcpServerId = page.mcpServerId,
+                                        onBack = { activeSubpage = null }
+                                    )
+                                    null -> Unit
+                                }
+                            }
+                        }
+                    ) {
+                        AppTabsHost(
+                            t, appTab, { onAppTabSelected(it) },
+                            coveredByDetail = tabsCovered,
+                            restingTheme = restingT
+                        ) { tab, bottomInset, pageT ->
+                            when (tab) {
+                                AppTab.HOME -> HomePage(
+                                    t = pageT,
+                                    onStartClick = { checkAndRequestPermissions() },
+                                    isAnswerModeActive = isAnswerModeActive,
+                                    onStopClick = { showStopConfirmDialog = true },
+                                    onNavigateTab = { onAppTabSelected(it) },
+                                    bottomInset = bottomInset,
+                                    modeSyncVersion = modeSyncVersion
+                                )
+                                AppTab.MODELS -> ModelsTabPage(
+                                    t = pageT,
+                                    onOpenProviderDetail = { id ->
+                                        activeSubpage = MainSubpage.ProviderDetail(id)
+                                    },
+                                    bottomInset = bottomInset
+                                )
+                                AppTab.EXTENSIONS -> ExtensionsPage(
+                                    t = pageT,
+                                    onOpenSearchDetail = { id ->
+                                        activeSubpage = MainSubpage.SearchDetail(id)
+                                    },
+                                    onOpenMcpDetail = { id ->
+                                        activeSubpage = MainSubpage.McpDetail(id)
+                                    },
+                                    bottomInset = bottomInset
+                                )
+                                AppTab.SETTINGS -> SettingsPage(
+                                    t = pageT,
+                                    onExportLogs = { exportLogsForShare() },
+                                    onOpenAbout = { activeSubpage = MainSubpage.About },
+                                    onLanguageChanged = { recreate() },
+                                    bottomInset = bottomInset
+                                )
+                            }
                         }
                     }
-                ) {
-                    AppTabsHost(t, appTab, { onAppTabSelected(it) }, coveredByDetail = tabsCovered) { tab, bottomInset ->
-                        when (tab) {
-                            AppTab.HOME -> HomePage(
-                                t = t,
-                                onStartClick = { checkAndRequestPermissions() },
-                                isAnswerModeActive = isAnswerModeActive,
-                                onStopClick = { showStopConfirmDialog = true },
-                                onNavigateTab = { onAppTabSelected(it) },
-                                bottomInset = bottomInset,
-                                modeSyncVersion = modeSyncVersion
-                            )
-                            AppTab.MODELS -> ModelsTabPage(
-                                t = t,
-                                onOpenProviderDetail = { id ->
-                                    activeSubpage = MainSubpage.ProviderDetail(id)
-                                },
-                                bottomInset = bottomInset
-                            )
-                            AppTab.EXTENSIONS -> ExtensionsPage(
-                                t = t,
-                                onOpenSearchDetail = { id ->
-                                    activeSubpage = MainSubpage.SearchDetail(id)
-                                },
-                                onOpenMcpDetail = { id ->
-                                    activeSubpage = MainSubpage.McpDetail(id)
-                                },
-                                bottomInset = bottomInset
-                            )
-                            AppTab.SETTINGS -> SettingsPage(
-                                t = t,
-                                onExportLogs = { exportLogsForShare() },
-                                onOpenAbout = { activeSubpage = MainSubpage.About },
-                                onLanguageChanged = { recreate() },
-                                bottomInset = bottomInset
-                            )
-                        }
-                    }
-                }
 
                 // Stop confirmation dialog
                 if (showStopConfirmDialog) {

@@ -44,6 +44,7 @@ import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.mix
 
 // =============================================================================
 // Reusable UI components shared across provider & extension detail pages
@@ -63,8 +64,8 @@ internal fun ModelConfigField(
         Text(label, style = DW.LabelSmall.copy(color = t.osv), modifier = Modifier.padding(bottom = 6.dp))
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                .background(t.gb.copy(alpha = if (t.isLight) 0.5f else 0.06f))
-                .border(1.dp, t.ac.copy(alpha = if (t.isLight) 0.25f else 0.08f), RoundedCornerShape(14.dp))
+                .background(t.gb.copy(alpha = t.mix(0.5f, 0.06f)))
+                .border(1.dp, t.ac.copy(alpha = t.mix(0.25f, 0.08f)), RoundedCornerShape(14.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -126,8 +127,8 @@ internal fun ModelLinkButton(t: Th, label: String, url: String) {
 
     Box(
         Modifier.scale(scale.value).clip(RoundedCornerShape(12.dp))
-            .background(t.p.copy(alpha = if (t.isLight) 0.08f else 0.12f))
-            .border(1.dp, t.p.copy(alpha = if (t.isLight) 0.2f else 0.15f), RoundedCornerShape(12.dp))
+            .background(t.p.copy(alpha = t.mix(0.08f, 0.12f)))
+            .border(1.dp, t.p.copy(alpha = t.mix(0.2f, 0.15f)), RoundedCornerShape(12.dp))
             .clickable(interactionSource = interactionSource, indication = null) {
                 context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
             }
@@ -152,7 +153,7 @@ internal fun ModelCapabilityTags(isVision: Boolean, t: Th) {
         if (isVision) {
             val visionColor = Color(0xFF4A90D9)
             val visionBg = visionColor.copy(alpha = 0.15f)
-            val visionFg = if (t.isLight) visionColor.copy(alpha = 0.9f) else visionColor.copy(alpha = 0.8f)
+            val visionFg = visionColor.copy(alpha = t.mix(0.9f, 0.8f))
             Box(Modifier.clip(RoundedCornerShape(6.dp)).background(visionBg).padding(horizontal = 6.dp, vertical = 2.dp)) {
                 Text("视觉", style = DW.LabelSmall.copy(color = visionFg, fontSize = 9.sp, letterSpacing = 0.2.sp))
             }
@@ -160,7 +161,7 @@ internal fun ModelCapabilityTags(isVision: Boolean, t: Th) {
         // 语言标签（所有模型都有）
         val textColor = Color(0xFF34C759)
         val textBg = textColor.copy(alpha = 0.15f)
-        val textFg = if (t.isLight) textColor.copy(alpha = 0.9f) else textColor.copy(alpha = 0.8f)
+        val textFg = textColor.copy(alpha = t.mix(0.9f, 0.8f))
         Box(Modifier.clip(RoundedCornerShape(6.dp)).background(textBg).padding(horizontal = 6.dp, vertical = 2.dp)) {
             Text("语言", style = DW.LabelSmall.copy(color = textFg, fontSize = 9.sp, letterSpacing = 0.2.sp))
         }

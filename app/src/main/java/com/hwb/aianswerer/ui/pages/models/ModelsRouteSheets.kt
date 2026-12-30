@@ -41,7 +41,7 @@ internal fun ModelsRouteSwitcherSheets(
                         t = t,
                         onClick = {
                             onSelectLlm(rm)
-                            onDismiss()
+                            requestDismiss()
                         }
                     )
                 }
@@ -57,7 +57,7 @@ internal fun ModelsRouteSwitcherSheets(
                     t = t,
                     onClick = {
                         onDisableVlm()
-                        onDismiss()
+                        requestDismiss()
                     }
                 )
                 visionRoutableModels.forEach { rm ->
@@ -70,7 +70,7 @@ internal fun ModelsRouteSwitcherSheets(
                         t = t,
                         onClick = {
                             onSelectVlm(rm)
-                            onDismiss()
+                            requestDismiss()
                         }
                     )
                 }

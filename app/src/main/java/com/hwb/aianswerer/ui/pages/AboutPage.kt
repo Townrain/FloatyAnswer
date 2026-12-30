@@ -29,9 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -52,6 +50,7 @@ import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import com.hwb.aianswerer.ui.theme.mix
 import com.hwb.aianswerer.ui.theme.themeBackdrop
 
 // =============================================================================
@@ -169,7 +168,7 @@ fun AboutPage(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .background(t.p.copy(alpha = if (t.isLight) 0.08f else 0.14f))
+                        .background(t.p.copy(alpha = t.mix(0.08f, 0.14f)))
                         .clickable {
                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Townrain/FloatyAnswer")))
                         }

@@ -24,8 +24,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -36,7 +36,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.launch
 
 /** CompositionLocal for Premium Fusion effective dark mode. Respects ThemeState override. */
-val LocalIsDarkMode = staticCompositionLocalOf { false }
+val LocalIsDarkMode = compositionLocalOf { false }
 
 /**
  * 深色模式发光轮廓 Indication — 点击时显示柔和紫色光晕边框。

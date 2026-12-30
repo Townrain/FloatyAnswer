@@ -60,6 +60,7 @@ import com.hwb.aianswerer.ui.pages.ReadinessSeverity
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import com.hwb.aianswerer.ui.theme.mix
 
 @Composable
 internal fun HomeHeroCard(
@@ -74,30 +75,30 @@ internal fun HomeHeroCard(
     val ksuRunning = isRunning && t.isMiuix
     val bgBrush = when {
         ksuRunning -> {
-            val mintBg = if (t.isLight) Color(0xFFDFFAE4) else Color(0xFF122D1E)
+            val mintBg = t.mix(Color(0xFFDFFAE4), Color(0xFF122D1E))
             Brush.linearGradient(listOf(mintBg, mintBg))
         }
         isRunning -> Brush.linearGradient(listOf(Color(0xFF159B62), Color(0xFF34C484)), Offset.Zero, Offset(900f, 360f))
         !modelConfigured -> {
-            val mutedA = if (t.isLight) Color(0xFF747982) else Color(0xFF2C2E33)
-            val mutedB = if (t.isLight) Color(0xFF8E939D) else Color(0xFF3A3D45)
+            val mutedA = t.mix(Color(0xFF747982), Color(0xFF2C2E33))
+            val mutedB = t.mix(Color(0xFF8E939D), Color(0xFF3A3D45))
             Brush.linearGradient(listOf(mutedA, mutedB), Offset.Zero, Offset(900f, 360f))
         }
         t.isMiuix -> Brush.linearGradient(listOf(t.p, t.p), Offset.Zero, Offset(900f, 360f))
         else -> Brush.linearGradient(listOf(t.p, t.pe), Offset.Zero, Offset(900f, 360f))
     }
     val fg = when {
-        ksuRunning -> if (t.isLight) Color(0xFF0E2918) else Color(0xFFE6FCEF)
+        ksuRunning -> t.mix(Color(0xFF0E2918), Color(0xFFE6FCEF))
         isRunning || !modelConfigured -> Color.White
         else -> t.p.contrastOnColor()
     }
     val iconTileBg = when {
-        ksuRunning -> if (t.isLight) Color(0xFF22C55E).copy(alpha = 0.22f) else Color(0xFF34D399).copy(alpha = 0.24f)
+        ksuRunning -> t.mix(Color(0xFF22C55E).copy(alpha = 0.22f), Color(0xFF34D399).copy(alpha = 0.24f))
         else -> fg.copy(alpha = 0.20f)
     }
-    val iconFg = if (ksuRunning) (if (t.isLight) Color(0xFF15803D) else Color(0xFF4ADE80)) else fg
+    val iconFg = if (ksuRunning) t.mix(Color(0xFF15803D), Color(0xFF4ADE80)) else fg
     val statusDotColor = when {
-        ksuRunning -> if (t.isLight) Color(0xFF22C55E) else Color(0xFF4ADE80)
+        ksuRunning -> t.mix(Color(0xFF22C55E), Color(0xFF4ADE80))
         isRunning -> Color(0xFF7CF7A0)
         !modelConfigured -> Color(0xFFF87171)
         allPermissionsReady -> fg

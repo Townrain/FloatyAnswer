@@ -1,5 +1,8 @@
 package com.hwb.aianswerer.ui.theme
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -20,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.config.AppConfig
@@ -61,15 +65,61 @@ object ThemeManager {
     fun getAllThemes(): List<ThemePresets.ThemePresetSpec> =
         ThemePresets.BUILT_IN.values.toList()
 
-    /** 获取当前生效的 [Th] —— 实时响应深浅色外观切换 */
+    /** 深浅色外观切换时整套调色板的渐变时长（ease-in-out，与 demo 的 520ms 一致） */
+    const val THEME_TRANSITION_MS = 520
+
+    /** 获取当前生效的 [Th] —— 实时响应深浅色外观切换，切换时整套调色板柔和渐变 */
     @Composable
-    fun getCurrentTheme(): Th {
+    fun getCurrentTheme(): Th = animateThPalette(getTargetTheme())
+
+    /**
+     * 当前目标主题（不做渐变的静止调色板）。
+     * 供离屏 / 非活动页面使用：主题过渡期间它们不必逐帧重组，切回来时直接就是最终配色。
+     */
+    @Composable
+    fun getTargetTheme(): Th {
         val isDark = when (ThemeState.darkMode) {
             1 -> false
             2 -> true
             else -> isSystemInDarkTheme()
         }
         return if (isDark) ThemePresets.LiquidGlassDark else ThemePresets.LiquidGlassLight
+    }
+
+    /**
+     * 调色板渐变动画：一个 [Th.lightMix] 进度同时驱动全部颜色 token 与 isLight 混合，
+     * 背景、文字、玻璃卡片、主色在同一段 ease-in-out 里一起过渡。
+     * 首次组合直接返回目标主题（不闪），动画结束后也返回原预设单例，保持 remember(t) 稳定。
+     */
+    @Composable
+    private fun animateThPalette(target: Th): Th {
+        val light = ThemePresets.LiquidGlassLight
+        val dark = ThemePresets.LiquidGlassDark
+        if (target !== light && target !== dark) return target
+        val mix by animateFloatAsState(
+            targetValue = if (target === light) 1f else 0f,
+            animationSpec = tween(durationMillis = THEME_TRANSITION_MS, easing = FastOutSlowInEasing),
+            label = "themeLightMix"
+        )
+        if (mix >= 1f && target === light) return light
+        if (mix <= 0f && target === dark) return dark
+        return Th(
+            bg1 = lerp(dark.bg1, light.bg1, mix), bg2 = lerp(dark.bg2, light.bg2, mix),
+            bg3 = lerp(dark.bg3, light.bg3, mix), bg4 = lerp(dark.bg4, light.bg4, mix),
+            bg5 = lerp(dark.bg5, light.bg5, mix),
+            p = lerp(dark.p, light.p, mix), pe = lerp(dark.pe, light.pe, mix),
+            pd = lerp(dark.pd, light.pd, mix), pc = lerp(dark.pc, light.pc, mix),
+            opc = lerp(dark.opc, light.opc, mix), ok = lerp(dark.ok, light.ok, mix),
+            ob = lerp(dark.ob, light.ob, mix), osv = lerp(dark.osv, light.osv, mix),
+            gt = lerp(dark.gt, light.gt, mix), gb = lerp(dark.gb, light.gb, mix),
+            gdp = lerp(dark.gdp, light.gdp, mix),
+            ht = lerp(dark.ht, light.ht, mix), hdp = lerp(dark.hdp, light.hdp, mix),
+            ac = lerp(dark.ac, light.ac, mix), ua = lerp(dark.ua, light.ua, mix),
+            ual = lerp(dark.ual, light.ual, mix), to = lerp(dark.to, light.to, mix),
+            err = lerp(dark.err, light.err, mix), w = lerp(dark.w, light.w, mix),
+            isLight = mix >= 0.5f,
+            lightMix = mix
+        )
     }
 }
 

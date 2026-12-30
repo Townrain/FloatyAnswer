@@ -31,11 +31,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.providers.CustomModelConfig
+import com.hwb.aianswerer.ui.components.IosBottomSheet
 import com.hwb.aianswerer.providers.ModelCapacityFormat
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.floatingPanelBorder
 import com.hwb.aianswerer.ui.theme.floatingPanelBrush
+import com.hwb.aianswerer.ui.theme.mix
 
 /**
  * 手动填写模型弹窗 — 直接填写自定义模型 ID 与基础能力，
@@ -131,8 +133,8 @@ internal fun ManualAddModelDialog(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(
                         Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                            .background(t.gb.copy(alpha = if (t.isLight) 0.5f else 0.1f))
-                            .border(1.dp, t.ac.copy(alpha = if (t.isLight) 0.25f else 0.1f), RoundedCornerShape(14.dp))
+                            .background(t.gb.copy(alpha = t.mix(0.5f, 0.1f)))
+                            .border(1.dp, t.ac.copy(alpha = t.mix(0.25f, 0.1f)), RoundedCornerShape(14.dp))
                             .clickable { onDismiss() }.padding(vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) { Text("取消", style = DW.LabelLarge.copy(color = t.osv)) }
@@ -184,70 +186,52 @@ internal fun AddCustomProviderDialog(
     var selectedType by remember { mutableStateOf(ModelProviderType.OPENAI) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
+    IosBottomSheet(
+        title = "新增自定义厂商",
+        subtitle = "支持添加多个自定义中转站、私有部署或本地模型端点",
+        t = t,
+        onDismiss = onDismiss
     ) {
-        Box(
-            Modifier.align(Alignment.Center).padding(horizontal = 22.dp)
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = {})
-        ) {
-            Column(
-                Modifier.clip(RoundedCornerShape(24.dp))
-                    .background(t.floatingPanelBrush())
-                    .border(1.dp, t.floatingPanelBorder(), RoundedCornerShape(24.dp))
-                    .padding(22.dp)
-            ) {
-                Text("新增自定义厂商", style = DW.TitleMedium.copy(color = t.ob))
-                Spacer(Modifier.height(4.dp))
-                Text("支持添加多个自定义中转站、私有部署或本地模型端点", style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp))
-                Spacer(Modifier.height(14.dp))
-
-                CompactTextField(t, "厂商名称（必填）", "如 公司内部网关 / 自建 vLLM", name) { name = it; errorMsg = null }
-                Spacer(Modifier.height(10.dp))
-                CompactTextField(t, "API Host（必填）", "如 https://api.example.com/v1", apiHost) { apiHost = it; errorMsg = null }
-                if (errorMsg != null) {
-                    Text(errorMsg!!, style = DW.LabelSmall.copy(color = t.err), modifier = Modifier.padding(top = 4.dp))
-                }
-                Spacer(Modifier.height(12.dp))
-
-                Text("接口协议", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        ModelProviderType.OPENAI,
-                        ModelProviderType.GEMINI,
-                        ModelProviderType.OLLAMA
-                    ).forEach { pt ->
-                        SelectableChip(pt.label, selectedType == pt, pt.color, t) { selectedType = pt }
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
-
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                            .background(t.gb.copy(alpha = if (t.isLight) 0.5f else 0.1f))
-                            .border(1.dp, t.ac.copy(alpha = if (t.isLight) 0.25f else 0.1f), RoundedCornerShape(14.dp))
-                            .clickable { onDismiss() }.padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text("取消", style = DW.LabelLarge.copy(color = t.osv)) }
-                    Box(
-                        Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
-                            .background(Brush.linearGradient(listOf(t.p, t.pe), Offset.Zero, Offset.Infinite))
-                            .clickable {
-                                val n = name.trim()
-                                val h = apiHost.trim()
-                                if (n.isEmpty() || h.isEmpty()) {
-                                    errorMsg = "请填写厂商名称和 API Host"
-                                    return@clickable
-                                }
-                                onCreate(n, h, selectedType)
-                            }.padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text("创建厂商", style = DW.LabelLarge.copy(color = Color.White)) }
+        CompactTextField(t, "厂商名称（必填）", "如 公司内部网关 / 自建 vLLM", name) { name = it; errorMsg = null }
+        CompactTextField(t, "API Host（必填）", "如 https://api.example.com/v1", apiHost) { apiHost = it; errorMsg = null }
+        if (errorMsg != null) {
+            Text(errorMsg!!, style = DW.LabelSmall.copy(color = t.err))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("接口协议", style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    ModelProviderType.OPENAI,
+                    ModelProviderType.GEMINI,
+                    ModelProviderType.OLLAMA
+                ).forEach { pt ->
+                    SelectableChip(pt.label, selectedType == pt, pt.color, t) { selectedType = pt }
                 }
             }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(t.gb.copy(alpha = t.mix(0.5f, 0.1f)))
+                    .border(1.dp, t.ac.copy(alpha = t.mix(0.25f, 0.1f)), RoundedCornerShape(14.dp))
+                    .clickable { this@IosBottomSheet.requestDismiss() }.padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("取消", style = DW.LabelLarge.copy(color = t.osv)) }
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
+                    .background(Brush.linearGradient(listOf(t.p, t.pe), Offset.Zero, Offset.Infinite))
+                    .clickable {
+                        val n = name.trim()
+                        val h = apiHost.trim()
+                        if (n.isEmpty() || h.isEmpty()) {
+                            errorMsg = "请填写厂商名称和 API Host"
+                            return@clickable
+                        }
+                        this@IosBottomSheet.requestDismiss { onCreate(n, h, selectedType) }
+                    }.padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) { Text("创建厂商", style = DW.LabelLarge.copy(color = Color.White)) }
         }
     }
 }

@@ -16,7 +16,7 @@ import com.hwb.aianswerer.ui.theme.Themed
 @Composable
 private fun AppTabsRealHomePreview() {
     Themed(LH) { t ->
-        AppTabsHost(t, AppTab.HOME, {}) { _, bottomInset ->
+        AppTabsHost(t, AppTab.HOME, {}) { _, bottomInset, _ ->
             HomePage(t, onStartClick = {}, bottomInset = bottomInset)
         }
     }
@@ -26,7 +26,7 @@ private fun AppTabsRealHomePreview() {
 @Composable
 private fun AppTabsRealModelsPreview() {
     Themed(LH) { t ->
-        AppTabsHost(t, AppTab.MODELS, {}) { _, bottomInset ->
+        AppTabsHost(t, AppTab.MODELS, {}) { _, bottomInset, _ ->
             ModelsTabPage(t, onOpenProviderDetail = {}, bottomInset = bottomInset)
         }
     }
@@ -36,7 +36,7 @@ private fun AppTabsRealModelsPreview() {
 @Composable
 private fun AppTabsRealExtensionsPreview() {
     Themed(LH) { t ->
-        AppTabsHost(t, AppTab.EXTENSIONS, {}) { _, bottomInset ->
+        AppTabsHost(t, AppTab.EXTENSIONS, {}) { _, bottomInset, _ ->
             ExtensionsPage(t, onOpenSearchDetail = {}, onOpenMcpDetail = {}, bottomInset = bottomInset)
         }
     }
@@ -46,7 +46,7 @@ private fun AppTabsRealExtensionsPreview() {
 @Composable
 private fun AppTabsRealSettingsPreview() {
     Themed(LH) { t ->
-        AppTabsHost(t, AppTab.SETTINGS, {}) { _, bottomInset ->
+        AppTabsHost(t, AppTab.SETTINGS, {}) { _, bottomInset, _ ->
             SettingsPage(t = t, bottomInset = bottomInset)
         }
     }
