@@ -369,15 +369,17 @@ internal fun HomePage(
                     subtitle = if (!modelConfigured && !isAnswerModeActive) {
                         stringResource(R.string.home_configure_model_hint)
                     } else if (bankOfflineReady && llmRoute == null) {
-                        "$captureLabel · 仅本地离线题库"
+                        stringResource(R.string.home_bank_offline_only_summary, captureLabel)
                     } else {
+                        val hybridSuffix = stringResource(R.string.home_bank_hybrid_suffix)
+                        val offlineSuffix = stringResource(R.string.home_bank_offline_suffix)
                         buildString {
                             append(captureLabel)
                             append(" · ")
                             append(effectiveLlmId)
                             if (sameModelDirect) append(" · $sameModelLabel")
-                            if (bankMode == BankMode.HYBRID && bankHasEnabled) append(" + 本地题库")
-                            if (bankMode == BankMode.OFFLINE_ONLY && bankHasEnabled) append(" · 仅本地题库")
+                            if (bankMode == BankMode.HYBRID && bankHasEnabled) append(hybridSuffix)
+                            if (bankMode == BankMode.OFFLINE_ONLY && bankHasEnabled) append(offlineSuffix)
                             if (activeSearchProvider != null && llmSupportsTools) {
                                 append(" + ")
                                 append(activeSearchProvider.name)

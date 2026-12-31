@@ -28,7 +28,7 @@ class BankM3FeaturesTest {
             stem = stem,
             normalizedStem = norm,
             stemHash = TextNormalizer.computeStemHash(norm),
-            contentHash = TextNormalizer.computeContentHash(norm, options, answer),
+            contentHash = TextNormalizer.computeContentHash(norm, options, answer, blankAnswers),
             options = options,
             answer = answer,
             blankAnswers = blankAnswers,

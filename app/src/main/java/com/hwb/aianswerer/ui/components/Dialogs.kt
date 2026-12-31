@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,7 @@ fun PremiumDialog(
     onConfirm: () -> Unit,
     dismissText: String? = null,
     onDismissAction: (() -> Unit)? = null,
+    confirmTestTag: String? = null,
     content: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val t = sandboxTheme()
@@ -110,7 +112,8 @@ fun PremiumDialog(
                         AnimatedButton(
                             text = confirmText,
                             onClick = onConfirm,
-                            modifier = if (dismissText != null) Modifier.weight(1f) else Modifier.fillMaxWidth(),
+                            modifier = (if (dismissText != null) Modifier.weight(1f) else Modifier.fillMaxWidth())
+                                .then(if (confirmTestTag.isNullOrBlank()) Modifier else Modifier.testTag(confirmTestTag)),
                             variant = ButtonVariant.Primary
                         )
                     }

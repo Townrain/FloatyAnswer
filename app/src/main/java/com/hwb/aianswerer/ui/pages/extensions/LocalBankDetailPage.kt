@@ -37,11 +37,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.bank.BankExporter
 import com.hwb.aianswerer.bank.BankMeta
 import com.hwb.aianswerer.bank.BankQuestion
@@ -72,7 +74,9 @@ import kotlinx.coroutines.withContext
 fun LocalBankDetailPage(
     t: Th,
     bankId: String,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    repository: BankRepository = BankRepository.getInstance(),
+    onExportJsonOverride: ((BankMeta, List<BankQuestion>) -> Unit)? = null
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -81,7 +85,13 @@ fun LocalBankDetailPage(
 
     var bank by remember(bankId) {
         val initial = if (isPreview) {
-            BankMeta(id = bankId, name = "计算机网络示例题库", description = "示例", enabled = true, questionCount = 2)
+            BankMeta(
+                id = bankId,
+                name = context.getString(R.string.bank_detail_preview_name),
+                description = context.getString(R.string.bank_detail_preview_description),
+                enabled = true,
+                questionCount = 2
+            )
         } else {
             null
         }
@@ -92,7 +102,7 @@ fun LocalBankDetailPage(
     LaunchedEffect(bankId, isPreview) {
         if (isPreview) return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
-            runCatching { BankRepository.getInstance().getBank(bankId) }.getOrNull()
+            runCatching { repository.getBank(bankId) }.getOrNull()
         }
         bank = loaded
         bankLoaded = true
@@ -130,16 +140,20 @@ fun LocalBankDetailPage(
             isExporting = true
             try {
                 val count = withContext(Dispatchers.IO) {
-                    val all = BankRepository.getInstance().getAllQuestions(meta.id)
+                    val all = repository.getAllQuestions(meta.id)
                     val json = BankExporter.exportBankToShirohaJson(meta, all)
                     context.contentResolver.openOutputStream(uri)?.use { out ->
                         out.write(json.toByteArray(Charsets.UTF_8))
-                    } ?: throw IllegalStateException("无法打开导出目标文件")
+                    } ?: throw IllegalStateException(context.getString(R.string.bank_export_open_target_failed))
                     all.size
                 }
-                Toast.makeText(context, "已导出 $count 题（Shiroha JSON）", Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Toast.makeText(context, "导出失败：${e.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.getString(R.string.bank_export_complete, count), Toast.LENGTH_SHORT).show()
+            } catch (_: Exception) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.bank_export_failed, context.getString(R.string.bank_import_unknown_error)),
+                    Toast.LENGTH_LONG
+                ).show()
             } finally {
                 isExporting = false
             }
@@ -156,7 +170,7 @@ fun LocalBankDetailPage(
         isLoading = true
         try {
             val loaded = withContext(Dispatchers.IO) {
-                BankRepository.getInstance().getQuestionsPage(
+                repository.getQuestionsPage(
                     bankId = bankId,
                     query = query,
                     limit = pageSize + 1,
@@ -191,7 +205,7 @@ fun LocalBankDetailPage(
                     if (!isPreview) {
                         scope.launch {
                             withContext(Dispatchers.IO) {
-                                BankRepository.getInstance().setBankEnabled(bankId, enable)
+                                repository.setBankEnabled(bankId, enable)
                             }
                             bank = bank?.copy(enabled = enable)
                         }
@@ -224,15 +238,15 @@ fun LocalBankDetailPage(
                                 Spacer(Modifier.height(3.dp))
                                 Text(
                                     text = if (current.description.isNotBlank()) {
-                                        "${current.questionCount} 题 · ${current.description}"
+                                        stringResource(R.string.bank_detail_count_and_description, current.questionCount, current.description)
                                     } else {
-                                        "共 ${current.questionCount} 道题目"
+                                        stringResource(R.string.bank_detail_question_count, current.questionCount)
                                     },
                                     style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp)
                                 )
                             }
                             V19MicroBadge(
-                                text = if (current.enabled) "已启用" else "已停用",
+                                text = stringResource(if (current.enabled) R.string.bank_common_enabled else R.string.bank_common_disabled),
                                 t = t,
                                 tone = if (current.enabled) BadgeTone.OK else BadgeTone.NEUTRAL
                             )
@@ -243,7 +257,7 @@ fun LocalBankDetailPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             V19ActionButton(
-                                text = if (showRenameCard) "收起" else "编辑",
+                                text = stringResource(if (showRenameCard) R.string.bank_common_collapse else R.string.bank_common_edit),
                                 t = t,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -253,19 +267,33 @@ fun LocalBankDetailPage(
                                 }
                             )
                             V19ActionButton(
-                                text = if (isExporting) "导出中…" else "导出 JSON",
+                                text = stringResource(if (isExporting) R.string.bank_exporting else R.string.bank_export_json),
                                 t = t,
                                 enabled = !isExporting && current.questionCount > 0,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
-                                    val safeFileName = current.name
-                                        .replace(Regex("""[\\/:*?"<>|]"""), "_")
-                                        .ifBlank { "question_bank" }
-                                    exportLauncher.launch("$safeFileName.json")
+                                    if (onExportJsonOverride != null) {
+                                        scope.launch {
+                                            isExporting = true
+                                            try {
+                                                val all = withContext(Dispatchers.IO) {
+                                                    repository.getAllQuestions(current.id)
+                                                }
+                                                onExportJsonOverride(current, all)
+                                            } finally {
+                                                isExporting = false
+                                            }
+                                        }
+                                    } else {
+                                        val safeFileName = current.name
+                                            .replace(Regex("""[\\/:*?"<>|]"""), "_")
+                                            .ifBlank { "question_bank" }
+                                        exportLauncher.launch("$safeFileName.json")
+                                    }
                                 }
                             )
                             V19ActionButton(
-                                text = "删除题库",
+                                text = stringResource(R.string.bank_detail_delete_bank),
                                 t = t,
                                 modifier = Modifier.weight(1f),
                                 onClick = { showDeleteBankConfirm = true }
@@ -276,7 +304,7 @@ fun LocalBankDetailPage(
                             OutlinedTextField(
                                 value = editingName,
                                 onValueChange = { editingName = it },
-                                label = { Text("题库名称") },
+                                label = { Text(stringResource(R.string.bank_import_bank_name_label)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -284,31 +312,31 @@ fun LocalBankDetailPage(
                             OutlinedTextField(
                                 value = editingDesc,
                                 onValueChange = { editingDesc = it },
-                                label = { Text("备注说明（可选）") },
+                                label = { Text(stringResource(R.string.bank_detail_description_optional)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Spacer(Modifier.height(8.dp))
                             V19ActionButton(
-                                text = "保存修改",
+                                text = stringResource(R.string.bank_common_save_changes),
                                 t = t,
                                 primary = true,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     val nextName = editingName.trim()
                                     if (nextName.isEmpty()) {
-                                        Toast.makeText(context, "题库名称不能为空", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, R.string.bank_detail_name_required, Toast.LENGTH_SHORT).show()
                                         return@V19ActionButton
                                     }
                                     scope.launch {
                                         if (!isPreview) {
                                             withContext(Dispatchers.IO) {
-                                                BankRepository.getInstance().updateBankMeta(bankId, nextName, editingDesc.trim())
+                                                repository.updateBankMeta(bankId, nextName, editingDesc.trim())
                                             }
                                         }
                                         bank = bank?.copy(name = nextName, description = editingDesc.trim())
                                         showRenameCard = false
-                                        Toast.makeText(context, "已更新题库信息", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, R.string.bank_detail_updated, Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             )
@@ -321,15 +349,19 @@ fun LocalBankDetailPage(
                         OutlinedTextField(
                             value = searchQuery,
                             onValueChange = { searchQuery = it },
-                            label = { Text("库内搜索题目、解析或分类") },
-                            placeholder = { Text("输入关键词快速定位…") },
+                            label = { Text(stringResource(R.string.bank_detail_search_label)) },
+                            placeholder = { Text(stringResource(R.string.bank_detail_search_placeholder)) },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (searchQuery.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = if (isLoading) "正在检索…" else "当前匹配 ${questions.size}${if (hasMore) "+" else ""} 条",
+                                text = if (isLoading) stringResource(R.string.bank_detail_searching) else stringResource(
+                                    R.string.bank_detail_search_count,
+                                    questions.size,
+                                    if (hasMore) "+" else ""
+                                ),
                                 style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp)
                             )
                         }
@@ -341,9 +373,9 @@ fun LocalBankDetailPage(
                         V19Card(t = t, contentPadding = 16.dp) {
                             Text(
                                 text = if (searchQuery.isNotBlank()) {
-                                    "未找到与「$searchQuery」匹配的题目。"
+                                    stringResource(R.string.bank_detail_no_search_matches, searchQuery)
                                 } else {
-                                    "该题库暂无题目。"
+                                    stringResource(R.string.bank_detail_empty_bank)
                                 },
                                 style = DW.BodySmall.copy(color = t.osv)
                             )
@@ -362,7 +394,7 @@ fun LocalBankDetailPage(
                 if (hasMore) {
                     item(key = "load_more") {
                         V19ActionButton(
-                            text = if (isLoading) "加载中…" else "加载更多题目",
+                            text = stringResource(if (isLoading) R.string.bank_detail_loading else R.string.bank_detail_load_more),
                             t = t,
                             enabled = !isLoading,
                             modifier = Modifier.fillMaxWidth(),
@@ -384,22 +416,23 @@ fun LocalBankDetailPage(
         if (showDeleteBankConfirm) {
             PremiumDialog(
                 onDismiss = { showDeleteBankConfirm = false },
-                title = "删除本地题库",
-                message = "确定要删除「${current.name}」及其全部 ${current.questionCount} 道题目吗？此操作不可恢复。",
-                confirmText = "确认删除",
+                title = stringResource(R.string.bank_detail_delete_bank_title),
+                message = stringResource(R.string.bank_detail_delete_bank_message, current.name, current.questionCount),
+                confirmText = stringResource(R.string.bank_common_confirm_delete),
+                confirmTestTag = "local_bank_delete_bank_confirm",
                 onConfirm = {
                     showDeleteBankConfirm = false
                     scope.launch {
                         if (!isPreview) {
                             withContext(Dispatchers.IO) {
-                                BankRepository.getInstance().deleteBank(bankId)
+                                repository.deleteBank(bankId)
                             }
                         }
-                        Toast.makeText(context, "已删除题库「${current.name}」", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, context.getString(R.string.bank_detail_bank_deleted, current.name), Toast.LENGTH_SHORT).show()
                         onBack()
                     }
                 },
-                dismissText = "取消",
+                dismissText = stringResource(R.string.bank_common_cancel),
                 onDismissAction = { showDeleteBankConfirm = false }
             )
         }
@@ -408,27 +441,28 @@ fun LocalBankDetailPage(
         if (targetQuestion != null) {
             PremiumDialog(
                 onDismiss = { pendingDeleteQuestion = null },
-                title = "删除题目",
-                message = "确定要从题库中删除这道题目吗？\n\n${targetQuestion.stem.take(80)}",
-                confirmText = "删除",
+                title = stringResource(R.string.bank_detail_delete_question_title),
+                message = stringResource(R.string.bank_detail_delete_question_message, targetQuestion.stem.take(80)),
+                confirmText = stringResource(R.string.bank_detail_delete_question_action),
+                confirmTestTag = "local_bank_delete_question_confirm",
                 onConfirm = {
                     pendingDeleteQuestion = null
                     scope.launch {
                         if (!isPreview) {
                             withContext(Dispatchers.IO) {
-                                BankRepository.getInstance().deleteQuestion(bankId, targetQuestion.id)
+                                repository.deleteQuestion(bankId, targetQuestion.id)
                             }
                             val refreshedBank = withContext(Dispatchers.IO) {
-                                BankRepository.getInstance().getBank(bankId)
+                                repository.getBank(bankId)
                             }
                             if (refreshedBank != null) bank = refreshedBank
                         }
                         questions = questions.filterNot { it.id == targetQuestion.id }
                         currentOffset = (currentOffset - 1).coerceAtLeast(0)
-                        Toast.makeText(context, "已删除题目", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, R.string.bank_detail_question_deleted, Toast.LENGTH_SHORT).show()
                     }
                 },
-                dismissText = "取消",
+                dismissText = stringResource(R.string.bank_common_cancel),
                 onDismissAction = { pendingDeleteQuestion = null }
             )
         }
@@ -453,7 +487,7 @@ private fun BankQuestionPreviewCard(
                 modifier = Modifier.weight(1f)
             ) {
                 V19MicroBadge(
-                    text = question.questionType.displayLabel,
+                    text = questionTypeLabel(question.questionType),
                     t = t,
                     tone = if (question.questionType == QuestionType.SINGLE || question.questionType == QuestionType.MULTIPLE) {
                         BadgeTone.ACCENT
@@ -473,7 +507,7 @@ private fun BankQuestionPreviewCard(
                     .clickable(onClick = onDelete)
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
-                Text("删除", style = DW.LabelSmall.copy(color = t.err, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold))
+                Text(stringResource(R.string.bank_detail_delete_question_action), style = DW.LabelSmall.copy(color = t.err, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold))
             }
         }
         Spacer(Modifier.height(6.dp))
@@ -501,7 +535,7 @@ private fun BankQuestionPreviewCard(
                 .padding(horizontal = 9.dp, vertical = 6.dp)
         ) {
             Text(
-                text = "答案：${question.formatReferenceAnswer()}",
+                text = stringResource(R.string.bank_answer_label, question.formatReferenceAnswer()),
                 style = DW.LabelSmall.copy(
                     color = t.ok,
                     fontWeight = FontWeight.SemiBold,
@@ -513,7 +547,7 @@ private fun BankQuestionPreviewCard(
         if (question.analysis.isNotBlank()) {
             Spacer(Modifier.height(5.dp))
             Text(
-                text = "解析：${question.analysis}",
+                text = stringResource(R.string.bank_analysis_label, question.analysis),
                 style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, lineHeight = 15.sp),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
@@ -521,3 +555,14 @@ private fun BankQuestionPreviewCard(
         }
     }
 }
+
+@Composable
+private fun questionTypeLabel(type: QuestionType): String = stringResource(
+    when (type) {
+        QuestionType.SINGLE -> R.string.bank_question_type_single
+        QuestionType.MULTIPLE -> R.string.bank_question_type_multiple
+        QuestionType.JUDGE -> R.string.bank_question_type_judge
+        QuestionType.BLANK -> R.string.bank_question_type_blank
+        QuestionType.SHORT -> R.string.bank_question_type_short
+    }
+)

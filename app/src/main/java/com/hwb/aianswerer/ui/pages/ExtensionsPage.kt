@@ -214,7 +214,14 @@ fun ExtensionsPage(
     var localBanks by remember {
         mutableStateOf(
             if (isPreview) {
-                listOf(BankMeta(id = "preview_bank", name = "计算机网络题库", enabled = true, questionCount = 420))
+                listOf(
+                    BankMeta(
+                        id = "preview_bank",
+                        name = context.getString(R.string.bank_extension_preview_name),
+                        enabled = true,
+                        questionCount = 420
+                    )
+                )
             } else {
                 emptyList()
             }
@@ -712,14 +719,14 @@ fun ExtensionsPage(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "本地题库 (${visibleBanks.size})",
+                            stringResource(R.string.bank_extension_count, visibleBanks.size),
                             style = DW.LabelSmall.copy(color = t.osv, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
                         )
                         V19MicroBadge(
                             text = when (bankMode) {
-                                BankMode.DISABLED -> "已关闭"
-                                BankMode.HYBRID -> "混合优先 · $enabledBankQuestionCount 题"
-                                BankMode.OFFLINE_ONLY -> "仅离线 · $enabledBankQuestionCount 题"
+                                BankMode.DISABLED -> stringResource(R.string.bank_mode_disabled)
+                                BankMode.HYBRID -> stringResource(R.string.bank_mode_hybrid_count, enabledBankQuestionCount)
+                                BankMode.OFFLINE_ONLY -> stringResource(R.string.bank_mode_offline_count, enabledBankQuestionCount)
                             },
                             t = t,
                             tone = if (bankMode != BankMode.DISABLED && enabledBankQuestionCount > 0) BadgeTone.OK else BadgeTone.NEUTRAL
@@ -733,17 +740,24 @@ fun ExtensionsPage(
                         contentPadding = 12.dp
                     ) {
                         Text(
-                            text = "本地题库路由模式",
+                            text = stringResource(R.string.bank_routing_mode_title),
                             style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "仅在 OCR 与读屏模式下优先查本地题库（精确命中零联网秒回；不依赖主模型 Tools 能力）。",
+                            text = stringResource(R.string.bank_routing_mode_description),
                             style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, lineHeight = 15.sp)
                         )
                         Spacer(Modifier.height(8.dp))
                         V19SegmentedBar(
-                            options = BankMode.entries.map { SegmentOption(it, it.displayLabel) },
+                            options = BankMode.entries.map { mode ->
+                                val label = when (mode) {
+                                    BankMode.DISABLED -> stringResource(R.string.bank_mode_disabled)
+                                    BankMode.HYBRID -> stringResource(R.string.bank_mode_hybrid)
+                                    BankMode.OFFLINE_ONLY -> stringResource(R.string.bank_mode_offline_only)
+                                }
+                                SegmentOption(mode, label)
+                            },
                             selected = bankMode,
                             compact = true,
                             t = t,
@@ -762,12 +776,12 @@ fun ExtensionsPage(
                             ) {
                                 Column(Modifier.weight(1f).padding(end = 10.dp)) {
                                     Text(
-                                        text = "SLM 闭卷核对 (Tier 2 RAG)",
+                                        text = stringResource(R.string.bank_rag_title),
                                         style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
                                     )
                                     Spacer(Modifier.height(2.dp))
                                     Text(
-                                        text = "题干微调或选项乱序时，用轻量模型（本机 Ollama / llama-server / Flash）闭卷核对并重映射选项。",
+                                        text = stringResource(R.string.bank_rag_description),
                                         style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, lineHeight = 14.5.sp)
                                     )
                                 }
@@ -798,11 +812,11 @@ fun ExtensionsPage(
                                 ) {
                                     Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = "核对模型槽位",
+                                            text = stringResource(R.string.bank_rag_model_slot),
                                             style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp)
                                         )
                                         Text(
-                                            text = activeRag?.modelId ?: bankRagModelId.ifBlank { "点击选择核对模型" },
+                                            text = activeRag?.modelId ?: bankRagModelId.ifBlank { stringResource(R.string.bank_rag_choose_model) },
                                             style = DW.LabelMedium.copy(
                                                 color = if (activeRag != null) t.ob else t.ac,
                                                 fontFamily = FontFamily.Monospace,
@@ -817,9 +831,9 @@ fun ExtensionsPage(
                                                 activeRag.providerType.equals("ollama", ignoreCase = true)
                                             Text(
                                                 text = if (isLocal) {
-                                                    "${activeRag.providerName} · 本机串行队列保护"
+                                                    stringResource(R.string.bank_rag_local_model_detail, activeRag.providerName)
                                                 } else {
-                                                    "${activeRag.providerName} · 远程轻量模型"
+                                                    stringResource(R.string.bank_rag_remote_model_detail, activeRag.providerName)
                                                 },
                                                 style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp),
                                                 maxLines = 1,
@@ -832,7 +846,7 @@ fun ExtensionsPage(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         V19MicroBadge(
-                                            text = if (activeRag != null) "已就绪" else "待选择",
+                                            text = stringResource(if (activeRag != null) R.string.bank_common_ready else R.string.bank_rag_pending),
                                             t = t,
                                             tone = if (activeRag != null) BadgeTone.OK else BadgeTone.WARN
                                         )
@@ -842,7 +856,7 @@ fun ExtensionsPage(
                                 if (activeRag == null) {
                                     Spacer(Modifier.height(6.dp))
                                     V19WarnBanner(
-                                        text = "尚未选择可用的核对模型，请先在「模型」页启用 Ollama / 本机 llama-server 或轻量云端模型后在此指定。",
+                                        text = stringResource(R.string.bank_rag_model_not_selected),
                                         tone = BadgeTone.WARN,
                                         t = t
                                     )
@@ -855,9 +869,9 @@ fun ExtensionsPage(
                         V19Card(t = t, modifier = Modifier.subTabEntrance(bankHeaderIndex + 2), contentPadding = 14.dp) {
                             Text(
                                 text = if (scopeFilter == ExtScope.ENABLED && localBanks.isNotEmpty()) {
-                                    "当前没有已启用的本地题库，请切换至「全部扩展」开启。"
+                                    stringResource(R.string.bank_extension_none_enabled)
                                 } else {
-                                    "尚未导入本地题库。点击下方「+ 导入本地题库」选择 Shiroha JSON、通用 JSON 或 CSV/TSV 文件即可离线秒查。"
+                                    stringResource(R.string.bank_extension_empty)
                                 },
                                 style = DW.BodySmall.copy(color = t.osv, fontSize = 11.5.sp, lineHeight = 17.sp)
                             )
@@ -909,10 +923,10 @@ fun ExtensionsPage(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
-                                                V19MicroBadge("${bank.questionCount} 题", t)
+                                                V19MicroBadge(stringResource(R.string.bank_question_count, bank.questionCount), t)
                                             }
                                             Text(
-                                                text = if (bank.description.isNotBlank()) bank.description else "点击搜索、预览或管理题目",
+                                                text = if (bank.description.isNotBlank()) bank.description else stringResource(R.string.bank_extension_manage_hint),
                                                 style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp),
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -964,7 +978,7 @@ fun ExtensionsPage(
                             .padding(vertical = 11.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("+ 导入本地题库", style = DW.LabelMedium.copy(color = t.p, fontWeight = FontWeight.Bold))
+                        Text(stringResource(R.string.bank_extension_import_button), style = DW.LabelMedium.copy(color = t.p, fontWeight = FontWeight.Bold))
                     }
                 }
             }
@@ -981,13 +995,13 @@ fun ExtensionsPage(
 
         if (showRagModelSheet) {
             V19SheetDialog(
-                title = "选择本地题库核对模型 (SLM RAG)",
+                title = stringResource(R.string.bank_rag_select_model_title),
                 t = t,
                 onDismiss = { showRagModelSheet = false }
             ) {
                 if (ragModelOptions.isEmpty()) {
                     Text(
-                        text = "暂无可用的已启用模型。请先前往「模型」页启用 Ollama、本机 127.0.0.1 OpenAI 兼容服务或云端轻量模型，并勾选具体模型后再来选择。",
+                        text = stringResource(R.string.bank_rag_no_models),
                         style = DW.BodySmall.copy(color = t.osv, lineHeight = 18.sp)
                     )
                 } else {
@@ -996,7 +1010,7 @@ fun ExtensionsPage(
                         SheetChoiceRow(
                             title = opt.modelId,
                             subtitle = if (opt.isLocal) {
-                                "${opt.providerName} · 本机无 Key / 串行保护"
+                                stringResource(R.string.bank_rag_local_model_picker_detail, opt.providerName)
                             } else {
                                 opt.providerName
                             },

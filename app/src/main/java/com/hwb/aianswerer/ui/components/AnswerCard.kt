@@ -52,6 +52,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.R
+import com.hwb.aianswerer.bank.AnswerSource
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
@@ -145,7 +146,7 @@ internal fun Card(
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = sourceBadge,
+                                    text = localizeBankSourceBadge(sourceBadge),
                                     maxLines = 1,
                                     softWrap = false,
                                     style = DW.LabelSmall.copy(
@@ -323,4 +324,13 @@ private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
             }
         }
     }
+}
+
+@Composable
+internal fun localizeBankSourceBadge(rawBadge: String): String = when (rawBadge) {
+    AnswerSource.LOCAL_BANK_EXACT.badgeLabel -> stringResource(R.string.bank_badge_exact)
+    AnswerSource.LOCAL_BANK_RAG.badgeLabel -> stringResource(R.string.bank_badge_rag)
+    AnswerSource.LOCAL_BANK_CONTEXT.badgeLabel -> stringResource(R.string.bank_badge_context)
+    AnswerSource.LOCAL_BANK_BEST_GUESS.badgeLabel -> stringResource(R.string.bank_badge_best_guess)
+    else -> rawBadge
 }

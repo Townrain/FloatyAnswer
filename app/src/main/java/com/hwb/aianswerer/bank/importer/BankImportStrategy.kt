@@ -8,11 +8,17 @@ import com.hwb.aianswerer.bank.QuestionType
 import com.hwb.aianswerer.bank.TextNormalizer
 import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
 import java.nio.charset.CodingErrorAction
+
+internal class ImportFileTooLargeException : IOException("导入文件超过 20 MiB 上限，请拆分文件后重试")
+internal class UnsupportedImportFormatException : IllegalArgumentException("暂不支持该文件格式")
+internal class NoValidQuestionsException(val failedRows: Int) : IllegalStateException("未解析到有效题目")
 
 /**
  * 题库导入字段映射配置（支持自动别名推断与导入页手工调整）。
@@ -99,6 +105,9 @@ interface BankImportStrategy {
  */
 object BankImportRouter {
 
+    /** Full-file import parsing is intentionally bounded to avoid loading untrusted files without limit. */
+    internal const val MAX_IMPORT_FILE_BYTES: Int = 20 * 1024 * 1024
+
     private val strategies: List<BankImportStrategy> = listOf(
         ShirohaJsonImporter,
         DelimitedTableImporter,
@@ -120,7 +129,7 @@ object BankImportRouter {
         mappingOverride: FieldMapping? = null
     ): ImportPreview {
         val strategy = detectStrategy(fileName, openStream)
-            ?: throw IllegalArgumentException("暂不支持该文件格式，请选择 JSON / JSONL / CSV / TSV / TXT 题库文件")
+            ?: throw UnsupportedImportFormatException()
         return strategy.preview(fileName, openStream, mappingOverride)
     }
 
@@ -138,7 +147,7 @@ object BankImportRouter {
     ): ImportCommitResult {
         val existingBank = targetBankId?.let { repository.getBank(it) }
         if (existingBank == null && questions.isEmpty()) {
-            throw IllegalStateException("未解析到有效题目（跳过 $failedRows 行），未创建空题库")
+            throw NoValidQuestionsException(failedRows)
         }
         val bank = existingBank ?: repository.createBank(
             name = bankName.trim().ifBlank { "导入题库" }
@@ -198,7 +207,7 @@ object BankImportRouter {
         onProgress: ((processed: Int, total: Int) -> Unit)? = null
     ): ImportCommitResult {
         val strategy = detectStrategy(fileName, openStream)
-            ?: throw IllegalArgumentException("暂不支持该文件格式，请选择 JSON / JSONL / CSV / TSV 题库文件")
+            ?: throw UnsupportedImportFormatException()
 
         val existingBank = targetBankId?.let { repository.getBank(it) }
         val parsed = strategy.parseAll(
@@ -209,7 +218,7 @@ object BankImportRouter {
         )
 
         if (existingBank == null && parsed.questions.isEmpty()) {
-            throw IllegalStateException("未解析到有效题目（解析失败 ${parsed.failedRows} 行），未创建空题库")
+            throw NoValidQuestionsException(parsed.failedRows)
         }
 
         val resolvedName = bankNameOverride?.trim()?.takeIf { it.isNotEmpty() }
@@ -254,10 +263,26 @@ object BankImportRouter {
     }
 
     internal fun decodeStreamWithCharset(input: InputStream): Pair<String, Charset> {
-        val bytes = BufferedInputStream(input).use { it.readBytes() }
+        val bytes = BufferedInputStream(input).use { readImportBytes(it) }
         val charset = detectCharset(bytes, isTruncatedSample = false)
         val text = String(bytes, charset).removePrefix("\uFEFF")
         return text to charset
+    }
+
+    private fun readImportBytes(input: InputStream): ByteArray {
+        val output = ByteArrayOutputStream(minOf(MAX_IMPORT_FILE_BYTES, 32 * 1024))
+        val buffer = ByteArray(8 * 1024)
+        while (true) {
+            val remainingIncludingOverflowCheck = MAX_IMPORT_FILE_BYTES - output.size() + 1
+            val read = input.read(buffer, 0, minOf(buffer.size, remainingIncludingOverflowCheck))
+            if (read < 0) break
+            if (read == 0) continue
+            if (read > MAX_IMPORT_FILE_BYTES - output.size()) {
+                throw ImportFileTooLargeException()
+            }
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray()
     }
 
     internal fun decodeTextBytes(bytes: ByteArray, isTruncatedSample: Boolean = false): String {
@@ -415,13 +440,17 @@ internal object ImportFieldHeuristics {
         if (override == null) return auto
         return FieldMapping(
             stemField = override.stemField ?: auto.stemField,
-            answerField = override.answerField ?: auto.answerField,
+            answerField = if (override.explicitOptionalFields) override.answerField else (override.answerField ?: auto.answerField),
             typeField = override.typeField ?: auto.typeField,
             optionsField = if (override.explicitOptionalFields) override.optionsField else (override.optionsField ?: auto.optionsField),
             optionColumnMap = override.optionColumnMap.ifEmpty { auto.optionColumnMap },
             analysisField = if (override.explicitOptionalFields) override.analysisField else (override.analysisField ?: auto.analysisField),
             categoryField = override.categoryField ?: auto.categoryField,
-            blankAnswersField = override.blankAnswersField ?: auto.blankAnswersField,
+            blankAnswersField = if (override.explicitOptionalFields) {
+                override.blankAnswersField
+            } else {
+                override.blankAnswersField ?: auto.blankAnswersField
+            },
             explicitOptionalFields = override.explicitOptionalFields
         )
     }
@@ -438,7 +467,7 @@ internal object ImportFieldHeuristics {
     ): BankQuestion? {
         val stem = rawStem.trim()
         val normStem = TextNormalizer.normalizeStem(stem)
-        if (stem.isEmpty() || normStem.isEmpty()) return null
+        if (stem.isEmpty() || TextNormalizer.normalizedTextLength(normStem) == 0) return null
 
         val cleanedOptions = options
             .mapIndexed { idx, opt ->
@@ -447,12 +476,17 @@ internal object ImportFieldHeuristics {
             }
             .filter { it.text.isNotEmpty() }
 
-        val type = QuestionType.fromRaw(rawType, cleanedOptions, rawAnswers)
+        val type = QuestionType.fromRaw(rawType, cleanedOptions, rawAnswers, blankAnswers)
         val normalizedAnswers = normalizeAnswers(type, rawAnswers, blankAnswers)
         if (normalizedAnswers.isEmpty() && blankAnswers.isEmpty()) return null
 
         val stemHash = TextNormalizer.computeStemHash(normStem)
-        val contentHash = TextNormalizer.computeContentHash(normStem, cleanedOptions, normalizedAnswers)
+        val contentHash = TextNormalizer.computeContentHash(
+            normalizedStem = normStem,
+            options = cleanedOptions,
+            answer = normalizedAnswers,
+            blankAnswers = blankAnswers
+        )
 
         return BankQuestion(
             bankId = bankId,

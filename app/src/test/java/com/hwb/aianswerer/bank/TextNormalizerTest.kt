@@ -25,6 +25,83 @@ class TextNormalizerTest {
     }
 
     @Test
+    fun `semantic operator signatures survive normalization and canonicalize equivalent glyphs`() {
+        val lessThan = TextNormalizer.normalizeStem("x < 5")
+        val greaterThan = TextNormalizer.normalizeStem("x > 5")
+        val asciiLessThanOrEqual = TextNormalizer.normalizeStem("x <= 5")
+        val unicodeLessThanOrEqual = TextNormalizer.normalizeStem("x ≤ 5")
+
+        assertNotEquals("different comparison operators must remain distinguishable", lessThan, greaterThan)
+        assertEquals("stem_hash stays stable for the indexed fast-recall path", TextNormalizer.computeStemHash(lessThan), TextNormalizer.computeStemHash(greaterThan))
+        assertEquals("ASCII and Unicode forms of the same operator should normalize equally", asciiLessThanOrEqual, unicodeLessThanOrEqual)
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("x < 5", "x > 5"))
+        assertFalse(TextNormalizer.hasSemanticSymbolDifference("x <= 5", "x ≤ 5"))
+        assertFalse(TextNormalizer.hasSemanticSymbolDifference("x / 2", "x ÷ 2"))
+        assertTrue("Floor division must stay distinct from ordinary division", TextNormalizer.hasSemanticSymbolDifference("x // 2", "x / 2"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("x // 2", "x ÷ 2"))
+        assertFalse(TextNormalizer.hasSemanticSymbolDifference("x × 2", "x * 2"))
+        assertFalse(TextNormalizer.hasSemanticSymbolDifference("x != 2", "x ≠ 2"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("!flag is set", "flag is set"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("!!flag is set", "!flag is set"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("String?", "String"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("value!", "value"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("value is 5! here", "value is 5 here"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("x² + 1", "x + 1"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("计算 θ 的值", "计算 α 的值"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("compute x*(y+z)", "compute x*y+z"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("x.y", "xy"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("f(x,y)", "f(xy)"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("\\frac{x}{y}", "fracxy"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("数值是 3.14", "数值是 314"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("数值是 .5", "数值是 5"))
+        assertFalse("Sentence-final punctuation must stay ignored", TextNormalizer.hasSemanticSymbolDifference("连接协议！", "连接协议"))
+        assertFalse("Sentence-final question marks must stay ignored", TextNormalizer.hasSemanticSymbolDifference("连接协议？", "连接协议"))
+        assertFalse("Sentence-final ASCII exclamation marks must stay ignored", TextNormalizer.hasSemanticSymbolDifference("This is correct!", "This is correct"))
+        assertTrue("Code underscores remain significant", TextNormalizer.hasSemanticSymbolDifference("__init__ is called", "init is called"))
+        assertTrue("Subtraction remains part of the signature", TextNormalizer.hasSemanticSymbolDifference("x - 2", "x + 2"))
+        assertEquals("x5", TextNormalizer.toSearchTokens(lessThan))
+        assertEquals(
+            TextNormalizer.toSearchTokens("计算的值"),
+            TextNormalizer.toSearchTokens(TextNormalizer.normalizeStem("计算 θ 的值"))
+        )
+    }
+
+    @Test
+    fun `content hash distinguishes full blank synonym sets while ignoring alternative order`() {
+        val stem = TextNormalizer.normalizeStem("HTTP 默认端口是什么？")
+        val first = TextNormalizer.computeContentHash(
+            normalizedStem = stem,
+            options = emptyList(),
+            answer = listOf("80"),
+            blankAnswers = listOf(listOf("80", "eighty"))
+        )
+        val reordered = TextNormalizer.computeContentHash(
+            normalizedStem = stem,
+            options = emptyList(),
+            answer = listOf("80"),
+            blankAnswers = listOf(listOf("eighty", "80", "80"))
+        )
+        val expanded = TextNormalizer.computeContentHash(
+            normalizedStem = stem,
+            options = emptyList(),
+            answer = listOf("80"),
+            blankAnswers = listOf(listOf("80", "port 80"))
+        )
+
+        assertEquals(first, reordered)
+        assertNotEquals(first, expanded)
+        assertEquals(
+            first,
+            TextNormalizer.computeContentHash(
+                normalizedStem = stem,
+                options = emptyList(),
+                answer = listOf("eighty"),
+                blankAnswers = listOf(listOf("eighty", "80"))
+            )
+        )
+    }
+
+    @Test
     fun `toSearchTokens emits ASCII words and CJK bigrams with adjacent dedupe`() {
         assertEquals(
             "传输 输层 层协 协议",
@@ -108,6 +185,42 @@ class TextNormalizerTest {
     }
 
     @Test
+    fun `contentHash includes operators in stems and option answer mapping`() {
+        val lessStem = TextNormalizer.normalizeStem("x < 5 是否成立？")
+        val greaterStem = TextNormalizer.normalizeStem("x > 5 是否成立？")
+        val stemLessHash = TextNormalizer.computeContentHash(lessStem, emptyList(), listOf("是"))
+        val stemGreaterHash = TextNormalizer.computeContentHash(greaterStem, emptyList(), listOf("是"))
+        assertNotEquals("stem operator changes must not dedupe", stemLessHash, stemGreaterHash)
+
+        val floorDivisionHash = TextNormalizer.computeContentHash(
+            TextNormalizer.normalizeStem("整数除法 x // 2 的结果是什么？"), emptyList(), listOf("结果")
+        )
+        val divisionHash = TextNormalizer.computeContentHash(
+            TextNormalizer.normalizeStem("整数除法 x / 2 的结果是什么？"), emptyList(), listOf("结果")
+        )
+        assertNotEquals("Floor division and ordinary division must not dedupe", floorDivisionHash, divisionHash)
+
+        val commonStem = TextNormalizer.normalizeStem("选择与条件匹配的表达式")
+        val optionHash = TextNormalizer.computeContentHash(
+            commonStem,
+            listOf(BankOption("A", "x < 5"), BankOption("B", "x > 5")),
+            listOf("A")
+        )
+        val remappedSameMeaningHash = TextNormalizer.computeContentHash(
+            commonStem,
+            listOf(BankOption("A", "x > 5"), BankOption("B", "x < 5")),
+            listOf("B")
+        )
+        val changedOperatorHash = TextNormalizer.computeContentHash(
+            commonStem,
+            listOf(BankOption("A", "x <= 5"), BankOption("B", "x > 5")),
+            listOf("A")
+        )
+        assertEquals("shuffled options with answer remapped to the same expression should dedupe", optionHash, remappedSameMeaningHash)
+        assertNotEquals("different option operators must not dedupe", optionHash, changedOperatorHash)
+    }
+
+    @Test
     fun `normalizeOptionText preserves leading single-letter words like C language and A binary tree`() {
         assertEquals("网络层", TextNormalizer.normalizeOptionText("A. 网络层"))
         assertEquals("传输层", TextNormalizer.normalizeOptionText("（B）传输层"))
@@ -171,5 +284,40 @@ class TextNormalizerTest {
                 TextNormalizer.normalizeStem("OSI模型中负责端到端可靠传榆的是哪一层")
             )
         )
+        // Semantic signature codepoint digits (e.g. SYNTAX:28) must not leak into polarity/number guard
+        assertFalse(
+            TextNormalizer.hasPolarityOrNumberDifference(
+                TextNormalizer.normalizeStem("Evaluate x*(y+z) carefully"),
+                TextNormalizer.normalizeStem("Evaluate x*y+z carefully")
+            )
+        )
+    }
+
+    @Test
+    fun `spaceless Chinese blanks and typographic quotes normalize safely while keeping code parentheses and literals`() {
+        val underscore = TextNormalizer.normalizeStem("HTTP默认端口是____")
+        val fullwidthEmpty = TextNormalizer.normalizeStem("HTTP默认端口是（）")
+        val halfwidthAfterCjk = TextNormalizer.normalizeStem("HTTP默认端口是()")
+        val leadingFullwidth = TextNormalizer.normalizeStem("（）是面向连接的协议")
+        val leadingUnderscore = TextNormalizer.normalizeStem("____是面向连接的协议")
+        val squareFullwidth = TextNormalizer.normalizeStem("【】是面向连接的协议")
+
+        assertEquals(underscore, fullwidthEmpty)
+        assertEquals(underscore, halfwidthAfterCjk)
+        assertEquals(leadingUnderscore, leadingFullwidth)
+        assertEquals(leadingUnderscore, squareFullwidth)
+
+        // Code call foo() and Python empty tuple () / list [] keep semantic symbols
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("Call foo() in Python", "Call foo in Python"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("() 表示空元组", "[] 表示空元组"))
+
+        // Typographic curly quotes match ASCII straight quotes; string literal vs bare number remains distinct
+        assertFalse(TextNormalizer.hasSemanticSymbolDifference("关于“TCP”协议，What’s the port?", "关于\"TCP\"协议，What's the port?"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("'5' + 1", "5 + 1"))
+        assertTrue(TextNormalizer.hasSemanticSymbolDifference("'a'", "\"a\""))
+
+        // Pure symbol stem has zero searchable length
+        assertEquals(0, TextNormalizer.normalizedTextLength(TextNormalizer.normalizeStem("()")))
+        assertEquals(0, TextNormalizer.normalizedTextLength(TextNormalizer.normalizeStem("---")))
     }
 }

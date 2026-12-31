@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 // ── Result types ──────────────────────────────────────────────────────
@@ -246,7 +247,12 @@ class AnswerFetcher(
         bypassLocalBank: Boolean
     ): AnswerResult {
         val allAnswers = mutableListOf<AIAnswer>()
+        var successfulQuestionCount = 0
         var offlineBlockedCount = 0
+        var offlineMissCount = 0
+        val offlineMissReasons = linkedSetOf<String>()
+        var llmFailureCount = 0
+        var emptyAnswerCount = 0
 
         for ((idx, question) in questions.withIndex()) {
             var searchContext = ""
@@ -255,9 +261,12 @@ class AnswerFetcher(
                 when (val bankOutcome = localBankLookup.resolve(question.text)) {
                     is LocalBankLookupResult.DirectHit -> {
                         allAnswers.addAll(bankOutcome.answers)
+                        if (bankOutcome.answers.isNotEmpty()) successfulQuestionCount++
                         continue
                     }
                     is LocalBankLookupResult.OfflineMiss -> {
+                        offlineMissCount++
+                        offlineMissReasons += bankOutcome.message
                         continue
                     }
                     is LocalBankLookupResult.WithContext -> {
@@ -284,15 +293,50 @@ class AnswerFetcher(
                 } else {
                     answers
                 }
+                if (tagged.isEmpty()) emptyAnswerCount++
+                else successfulQuestionCount++
                 allAnswers.addAll(tagged)
             }.onFailure { error ->
+                llmFailureCount++
                 AppLog.e("AnswerFetcher", "题目${idx + 1}答题失败: ${error.message}")
             }
         }
 
-        if (allAnswers.isNotEmpty()) return AnswerResult.Success(allAnswers)
+        if (allAnswers.isNotEmpty()) {
+            if (offlineMissCount > 0) {
+                callbacks.onToast(
+                    formatMultiQuestionSummary(
+                        successfulQuestionCount = successfulQuestionCount,
+                        offlineMissCount = offlineMissCount,
+                        offlineMissReason = summarizeOfflineMissReasons(offlineMissReasons),
+                        offlineBlockedCount = offlineBlockedCount,
+                        llmFailureCount = llmFailureCount,
+                        emptyAnswerCount = emptyAnswerCount,
+                        totalQuestions = totalQuestions
+                    )
+                )
+            } else if (offlineBlockedCount > 0 || llmFailureCount > 0 || emptyAnswerCount > 0) {
+                callbacks.onToast("部分题目获取失败")
+            }
+            return AnswerResult.Success(allAnswers)
+        }
+        if (offlineMissCount == totalQuestions && totalQuestions > 0) {
+            return AnswerResult.Error(formatOfflineMissMessage(summarizeOfflineMissReasons(offlineMissReasons), offlineMissCount, totalQuestions))
+        }
         if (offlineBlockedCount > 0 && offlineBlockedCount == questions.size) {
             return AnswerResult.Error("网络不可用")
+        }
+        if (offlineMissCount > 0) {
+            return AnswerResult.Error(
+                formatMultiQuestionFailure(
+                    offlineMissCount = offlineMissCount,
+                    offlineMissReason = summarizeOfflineMissReasons(offlineMissReasons),
+                    offlineBlockedCount = offlineBlockedCount,
+                    llmFailureCount = llmFailureCount,
+                    emptyAnswerCount = emptyAnswerCount,
+                    totalQuestions = totalQuestions
+                )
+            )
         }
         return AnswerResult.Error("所有题目答题失败")
     }
@@ -306,7 +350,13 @@ class AnswerFetcher(
         val maxConcurrency = AppConfig.getMaxConcurrency()
         val completedCount = AtomicInteger(0)
         val failedCount = AtomicInteger(0)
+        val successfulQuestionCount = AtomicInteger(0)
         val offlineBlockedCount = AtomicInteger(0)
+        val offlineMissCount = AtomicInteger(0)
+        val llmFailureCount = AtomicInteger(0)
+        val emptyAnswerCount = AtomicInteger(0)
+        val processingFailureCount = AtomicInteger(0)
+        val offlineMissReasons = ConcurrentHashMap.newKeySet<String>()
         val allAnswers = arrayOfNulls<List<AIAnswer>>(questions.size)
         val semaphore = Semaphore(maxConcurrency)
 
@@ -320,6 +370,7 @@ class AnswerFetcher(
                             when (val bankOutcome = localBankLookup.resolve(question.text)) {
                                 is LocalBankLookupResult.DirectHit -> {
                                     allAnswers[idx] = bankOutcome.answers
+                                    if (bankOutcome.answers.isNotEmpty()) successfulQuestionCount.incrementAndGet()
                                     val completed = completedCount.incrementAndGet()
                                     withContext(Dispatchers.Main) {
                                         callbacks.onStatus(
@@ -330,6 +381,8 @@ class AnswerFetcher(
                                     return@async
                                 }
                                 is LocalBankLookupResult.OfflineMiss -> {
+                                    offlineMissCount.incrementAndGet()
+                                    offlineMissReasons.add(bankOutcome.message)
                                     failedCount.incrementAndGet()
                                     completedCount.incrementAndGet()
                                     return@async
@@ -351,13 +404,18 @@ class AnswerFetcher(
                             }
                             val result = pipeline.askLlm(question.text, questionTypes, searchContext)
                             result.onSuccess { answers ->
-                                allAnswers[idx] = if (usedBankContext) {
+                                val tagged = if (usedBankContext) {
                                     answers.map { it.copy(source = AnswerSource.LOCAL_BANK_CONTEXT.wireValue) }
                                 } else {
                                     answers
                                 }
+                                if (tagged.isEmpty()) emptyAnswerCount.incrementAndGet()
+                                else successfulQuestionCount.incrementAndGet()
+                                allAnswers[idx] = tagged
+                                if (tagged.isEmpty()) failedCount.incrementAndGet()
                             }.onFailure { error ->
                                 AppLog.e("AnswerFetcher", "题目${idx + 1}答题失败: ${error.message}")
+                                llmFailureCount.incrementAndGet()
                                 failedCount.incrementAndGet()
                             }
                             val completed = completedCount.incrementAndGet()
@@ -368,6 +426,7 @@ class AnswerFetcher(
                         }
                     } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                         // M12: 超时也计入失败，否则部分超时时不提示"部分题目获取失败"
+                        llmFailureCount.incrementAndGet()
                         failedCount.incrementAndGet()
                         withContext(Dispatchers.Main) {
                             callbacks.onError("超时")
@@ -376,6 +435,7 @@ class AnswerFetcher(
                         throw e
                     } catch (e: Exception) {
                         AppLog.e("AnswerFetcher", "题目${idx + 1}处理异常: ${e.message}")
+                        processingFailureCount.incrementAndGet()
                         failedCount.incrementAndGet()
                     }
                 }
@@ -385,15 +445,120 @@ class AnswerFetcher(
 
         val ordered = allAnswers.filterNotNull().flatten()
         if (ordered.isNotEmpty()) {
-            if (failedCount.get() > 0) {
+            if (offlineMissCount.get() > 0) {
+                callbacks.onToast(
+                    formatMultiQuestionSummary(
+                        successfulQuestionCount = successfulQuestionCount.get(),
+                        offlineMissCount = offlineMissCount.get(),
+                        offlineMissReason = summarizeOfflineMissReasons(offlineMissReasons),
+                        offlineBlockedCount = offlineBlockedCount.get(),
+                        llmFailureCount = llmFailureCount.get(),
+                        emptyAnswerCount = emptyAnswerCount.get(),
+                        totalQuestions = totalQuestions,
+                        processingFailureCount = processingFailureCount.get()
+                    )
+                )
+            } else if (failedCount.get() > 0 || processingFailureCount.get() > 0) {
                 callbacks.onToast("部分题目获取失败")
             }
             return AnswerResult.Success(ordered)
         }
+        if (offlineMissCount.get() == totalQuestions && totalQuestions > 0) {
+            return AnswerResult.Error(
+                formatOfflineMissMessage(summarizeOfflineMissReasons(offlineMissReasons), offlineMissCount.get(), totalQuestions)
+            )
+        }
         if (offlineBlockedCount.get() > 0 && offlineBlockedCount.get() == questions.size) {
             return AnswerResult.Error("网络不可用")
         }
+        if (offlineMissCount.get() > 0) {
+            return AnswerResult.Error(
+                formatMultiQuestionFailure(
+                    offlineMissCount = offlineMissCount.get(),
+                    offlineMissReason = summarizeOfflineMissReasons(offlineMissReasons),
+                    offlineBlockedCount = offlineBlockedCount.get(),
+                    llmFailureCount = llmFailureCount.get(),
+                    emptyAnswerCount = emptyAnswerCount.get(),
+                    processingFailureCount = processingFailureCount.get(),
+                    totalQuestions = totalQuestions
+                )
+            )
+        }
         return AnswerResult.Error("所有题目答题失败")
+    }
+
+    private fun formatOfflineMissMessage(reason: String?, missCount: Int, totalQuestions: Int): String {
+        val base = if (missCount == totalQuestions) {
+            "本地题库未命中"
+        } else {
+            "本地题库未命中 $missCount/$totalQuestions 题"
+        }
+        val detail = reason
+            ?.trim()
+            ?.removePrefix("本地题库未命中")
+            ?.removePrefix("本地题库核对未命中")
+            ?.trimStart('：', ':', ' ', '，', ',')
+            ?.takeIf { it.isNotBlank() }
+            ?.let { "（$it）" }
+            .orEmpty()
+        return base + detail
+    }
+
+    private fun summarizeOfflineMissReasons(reasons: Iterable<String>): String? {
+        val details = reasons.asSequence()
+            .map { reason ->
+                reason.trim()
+                    .removePrefix("本地题库未命中")
+                    .removePrefix("本地题库核对未命中")
+                    .trimStart('：', ':', ' ', '，', ',')
+            }
+            .filter(String::isNotBlank)
+            .distinct()
+            .take(3)
+            .toList()
+        return details.joinToString("；").ifBlank { null }
+    }
+
+    private fun formatMultiQuestionFailure(
+        offlineMissCount: Int,
+        offlineMissReason: String?,
+        offlineBlockedCount: Int,
+        llmFailureCount: Int,
+        emptyAnswerCount: Int,
+        totalQuestions: Int,
+        processingFailureCount: Int = 0
+    ): String {
+        val parts = mutableListOf<String>()
+        if (offlineMissCount > 0) {
+            parts += formatOfflineMissMessage(offlineMissReason, offlineMissCount, totalQuestions)
+        }
+        if (offlineBlockedCount > 0) parts += "网络不可用 $offlineBlockedCount 题"
+        if (llmFailureCount > 0) parts += "模型答题失败 $llmFailureCount 题"
+        if (emptyAnswerCount > 0) parts += "模型未返回答案 $emptyAnswerCount 题"
+        if (processingFailureCount > 0) parts += "题目处理失败 $processingFailureCount 题"
+        return parts.joinToString("；").ifBlank { "所有题目答题失败" }
+    }
+
+    private fun formatMultiQuestionSummary(
+        successfulQuestionCount: Int,
+        offlineMissCount: Int,
+        offlineMissReason: String?,
+        offlineBlockedCount: Int,
+        llmFailureCount: Int,
+        emptyAnswerCount: Int,
+        totalQuestions: Int,
+        processingFailureCount: Int = 0
+    ): String {
+        val failures = formatMultiQuestionFailure(
+            offlineMissCount = offlineMissCount,
+            offlineMissReason = offlineMissReason,
+            offlineBlockedCount = offlineBlockedCount,
+            llmFailureCount = llmFailureCount,
+            emptyAnswerCount = emptyAnswerCount,
+            totalQuestions = totalQuestions,
+            processingFailureCount = processingFailureCount
+        )
+        return "已返回答案 $successfulQuestionCount/$totalQuestions 题；$failures"
     }
 
     companion object {

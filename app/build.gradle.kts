@@ -142,6 +142,8 @@ dependencies {
     testImplementation(libs.robolectric)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
 
     // ML Kit for text recognition (Chinese recognizer supports Latin text)
     implementation(libs.mlkit.text.recognition.chinese)

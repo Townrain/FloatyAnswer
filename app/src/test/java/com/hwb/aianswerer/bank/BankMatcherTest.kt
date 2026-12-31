@@ -98,6 +98,156 @@ class BankMatcherTest {
     }
 
     @Test
+    fun `different comparison operators never short-circuit to Tier 1`() {
+        val q = makeQuestion(
+            id = 21,
+            type = QuestionType.SHORT,
+            stem = "当 x < 5 时条件是否成立？",
+            answer = listOf("成立")
+        )
+        val flippedScreen = ScreenParsedInput("当 x > 5 时条件是否成立？", emptyList())
+
+        val decision = BankMatcher.decideFromCandidates(flippedScreen, listOf(q))
+
+        assertTrue("Operator flip MUST route to Tier 2, got $decision", decision is BankMatchDecision.NeedsRag)
+        val rag = decision as BankMatchDecision.NeedsRag
+        val candidate = rag.candidates.first()
+        assertTrue(candidate.hasPolarityOrNumberMismatch)
+        assertTrue("Operator differences should be called out", rag.reason.contains("符号差异"))
+    }
+
+    @Test
+    fun `unary factorial superscript and Greek identifier differences never exact-hit`() {
+        val cases = listOf(
+            "Evaluate !flag in this condition" to "Evaluate flag in this condition",
+            "What is 5! in this expression" to "What is 5 in this expression",
+            "Compute x² + 1 in this formula" to "Compute x + 1 in this formula",
+            "Divide x // 2 in this expression" to "Divide x / 2 in this expression",
+            "计算 θ 的代数表达式结果" to "计算 α 的代数表达式结果"
+        )
+
+        cases.forEachIndexed { index, (screenStem, bankStem) ->
+            val candidate = makeQuestion(
+                id = 100L + index,
+                type = QuestionType.SHORT,
+                stem = bankStem,
+                answer = listOf("candidate $index")
+            )
+            val decision = BankMatcher.decideFromCandidates(
+                ScreenParsedInput(screenStem, emptyList()),
+                listOf(candidate)
+            )
+
+            assertTrue("Semantic Unicode difference must not exact-hit for $screenStem, got $decision", decision is BankMatchDecision.NeedsRag)
+            assertTrue((decision as BankMatchDecision.NeedsRag).candidates.first().hasPolarityOrNumberMismatch)
+        }
+    }
+
+    @Test
+    fun `expression grouping and separators never exact-hit after punctuation normalization`() {
+        val question = makeQuestion(
+            id = 1,
+            type = QuestionType.SHORT,
+            stem = "Evaluate x*(y+z) carefully",
+            answer = listOf("One expression")
+        )
+        val decision = BankMatcher.decideFromCandidates(
+            ScreenParsedInput(stem = "Evaluate x*y+z carefully", options = emptyList()),
+            listOf(question)
+        )
+        assertTrue("Expression grouping must route to verification, got $decision", decision is BankMatchDecision.NeedsRag)
+        val candidate = (decision as BankMatchDecision.NeedsRag).candidates.first()
+        assertEquals("Semantic signature suffix must not degrade Levenshtein edit score", 1.0, candidate.editScore, 1e-6)
+        assertEquals(1.0, candidate.stemScore, 1e-6)
+    }
+
+    @Test
+    fun `spaceless Chinese blank brackets and typographic quotes still Tier 1 exact-hit`() {
+        val blankBank = makeQuestion(
+            id = 30,
+            type = QuestionType.BLANK,
+            stem = "HTTP默认端口是____",
+            answer = listOf("80")
+        )
+        assertTrue(
+            "Spaceless fullwidth （） must exact-hit ____",
+            BankMatcher.decideFromCandidates(ScreenParsedInput("HTTP默认端口是（）", emptyList()), listOf(blankBank)) is BankMatchDecision.ExactHit
+        )
+        assertTrue(
+            "Spaceless halfwidth () after CJK must exact-hit ____",
+            BankMatcher.decideFromCandidates(ScreenParsedInput("HTTP默认端口是()", emptyList()), listOf(blankBank)) is BankMatchDecision.ExactHit
+        )
+
+        val quoteBank = makeQuestion(
+            id = 31,
+            type = QuestionType.SHORT,
+            stem = "关于“TCP”协议的描述，What’s the default behavior?",
+            answer = listOf("可靠传输")
+        )
+        val ocrStraightQuotes = ScreenParsedInput("关于\"TCP\"协议的描述，What's the default behavior?", emptyList())
+        assertTrue(
+            "Curly quotes vs OCR straight quotes must exact-hit",
+            BankMatcher.decideFromCandidates(ocrStraightQuotes, listOf(quoteBank)) is BankMatchDecision.ExactHit
+        )
+    }
+
+    @Test
+    fun `symbol-only screen text does not bypass minimum searchable stem length`() {
+        val candidate = makeQuestion(
+            id = 32,
+            type = QuestionType.SHORT,
+            stem = "计算表达式 (a + b) 的值",
+            answer = listOf("x")
+        )
+        val decision = BankMatcher.decideFromCandidates(
+            ScreenParsedInput("()", emptyList()),
+            listOf(candidate)
+        )
+        assertTrue("Symbol-only screen input must return Miss, got $decision", decision is BankMatchDecision.Miss)
+    }
+
+    @Test
+    fun `legacy row without operator signature still exact-hits same operator text`() {
+        val current = makeQuestion(
+            id = 23,
+            type = QuestionType.SHORT,
+            stem = "当 x < 5 时条件是否成立？",
+            answer = listOf("成立")
+        )
+        val legacyRow = current.copy(
+            normalizedStem = current.normalizedStem.substringBefore('\uE000'),
+            stemHash = TextNormalizer.computeStemHash(current.normalizedStem)
+        )
+
+        val decision = BankMatcher.decideFromCandidates(
+            ScreenParsedInput("当 x < 5 时条件是否成立？", emptyList()),
+            listOf(legacyRow)
+        )
+
+        assertTrue("Legacy row should keep exact-hit scoring, got $decision", decision is BankMatchDecision.ExactHit)
+    }
+
+    @Test
+    fun `different operators inside same-order choice options never count as identical options`() {
+        val q = makeQuestion(
+            id = 22,
+            type = QuestionType.SINGLE,
+            stem = "选择符合条件的表达式",
+            options = listOf(BankOption("A", "x < 5"), BankOption("B", "x > 5")),
+            answer = listOf("A")
+        )
+        val screen = ScreenParsedInput(
+            stem = "选择符合条件的表达式",
+            options = listOf(BankOption("A", "x > 5"), BankOption("B", "x < 5"))
+        )
+
+        val decision = BankMatcher.decideFromCandidates(screen, listOf(q))
+
+        assertTrue("Changed option operators MUST route to Tier 2, got $decision", decision is BankMatchDecision.NeedsRag)
+        assertFalse((decision as BankMatchDecision.NeedsRag).candidates.first().optionsOrderSame)
+    }
+
+    @Test
     fun `generic short stem selects candidate by option overlap`() {
         val q1 = makeQuestion(
             id = 1,

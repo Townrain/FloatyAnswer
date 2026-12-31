@@ -34,6 +34,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,18 +45,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.bank.BankQuestion
 import com.hwb.aianswerer.bank.BankRepository
+import com.hwb.aianswerer.bank.QuestionType
 import com.hwb.aianswerer.bank.importer.BankImportRouter
+import com.hwb.aianswerer.bank.importer.DelimitedTableImporter
 import com.hwb.aianswerer.bank.importer.FieldMapping
 import com.hwb.aianswerer.bank.importer.ImportCommitResult
+import com.hwb.aianswerer.bank.importer.ImportFileTooLargeException
 import com.hwb.aianswerer.bank.importer.ImportPreview
 import com.hwb.aianswerer.bank.importer.LlmAssistedCleaner
+import com.hwb.aianswerer.bank.importer.NoValidQuestionsException
 import com.hwb.aianswerer.bank.importer.PlainTextQuizImporter
+import com.hwb.aianswerer.bank.importer.ShirohaJsonImporter
+import com.hwb.aianswerer.bank.importer.UnsupportedImportFormatException
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.config.BankMode
@@ -84,7 +93,10 @@ import java.io.InputStream
 fun BankImportPage(
     t: Th,
     onBack: () -> Unit,
-    onOpenBankDetail: (bankId: String) -> Unit
+    onOpenBankDetail: (bankId: String) -> Unit,
+    repositoryProvider: () -> BankRepository = { BankRepository.getInstance() },
+    initialImportFile: Pair<Uri, String>? = null,
+    streamOpener: ((Uri) -> InputStream)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -111,17 +123,28 @@ fun BankImportPage(
     var previewGeneration by remember { mutableIntStateOf(0) }
 
     fun openUriStream(uri: Uri): InputStream =
-        context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("无法打开所选文件，请重新选择")
+        streamOpener?.invoke(uri)
+            ?: context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException(context.getString(R.string.bank_import_open_file_failed))
 
-    fun runPreview(uri: Uri, fileName: String, override: FieldMapping?) {
+    fun runPreview(
+        uri: Uri,
+        fileName: String,
+        override: FieldMapping?,
+        keepMappingEditorOpen: Boolean = false
+    ) {
         val gen = ++previewGeneration
+        isParsing = true
+        if (!keepMappingEditorOpen) {
+            preview = null
+            showMappingEditor = false
+        }
+        mapping = override ?: FieldMapping()
+        errorMessage = null
+        commitResult = null
+        preparedQuestions = null
+        preparedFailedRows = 0
         scope.launch {
-            isParsing = true
-            errorMessage = null
-            commitResult = null
-            preparedQuestions = null
-            preparedFailedRows = 0
             try {
                 val p = withContext(Dispatchers.IO) {
                     BankImportRouter.preview(
@@ -136,20 +159,33 @@ fun BankImportPage(
                 if (bankName.isBlank() || override == null) {
                     bankName = p.suggestedBankName
                 }
-                showMappingEditor = p.needsManualMapping
+                showMappingEditor = if (keepMappingEditorOpen) true else p.needsManualMapping
             } catch (e: Exception) {
                 if (gen != previewGeneration) return@launch
                 preview = null
-                errorMessage = e.message ?: "文件解析失败"
+                errorMessage = importErrorMessage(context, e, R.string.bank_import_parse_failed)
             } finally {
                 if (gen == previewGeneration) isParsing = false
             }
         }
     }
 
+    LaunchedEffect(initialImportFile) {
+        val initial = initialImportFile ?: return@LaunchedEffect
+        selectedUri = initial.first
+        selectedFileName = initial.second
+        answerUri = null
+        answerFileName = ""
+        bankName = ""
+        runPreview(initial.first, initial.second, override = null, keepMappingEditorOpen = false)
+    }
+
     fun runDualTextPreview(qUri: Uri, qFileName: String, aUri: Uri) {
         val gen = ++previewGeneration
         isParsing = true
+        preview = null
+        mapping = FieldMapping()
+        showMappingEditor = false
         errorMessage = null
         commitResult = null
         preparedQuestions = null
@@ -169,7 +205,7 @@ fun BankImportPage(
                 preparedFailedRows = parsed.failedRows
                 preview = ImportPreview(
                     strategyId = PlainTextQuizImporter.id,
-                    strategyName = "纯文本双文件合并",
+                    strategyName = context.getString(R.string.bank_import_dual_text_strategy),
                     suggestedBankName = parsed.bankName,
                     detectedFields = emptyList(),
                     autoMapping = FieldMapping(stemField = "stem", answerField = "answer"),
@@ -177,7 +213,7 @@ fun BankImportPage(
                     sampleQuestions = parsed.questions.take(5),
                     totalEstimatedRows = parsed.questions.size,
                     warnings = if (parsed.questions.isEmpty()) {
-                        listOf("双文件合并未匹配到完整题目，请检查题号格式是否一致")
+                        listOf(context.getString(R.string.bank_import_dual_text_no_matches))
                     } else parsed.warnings
                 )
                 mapping = FieldMapping(stemField = "stem", answerField = "answer")
@@ -186,7 +222,10 @@ fun BankImportPage(
                 preview = null
                 preparedQuestions = null
                 preparedFailedRows = 0
-                errorMessage = "双文件合并失败：${e.message ?: "未知错误"}"
+                errorMessage = context.getString(
+                    R.string.bank_import_dual_text_failed,
+                    importErrorMessage(context, e)
+                )
             } finally {
                 if (gen == previewGeneration) isParsing = false
             }
@@ -237,12 +276,12 @@ fun BankImportPage(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(LocalIcons.ArrowBack, contentDescription = "返回", tint = t.ob, modifier = Modifier.size(16.dp))
+                    Icon(LocalIcons.ArrowBack, contentDescription = stringResource(R.string.bank_common_back), tint = t.ob, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("返回", style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold))
+                    Text(stringResource(R.string.bank_common_back), style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold))
                 }
                 Text(
-                    text = "导入本地题库",
+                    text = stringResource(R.string.bank_import_title),
                     style = DW.TitleMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 15.5.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -261,17 +300,17 @@ fun BankImportPage(
                 // ── Step 1: SAF File Picker ──
                 V19Card(t = t) {
                     Text(
-                        text = "1. 选择题库文件",
+                        text = stringResource(R.string.bank_import_step_choose_file),
                         style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "支持 Shiroha 标准 JSON、扁平 JSON / JSONL、CSV / TSV 表格，以及纯文本 .txt（支持尾部答案区、双文件合并与 AI 辅助清洗）。",
+                        text = stringResource(R.string.bank_import_supported_formats),
                         style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp, lineHeight = 16.sp)
                     )
                     Spacer(Modifier.height(10.dp))
                     V19ActionButton(
-                        text = if (selectedFileName.isBlank()) "从设备选择文件" else "重新选择文件",
+                        text = stringResource(if (selectedFileName.isBlank()) R.string.bank_import_choose_file else R.string.bank_import_reselect_file),
                         t = t,
                         primary = selectedFileName.isBlank(),
                         enabled = !isImporting && !isParsing && !isCleaningWithAi,
@@ -304,7 +343,18 @@ fun BankImportPage(
                                 modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             preview?.let { p ->
-                                V19MicroBadge(text = p.strategyName, t = t, tone = BadgeTone.OK)
+                                val strategyLabel = when (p.strategyId) {
+                                    ShirohaJsonImporter.id -> stringResource(R.string.bank_import_strategy_json)
+                                    DelimitedTableImporter.id -> stringResource(R.string.bank_import_strategy_table)
+                                    PlainTextQuizImporter.id -> if (p.strategyName == context.getString(R.string.bank_import_dual_text_strategy)) {
+                                        stringResource(R.string.bank_import_dual_text_strategy)
+                                    } else {
+                                        stringResource(R.string.bank_import_strategy_text)
+                                    }
+                                    "llm_assisted_cleaner" -> stringResource(R.string.bank_import_ai_clean_strategy)
+                                    else -> p.strategyName
+                                }
+                                V19MicroBadge(text = strategyLabel, t = t, tone = BadgeTone.OK)
                             }
                         }
                     }
@@ -329,12 +379,12 @@ fun BankImportPage(
                 ) {
                     V19Card(t = t, contentPadding = 12.dp) {
                         Text(
-                            text = "纯文本增强导入（可选）",
+                            text = stringResource(R.string.bank_import_text_tools_title),
                             style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
-                            text = "题目与答案分在两个文本文件时可附加答案文件合并；排版非常混乱时可先用主模型 AI 清洗再确认落库。",
+                            text = stringResource(R.string.bank_import_text_tools_description),
                             style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, lineHeight = 15.sp)
                         )
                         Spacer(Modifier.height(8.dp))
@@ -343,7 +393,7 @@ fun BankImportPage(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             V19ActionButton(
-                                text = if (answerFileName.isBlank()) "附加答案文件" else "更换答案文件",
+                                text = stringResource(if (answerFileName.isBlank()) R.string.bank_import_attach_answer_file else R.string.bank_import_replace_answer_file),
                                 t = t,
                                 enabled = !isImporting && !isParsing && !isCleaningWithAi,
                                 modifier = Modifier.weight(1f),
@@ -352,21 +402,21 @@ fun BankImportPage(
                                 }
                             )
                             V19ActionButton(
-                                text = if (isCleaningWithAi) "清洗中…" else "AI 辅助清洗",
+                                text = stringResource(if (isCleaningWithAi) R.string.bank_import_cleaning else R.string.bank_import_ai_clean),
                                 t = t,
                                 enabled = !isImporting && !isParsing && !isCleaningWithAi,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
                                     if (isCleaningWithAi || isImporting || isParsing) return@V19ActionButton
                                     if (!AppConfig.isApiConfigValid()) {
-                                        Toast.makeText(context, "请先在「模型」页配置可用的主模型", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, R.string.bank_import_configure_model_first, Toast.LENGTH_SHORT).show()
                                         return@V19ActionButton
                                     }
                                     val gen = ++previewGeneration
                                     isCleaningWithAi = true
                                     errorMessage = null
                                     commitResult = null
-                                    aiCleanProgressText = "正在切片读取文本…"
+                                    aiCleanProgressText = context.getString(R.string.bank_import_reading_text)
                                     scope.launch {
                                         try {
                                             val cleaned = withContext(Dispatchers.IO) {
@@ -379,7 +429,7 @@ fun BankImportPage(
                                                     onProgress = { done, total ->
                                                         scope.launch(Dispatchers.Main) {
                                                             if (gen == previewGeneration) {
-                                                                aiCleanProgressText = "AI 清洗中（第 $done / $total 段）…"
+                                                                aiCleanProgressText = context.getString(R.string.bank_import_cleaning_progress, done, total)
                                                             }
                                                         }
                                                     }
@@ -389,12 +439,12 @@ fun BankImportPage(
                                             preparedQuestions = cleaned.questions
                                             preparedFailedRows = cleaned.failedChunks
                                             val suggested = bankName.ifBlank {
-                                                BankImportRouter.stripExtension(selectedFileName).ifBlank { "AI 清洗题库" }
+                                                 BankImportRouter.stripExtension(selectedFileName).ifBlank { context.getString(R.string.bank_import_ai_bank_name) }
                                             }
                                             bankName = suggested
                                             preview = ImportPreview(
                                                 strategyId = "llm_assisted_cleaner",
-                                                strategyName = "AI 清洗预览",
+                                                strategyName = context.getString(R.string.bank_import_ai_clean_strategy),
                                                 suggestedBankName = suggested,
                                                 detectedFields = emptyList(),
                                                 autoMapping = FieldMapping(stemField = "stem", answerField = "answer"),
@@ -404,10 +454,10 @@ fun BankImportPage(
                                                 warnings = cleaned.warnings
                                             )
                                             mapping = FieldMapping(stemField = "stem", answerField = "answer")
-                                            Toast.makeText(context, "AI 清洗完成，提取 ${cleaned.questions.size} 题，请预览后导入", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, context.getString(R.string.bank_import_clean_complete, cleaned.questions.size), Toast.LENGTH_SHORT).show()
                                         } catch (e: Exception) {
                                             if (gen != previewGeneration) return@launch
-                                            errorMessage = "AI 清洗失败：${e.message ?: "未知错误"}"
+                    errorMessage = context.getString(R.string.bank_import_clean_failed, importErrorMessage(context, e))
                                         } finally {
                                             if (gen == previewGeneration) {
                                                 isCleaningWithAi = false
@@ -421,7 +471,7 @@ fun BankImportPage(
                         if (answerFileName.isNotBlank()) {
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = "已附加答案文件：$answerFileName",
+                                text = stringResource(R.string.bank_import_attached_answer_file, answerFileName),
                                 style = DW.LabelSmall.copy(color = t.ok, fontSize = 10.5.sp)
                             )
                         }
@@ -436,7 +486,7 @@ fun BankImportPage(
                 val currentPreview = preview
                 if (currentPreview != null) {
                     currentPreview.warnings.forEach { warn ->
-                        V19WarnBanner(text = warn, tone = BadgeTone.WARN, t = t)
+                        V19WarnBanner(text = localizeImportWarning(context, warn), tone = BadgeTone.WARN, t = t)
                     }
 
                     V19Card(t = t) {
@@ -446,11 +496,11 @@ fun BankImportPage(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "2. 题库信息与字段映射",
+                                text = stringResource(R.string.bank_import_step_bank_mapping),
                                 style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             )
                             V19MicroBadge(
-                                text = "预计 ${currentPreview.totalEstimatedRows} 条",
+                                text = stringResource(R.string.bank_import_estimated_rows, currentPreview.totalEstimatedRows),
                                 t = t,
                                 tone = BadgeTone.ACCENT
                             )
@@ -462,7 +512,7 @@ fun BankImportPage(
                                 bankName = it
                                 commitResult = null
                             },
-                            label = { Text("目标题库名称") },
+                            label = { Text(stringResource(R.string.bank_import_bank_name_label)) },
                             singleLine = true,
                             enabled = !isImporting && !isCleaningWithAi,
                             modifier = Modifier.fillMaxWidth()
@@ -475,9 +525,9 @@ fun BankImportPage(
                         ) {
                             Text(
                                 text = if (mapping.isComplete) {
-                                    "已自动匹配：题干(${mapping.stemField}) · 答案(${mapping.answerField ?: mapping.blankAnswersField})"
+                                    stringResource(R.string.bank_import_mapping_ready, mapping.stemField.orEmpty(), mapping.answerField ?: mapping.blankAnswersField.orEmpty())
                                 } else {
-                                    "未能自动识别全部必需字段，请手动指定题干与答案列"
+                                    stringResource(R.string.bank_import_mapping_incomplete)
                                 },
                                 style = DW.LabelSmall.copy(
                                     color = if (mapping.isComplete) t.ok else t.ac,
@@ -487,7 +537,7 @@ fun BankImportPage(
                             )
                             if (currentPreview.detectedFields.isNotEmpty()) {
                                 V19ActionButton(
-                                    text = if (showMappingEditor) "收起映射" else "调整映射",
+                                    text = stringResource(if (showMappingEditor) R.string.bank_import_hide_mapping else R.string.bank_import_edit_mapping),
                                     t = t,
                                     onClick = { showMappingEditor = !showMappingEditor }
                                 )
@@ -497,31 +547,43 @@ fun BankImportPage(
                         if (showMappingEditor && currentPreview.detectedFields.isNotEmpty()) {
                             Spacer(Modifier.height(10.dp))
                             FieldSelectorRow(
-                                label = "题干字段（必选）",
+                                label = stringResource(R.string.bank_import_stem_field_required),
                                 fields = currentPreview.detectedFields,
                                 selected = mapping.stemField,
                                 t = t,
                                 onSelect = { picked ->
-                                    val next = mapping.copy(stemField = picked)
+                                    val next = mapping.copy(
+                                        stemField = picked,
+                                        explicitOptionalFields = true
+                                    )
                                     mapping = next
-                                    selectedUri?.let { runPreview(it, selectedFileName, next) }
+                                    selectedUri?.let { runPreview(it, selectedFileName, next, keepMappingEditorOpen = true) }
                                 }
                             )
                             Spacer(Modifier.height(8.dp))
                             FieldSelectorRow(
-                                label = "答案字段（必选）",
+                                label = stringResource(
+                                    if (mapping.blankAnswersField.isNullOrBlank()) {
+                                        R.string.bank_import_answer_field_required
+                                    } else {
+                                        R.string.bank_import_answer_field_optional_alt
+                                    }
+                                ),
                                 fields = currentPreview.detectedFields,
                                 selected = mapping.answerField,
                                 t = t,
                                 onSelect = { picked ->
-                                    val next = mapping.copy(answerField = picked)
+                                    val next = mapping.copy(
+                                        answerField = if (mapping.answerField == picked) null else picked,
+                                        explicitOptionalFields = true
+                                    )
                                     mapping = next
-                                    selectedUri?.let { runPreview(it, selectedFileName, next) }
+                                    selectedUri?.let { runPreview(it, selectedFileName, next, keepMappingEditorOpen = true) }
                                 }
                             )
                             Spacer(Modifier.height(8.dp))
                             FieldSelectorRow(
-                                label = "选项字段（可选，若已自动识别 A-D 分列可留空）",
+                                label = stringResource(R.string.bank_import_options_field_optional),
                                 fields = currentPreview.detectedFields,
                                 selected = mapping.optionsField,
                                 t = t,
@@ -531,12 +593,12 @@ fun BankImportPage(
                                         explicitOptionalFields = true
                                     )
                                     mapping = next
-                                    selectedUri?.let { runPreview(it, selectedFileName, next) }
+                                    selectedUri?.let { runPreview(it, selectedFileName, next, keepMappingEditorOpen = true) }
                                 }
                             )
                             Spacer(Modifier.height(8.dp))
                             FieldSelectorRow(
-                                label = "解析字段（可选）",
+                                label = stringResource(R.string.bank_import_analysis_field_optional),
                                 fields = currentPreview.detectedFields,
                                 selected = mapping.analysisField,
                                 t = t,
@@ -546,7 +608,21 @@ fun BankImportPage(
                                         explicitOptionalFields = true
                                     )
                                     mapping = next
-                                    selectedUri?.let { runPreview(it, selectedFileName, next) }
+                                    selectedUri?.let { runPreview(it, selectedFileName, next, keepMappingEditorOpen = true) }
+                                }
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            BlankAnswersFieldSelector(
+                                fields = currentPreview.detectedFields,
+                                selected = mapping.blankAnswersField,
+                                t = t,
+                                onSelect = { selectedField ->
+                                    val next = mapping.copy(
+                                        blankAnswersField = selectedField,
+                                        explicitOptionalFields = true
+                                    )
+                                    mapping = next
+                                    selectedUri?.let { runPreview(it, selectedFileName, next, keepMappingEditorOpen = true) }
                                 }
                             )
                         }
@@ -556,7 +632,7 @@ fun BankImportPage(
                     if (currentPreview.sampleQuestions.isNotEmpty()) {
                         V19Card(t = t) {
                             Text(
-                                text = "3. 解析样例预览（前 ${currentPreview.sampleQuestions.size} 题）",
+                        text = stringResource(R.string.bank_import_step_sample_preview, currentPreview.sampleQuestions.size),
                                 style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                             )
                             Spacer(Modifier.height(8.dp))
@@ -576,7 +652,7 @@ fun BankImportPage(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 V19MicroBadge("#${idx + 1}", t)
-                                                V19MicroBadge(q.questionType.displayLabel, t, tone = BadgeTone.ACCENT)
+                                                V19MicroBadge(importQuestionTypeLabel(q.questionType), t, tone = BadgeTone.ACCENT)
                                             }
                                             Text(
                                                 text = q.stem,
@@ -593,7 +669,7 @@ fun BankImportPage(
                                                 )
                                             }
                                             Text(
-                                                text = "答案：${q.formatReferenceAnswer()}",
+                                                text = stringResource(R.string.bank_answer_label, q.formatReferenceAnswer()),
                                                 style = DW.LabelSmall.copy(color = t.ok, fontWeight = FontWeight.SemiBold)
                                             )
                                         }
@@ -608,9 +684,9 @@ fun BankImportPage(
                         if (isImporting) {
                             Text(
                                 text = if (progressTotal > 0) {
-                                    "正在分批写入数据库与全文索引 ($progressProcessed / $progressTotal)…"
+                                    stringResource(R.string.bank_import_writing_progress, progressProcessed, progressTotal)
                                 } else {
-                                    "正在解析并写入题库…"
+                                    stringResource(R.string.bank_import_writing)
                                 },
                                 style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold)
                             )
@@ -625,19 +701,23 @@ fun BankImportPage(
                                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = t.p)
                             }
                         } else {
-                            V19ActionButton(
-                                text = if (commitResult != null) "已完成本次导入" else "开始导入本地题库",
+                            val canStartImport = canStartBankImport(
+                                hasPreview = true,
+                                mappingComplete = mapping.isComplete,
+                                hasSelectedFile = selectedUri != null,
+                                estimatedRows = currentPreview.totalEstimatedRows,
+                                isParsing = isParsing,
+                                isImporting = isImporting,
+                                isCleaningWithAi = isCleaningWithAi,
+                                alreadyCompleted = commitResult != null
+                            )
+                            BankImportStartButton(
                                 t = t,
-                                primary = commitResult == null,
-                                enabled = commitResult == null &&
-                                    mapping.isComplete &&
-                                    selectedUri != null &&
-                                    !isCleaningWithAi &&
-                                    currentPreview.totalEstimatedRows > 0,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    if (isImporting || isCleaningWithAi || commitResult != null) return@V19ActionButton
-                                    val uri = selectedUri ?: return@V19ActionButton
+                                alreadyCompleted = commitResult != null,
+                                enabled = canStartImport,
+                                onStart = startImport@{
+                                    if (!canStartImport || isImporting || isParsing || isCleaningWithAi || commitResult != null) return@startImport
+                                    val uri = selectedUri ?: return@startImport
                                     val finalName = bankName.trim().ifBlank { currentPreview.suggestedBankName }
                                     val preParsed = preparedQuestions
                                     isImporting = true
@@ -647,7 +727,7 @@ fun BankImportPage(
                                     scope.launch {
                                         try {
                                             val result = withContext(Dispatchers.IO) {
-                                                val repo = BankRepository.getInstance()
+                                                val repo = repositoryProvider()
                                                 if (preParsed != null) {
                                                     BankImportRouter.commitPreparedQuestions(
                                                         repository = repo,
@@ -685,11 +765,11 @@ fun BankImportPage(
                                             commitResult = result
                                             Toast.makeText(
                                                 context,
-                                                "导入完成：新增 ${result.imported} 题",
+                                                context.getString(R.string.bank_import_toast_complete, result.imported),
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         } catch (e: Exception) {
-                                            errorMessage = "导入失败：${e.message ?: "未知错误"}"
+                errorMessage = context.getString(R.string.bank_import_failed, importErrorMessage(context, e))
                                         } finally {
                                             isImporting = false
                                         }
@@ -705,17 +785,17 @@ fun BankImportPage(
                 if (result != null) {
                     V19Card(t = t) {
                         Text(
-                            text = "导入完成：${result.bank.name}",
+                            text = stringResource(R.string.bank_import_complete_bank, result.bank.name),
                             style = DW.TitleMedium.copy(color = t.ok, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "成功写入 ${result.imported} 题 · 跳过重复 ${result.skippedDuplicates} 题 · 解析失败 ${result.failedRows} 行",
+                            text = stringResource(R.string.bank_import_result_summary, result.imported, result.skippedDuplicates, result.failedRows),
                             style = DW.BodySmall.copy(color = t.ob)
                         )
                         Spacer(Modifier.height(10.dp))
                         V19ActionButton(
-                            text = "查看该题库",
+                            text = stringResource(R.string.bank_import_view_bank),
                             t = t,
                             primary = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -727,6 +807,33 @@ fun BankImportPage(
         }
     }
 }
+
+@Composable
+internal fun BlankAnswersFieldSelector(
+    fields: List<String>,
+    selected: String?,
+    t: Th,
+    onSelect: (String?) -> Unit
+) {
+    FieldSelectorRow(
+        label = stringResource(R.string.bank_import_blank_answers_field_optional),
+        fields = fields,
+        selected = selected,
+        t = t,
+        onSelect = { picked -> onSelect(if (selected == picked) null else picked) }
+    )
+}
+
+@Composable
+private fun importQuestionTypeLabel(type: QuestionType): String = stringResource(
+    when (type) {
+        QuestionType.SINGLE -> R.string.bank_question_type_single
+        QuestionType.MULTIPLE -> R.string.bank_question_type_multiple
+        QuestionType.JUDGE -> R.string.bank_question_type_judge
+        QuestionType.BLANK -> R.string.bank_question_type_blank
+        QuestionType.SHORT -> R.string.bank_question_type_short
+    }
+)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -771,4 +878,79 @@ private fun queryDisplayName(context: Context, uri: Uri): String {
         }
     }
     return uri.lastPathSegment?.substringAfterLast('/')?.ifBlank { "question_bank.json" } ?: "question_bank.json"
+}
+
+private fun importErrorMessage(context: Context, error: Exception, fallbackResId: Int = R.string.bank_import_unknown_error): String =
+    when (error) {
+        is ImportFileTooLargeException -> context.getString(R.string.bank_import_file_too_large)
+        is UnsupportedImportFormatException -> context.getString(R.string.bank_import_unsupported_format)
+        is NoValidQuestionsException -> context.getString(R.string.bank_import_no_valid_questions, error.failedRows)
+        else -> error.message?.trim()?.takeIf { it.isNotEmpty() } ?: context.getString(fallbackResId)
+    }
+
+private fun localizeImportWarning(context: Context, warning: String): String = when {
+    warning == context.getString(R.string.bank_import_dual_text_no_matches) -> warning
+    warning == "未检测到表头行" -> context.getString(R.string.bank_import_warning_no_header)
+    warning.startsWith("已自动按 ") && warning.endsWith(" 编码解析") -> {
+        val charset = warning.removePrefix("已自动按 ").removeSuffix(" 编码解析")
+        context.getString(R.string.bank_import_warning_encoding_fallback, charset)
+    }
+    warning == "检测到多题库数组结构，已自动合并题目至当前目标题库" ->
+        context.getString(R.string.bank_import_warning_multiple_banks)
+    warning == "文件内容为空" -> context.getString(R.string.bank_import_warning_empty_file)
+    warning == "JSON 语法无效，无法解析题目列表" -> context.getString(R.string.bank_import_warning_invalid_json)
+    warning.startsWith("规则解析未识别到完整题目") ->
+        context.getString(R.string.bank_import_warning_plain_text_not_recognized)
+    warning == "输入文本为空" -> context.getString(R.string.bank_import_warning_ai_empty)
+    warning.startsWith("文本超出单次清洗上限") ->
+        context.getString(R.string.bank_import_warning_ai_truncated)
+    warning.startsWith("第 ") && warning.endsWith(" 段未返回有效 JSON") -> {
+        val chunk = warning.removePrefix("第 ").removeSuffix(" 段未返回有效 JSON")
+        context.getString(R.string.bank_import_warning_ai_invalid_chunk, chunk)
+    }
+    warning.startsWith("第 ") && warning.contains(" 段清洗失败：") -> {
+        val chunk = warning.removePrefix("第 ").substringBefore(" 段清洗失败：")
+        context.getString(R.string.bank_import_warning_ai_chunk_failed, chunk)
+    }
+    warning.startsWith("有 ") && warning.contains(" 行的填空答案 JSON 格式无效") -> {
+        val count = warning.removePrefix("有 ").substringBefore(' ').toIntOrNull() ?: 1
+        context.getString(R.string.bank_import_warning_malformed_blank_json, count)
+    }
+    else -> context.getString(R.string.bank_import_warning_generic)
+}
+
+internal fun canStartBankImport(
+    hasPreview: Boolean,
+    mappingComplete: Boolean,
+    hasSelectedFile: Boolean,
+    estimatedRows: Int,
+    isParsing: Boolean,
+    isImporting: Boolean,
+    isCleaningWithAi: Boolean,
+    alreadyCompleted: Boolean
+): Boolean = hasPreview &&
+    mappingComplete &&
+    hasSelectedFile &&
+    estimatedRows > 0 &&
+    !isParsing &&
+    !isImporting &&
+    !isCleaningWithAi &&
+    !alreadyCompleted
+
+@Composable
+internal fun BankImportStartButton(
+    t: Th,
+    alreadyCompleted: Boolean,
+    enabled: Boolean,
+    onStart: () -> Unit
+) {
+    val canInvoke = enabled && !alreadyCompleted
+    V19ActionButton(
+        text = stringResource(if (alreadyCompleted) R.string.bank_import_already_completed else R.string.bank_import_start),
+        t = t,
+        primary = !alreadyCompleted,
+        enabled = canInvoke,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { if (canInvoke) onStart() }
+    )
 }

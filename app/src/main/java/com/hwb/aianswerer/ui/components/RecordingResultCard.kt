@@ -55,6 +55,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.R
+import com.hwb.aianswerer.bank.AnswerSource
 import com.hwb.aianswerer.models.FollowUpTurn
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
@@ -228,7 +229,7 @@ internal fun RecordingResultCard(
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
-                                                text = badge,
+                                                text = localizeBankSourceBadge(badge),
                                                 style = DW.LabelSmall.copy(
                                                     color = t.ok,
                                                     fontWeight = FontWeight.SemiBold,
@@ -242,7 +243,7 @@ internal fun RecordingResultCard(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    if (onSaveToLocalBank != null && !isProcessing && !isRetryingWithMainModel && badge != "题库精确") {
+                                    if (onSaveToLocalBank != null && !isProcessing && !isRetryingWithMainModel && badge != AnswerSource.LOCAL_BANK_EXACT.badgeLabel) {
                                         val isSaved = slotNum in savedQuestionNums
                                         Bouncy(onClick = { onSaveToLocalBank(slotNum) }) {
                                             Box(
@@ -256,7 +257,10 @@ internal fun RecordingResultCard(
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Text(
-                                                    text = if (isSaved) "已存题库" else "存题库",
+                                                    text = stringResource(
+                                                        if (isSaved) R.string.bank_overlay_saved_label
+                                                        else R.string.bank_overlay_save_action
+                                                    ),
                                                     style = DW.LabelSmall.copy(
                                                         color = if (isSaved) t.ok else t.p,
                                                         fontWeight = FontWeight.SemiBold,
@@ -439,7 +443,7 @@ internal fun RecordingResultCard(
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "主模型重答失败：$retryError",
+                                text = stringResource(R.string.bank_overlay_retry_failed, retryError),
                                 style = DW.LabelSmall.copy(color = Color(0xFFFF3B30))
                             )
                         }
@@ -462,7 +466,7 @@ internal fun RecordingResultCard(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "主模型重答中…",
+                                text = stringResource(R.string.bank_overlay_retrying_main_model),
                                 style = DW.LabelMedium.copy(
                                     color = t.ac,
                                     fontWeight = FontWeight.SemiBold
@@ -485,7 +489,7 @@ internal fun RecordingResultCard(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "改用主模型重答",
+                                            text = stringResource(R.string.bank_overlay_retry_main_model),
                                             style = DW.LabelMedium.copy(
                                                 color = t.ac,
                                                 fontWeight = FontWeight.SemiBold

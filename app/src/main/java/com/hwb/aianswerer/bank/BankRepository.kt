@@ -182,6 +182,51 @@ class BankRepository(
                 var countInBatch = 0
                 while (countInBatch < effectiveBatch && iterator.hasNext()) {
                     val q = iterator.next()
+                    val existingBlankQuestions = if (q.questionType == QuestionType.BLANK && q.blankAnswers.isNotEmpty()) {
+                        findBlankQuestionsWithSamePrimaryContent(db, bankId, q)
+                    } else {
+                        emptyList()
+                    }
+                    if (existingBlankQuestions.isNotEmpty()) {
+                        val canonical = existingBlankQuestions.first()
+                        val mergedBlankAnswers = existingBlankQuestions
+                            .drop(1)
+                            .fold(blankAnswerGroupsOf(canonical)) { merged, existing ->
+                                mergeBlankAnswers(merged, blankAnswerGroupsOf(existing))
+                            }
+                            .let { mergeBlankAnswers(it, q.blankAnswers) }
+                        if (mergedBlankAnswers != canonical.blankAnswers || existingBlankQuestions.size > 1) {
+                            val mergedHash = TextNormalizer.computeContentHash(
+                                normalizedStem = canonical.normalizedStem,
+                                options = canonical.options,
+                                answer = emptyList(),
+                                blankAnswers = mergedBlankAnswers
+                            )
+                            existingBlankQuestions.drop(1).forEach { duplicate ->
+                                db.delete(BankDatabaseHelper.TABLE_QUESTIONS_FTS, "docid = ?", arrayOf(duplicate.id.toString()))
+                                db.delete(
+                                    BankDatabaseHelper.TABLE_QUESTIONS,
+                                    "id = ? AND bank_id = ?",
+                                    arrayOf(duplicate.id.toString(), bankId)
+                                )
+                            }
+                            val mergedValues = ContentValues().apply {
+                                put("blank_answers_json", BankJsonCodec.serializeBlankAnswers(mergedBlankAnswers))
+                                put("answer_json", BankJsonCodec.serializeStringList(mergedBlankAnswers.mapNotNull { it.firstOrNull() }))
+                                put("content_hash", mergedHash)
+                            }
+                            db.update(
+                                BankDatabaseHelper.TABLE_QUESTIONS,
+                                mergedValues,
+                                "id = ? AND bank_id = ?",
+                                arrayOf(canonical.id.toString(), bankId)
+                            )
+                        }
+                        skipped++
+                        countInBatch++
+                        processed++
+                        continue
+                    }
                     val qValues = ContentValues().apply {
                         put("bank_id", bankId)
                         put("question_type", q.questionType.wireValue)
@@ -226,6 +271,78 @@ class BankRepository(
         refreshBankQuestionCount(db, bankId)
         notifyMutation()
         return BatchInsertStats(inserted = inserted, skippedDuplicates = skipped)
+    }
+
+    private fun findBlankQuestionsWithSamePrimaryContent(
+        db: SQLiteDatabase,
+        bankId: String,
+        incoming: BankQuestion
+    ): List<BankQuestion> {
+        val incomingGroups = blankAnswerGroupsOf(incoming)
+        if (incomingGroups.isEmpty()) return emptyList()
+        val incomingBaseHash = TextNormalizer.computeContentHash(
+            normalizedStem = incoming.normalizedStem,
+            options = incoming.options,
+            answer = emptyList()
+        )
+        val matches = mutableListOf<BankQuestion>()
+        db.rawQuery(
+            "SELECT $QUESTION_COLUMNS FROM ${BankDatabaseHelper.TABLE_QUESTIONS} " +
+                "WHERE bank_id = ? AND stem_hash = ? AND question_type = ? ORDER BY id",
+            arrayOf(bankId, incoming.stemHash, QuestionType.BLANK.wireValue)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val existing = cursor.toBankQuestion()
+                val existingBaseHash = TextNormalizer.computeContentHash(
+                    normalizedStem = existing.normalizedStem,
+                    options = existing.options,
+                    answer = emptyList()
+                )
+                val existingGroups = blankAnswerGroupsOf(existing)
+                if (existingBaseHash == incomingBaseHash && blankGroupsOverlap(existingGroups, incomingGroups)) {
+                    matches += existing
+                }
+            }
+        }
+        return matches
+    }
+
+    private fun blankAnswerGroupsOf(question: BankQuestion): List<List<String>> =
+        question.blankAnswers.ifEmpty { question.answer.map { listOf(it) } }
+
+    private fun blankGroupsOverlap(
+        existing: List<List<String>>,
+        incoming: List<List<String>>
+    ): Boolean {
+        if (existing.isEmpty() || existing.size != incoming.size) return false
+        return existing.indices.all { index ->
+            val existingSet = existing[index].mapNotNull(::canonicalBlankAnswer).toSet()
+            val incomingSet = incoming[index].mapNotNull(::canonicalBlankAnswer)
+            existingSet.isNotEmpty() && incomingSet.any { it in existingSet }
+        }
+    }
+
+    private fun canonicalBlankAnswer(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        return TextNormalizer.normalizeOptionText(trimmed).ifEmpty { trimmed.lowercase() }
+    }
+
+    private fun mergeBlankAnswers(
+        existing: List<List<String>>,
+        incoming: List<List<String>>
+    ): List<List<String>> {
+        return (0 until maxOf(existing.size, incoming.size)).map { index ->
+            val merged = LinkedHashMap<String, String>()
+            (existing.getOrNull(index).orEmpty() + incoming.getOrNull(index).orEmpty()).forEach { answer ->
+                val trimmed = answer.trim()
+                if (trimmed.isNotEmpty()) {
+                    val canonical = TextNormalizer.normalizeOptionText(trimmed).ifEmpty { trimmed.lowercase() }
+                    merged.putIfAbsent(canonical, trimmed)
+                }
+            }
+            merged.values.toList()
+        }
     }
 
     fun deleteQuestion(bankId: String, questionId: Long) {

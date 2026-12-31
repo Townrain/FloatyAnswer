@@ -27,7 +27,12 @@ enum class QuestionType(val wireValue: String, val displayLabel: String) {
     }
 
     companion object {
-        fun fromRaw(raw: String?, options: List<BankOption> = emptyList(), answers: List<String> = emptyList()): QuestionType {
+        fun fromRaw(
+            raw: String?,
+            options: List<BankOption> = emptyList(),
+            answers: List<String> = emptyList(),
+            blankAnswers: List<List<String>> = emptyList()
+        ): QuestionType {
             val norm = raw?.trim()?.lowercase().orEmpty()
             return when {
                 norm in setOf("single", "single_choice", "singlechoice", "radio") ||
@@ -40,11 +45,15 @@ enum class QuestionType(val wireValue: String, val displayLabel: String) {
                     norm.contains("填空") -> BLANK
                 norm in setOf("short", "essay", "qa", "subjective", "open", "brief") ||
                     norm.contains("简答") || norm.contains("问答") || norm.contains("论述") -> SHORT
-                else -> inferType(options, answers)
+                else -> inferType(options, answers, blankAnswers)
             }
         }
 
-        private fun inferType(options: List<BankOption>, answers: List<String>): QuestionType {
+        private fun inferType(
+            options: List<BankOption>,
+            answers: List<String>,
+            blankAnswers: List<List<String>>
+        ): QuestionType {
             if (options.size >= 2) {
                 val letterCount = answers.sumOf { ans ->
                     val compact = ans.trim().uppercase().replace(Regex("""[\s,，、;；/|&+]+"""), "")
@@ -52,6 +61,7 @@ enum class QuestionType(val wireValue: String, val displayLabel: String) {
                 }
                 return if (letterCount > 1 || answers.size > 1) MULTIPLE else SINGLE
             }
+            if (blankAnswers.any { group -> group.any(String::isNotBlank) }) return BLANK
             val single = answers.firstOrNull()?.trim()?.lowercase().orEmpty()
             if (single in setOf("对", "错", "正确", "错误", "是", "否", "true", "false", "t", "f", "√", "×", "✓", "✗")) {
                 return JUDGE

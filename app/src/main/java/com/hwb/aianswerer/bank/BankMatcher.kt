@@ -27,7 +27,7 @@ class BankMatcher(
 
         val parsed = TextNormalizer.splitScreenInput(rawScreenText)
         val normStem = TextNormalizer.normalizeStem(parsed.stem)
-        if (normStem.length < MIN_NORMALIZED_STEM_LEN) return BankMatchDecision.Miss
+        if (TextNormalizer.normalizedTextLength(normStem) < MIN_NORMALIZED_STEM_LEN) return BankMatchDecision.Miss
 
         val candidateMap = LinkedHashMap<Long, BankQuestion>()
 
@@ -40,7 +40,7 @@ class BankMatcher(
 
         // 若未精确命中、命中通用短题干，或同题干题目数触发 Stage 0 上限，继续 FTS4 模糊/选项联合召回
         val needFts = candidateMap.isEmpty() ||
-            normStem.length <= GENERIC_SHORT_STEM_LEN ||
+            TextNormalizer.normalizedTextLength(normStem) <= GENERIC_SHORT_STEM_LEN ||
             stage0Hits.size >= STAGE0_LIMIT
         if (needFts) {
             val queryTokens = TextNormalizer.selectQueryTokens(normStem, maxTokens = MAX_QUERY_TOKENS)
@@ -90,7 +90,7 @@ class BankMatcher(
             candidateThreshold: Double = BankConfig.DEFAULT_CANDIDATE_THRESHOLD
         ): BankMatchDecision {
             val normScreenStem = TextNormalizer.normalizeStem(screenParsed.stem)
-            if (normScreenStem.length < MIN_NORMALIZED_STEM_LEN || candidates.isEmpty()) {
+            if (TextNormalizer.normalizedTextLength(normScreenStem) < MIN_NORMALIZED_STEM_LEN || candidates.isEmpty()) {
                 return BankMatchDecision.Miss
             }
 
@@ -119,7 +119,7 @@ class BankMatcher(
             }
 
             // 通用短题干（如“下列说法正确的是”）若选项完全不重叠，不得误判命中
-            if (normScreenStem.length <= GENERIC_SHORT_STEM_LEN &&
+            if (TextNormalizer.normalizedTextLength(normScreenStem) <= GENERIC_SHORT_STEM_LEN &&
                 best.question.questionType.isChoice &&
                 normScreenOptions.size >= 2 &&
                 best.question.options.size >= 2 &&
@@ -152,7 +152,7 @@ class BankMatcher(
             }
 
             val reason = when {
-                best.hasPolarityOrNumberMismatch -> "题干存在否定词或数字差异"
+                best.hasPolarityOrNumberMismatch -> "题干存在否定词、数字或符号差异"
                 best.question.questionType.isChoice && !best.optionsOrderSame -> "选择题选项顺序或内容存在差异"
                 hasConflictingTie -> "存在多条同分候选答案"
                 else -> "题干模糊匹配"
@@ -169,21 +169,27 @@ class BankMatcher(
             normScreenOptions: List<Pair<String, String>>,
             candidate: BankQuestion
         ): MatchCandidate {
-            val candStem = candidate.normalizedStem
-            val diceScore = if (normScreenStem == candStem) {
+            // Re-normalize the raw stem at comparison time so rows persisted before the
+            // operator-signature suffix was introduced retain exact-match scoring.
+            val candStem = TextNormalizer.normalizeStem(candidate.stem)
+            val screenText = TextNormalizer.searchableText(normScreenStem)
+            val candText = TextNormalizer.searchableText(candStem)
+            val diceScore = if (screenText == candText) {
                 1.0
             } else {
                 diceSimilarity(screenBigrams, TextNormalizer.extractBigramSet(candStem))
             }
-            val editScore = if (normScreenStem == candStem) {
+            val editScore = if (screenText == candText) {
                 1.0
-            } else if (normScreenStem.length <= MAX_LEVENSHTEIN_LEN && candStem.length <= MAX_LEVENSHTEIN_LEN) {
-                levenshteinSimilarity(normScreenStem, candStem)
+            } else if (screenText.length <= MAX_LEVENSHTEIN_LEN && candText.length <= MAX_LEVENSHTEIN_LEN) {
+                levenshteinSimilarity(screenText, candText)
             } else {
                 diceScore
             }
             val stemScore = 0.65 * diceScore + 0.35 * editScore
-            val polarityMismatch = TextNormalizer.hasPolarityOrNumberDifference(normScreenStem, candStem)
+            // Similarity tokens omit operators, so keep an independent guard before Tier 1.
+            val polarityMismatch = TextNormalizer.hasPolarityOrNumberDifference(normScreenStem, candStem) ||
+                TextNormalizer.hasSemanticSymbolDifference(normScreenStem, candStem)
 
             var optionOverlap = 0.0
             var optionsOrderSame = false
@@ -202,7 +208,7 @@ class BankMatcher(
                 normScreenOptions.size >= 2 &&
                 candidate.options.size >= 2
             ) {
-                if (normScreenStem.length <= GENERIC_SHORT_STEM_LEN) {
+                if (TextNormalizer.normalizedTextLength(normScreenStem) <= GENERIC_SHORT_STEM_LEN) {
                     0.40 * stemScore + 0.60 * optionOverlap
                 } else {
                     0.75 * stemScore + 0.25 * optionOverlap
@@ -248,18 +254,25 @@ class BankMatcher(
             val candByKey = candOpts.associate { it.first to it.second }
             for ((key, sText) in screenOpts) {
                 val cText = candByKey[key] ?: return false
-                if (TextNormalizer.hasPolarityOrNumberDifference(sText, cText)) return false
+                if (TextNormalizer.hasPolarityOrNumberDifference(sText, cText) ||
+                    TextNormalizer.hasSemanticSymbolDifference(sText, cText)
+                ) return false
                 if (textSimilarity(sText, cText) < OPTION_EXACT_SIMILARITY) return false
             }
             return true
         }
 
         internal fun textSimilarity(a: String, b: String): Double {
-            if (a == b) return 1.0
-            if (a.isEmpty() || b.isEmpty()) return 0.0
-            val dice = diceSimilarity(TextNormalizer.extractBigramSet(a), TextNormalizer.extractBigramSet(b))
-            val edit = if (a.length <= MAX_LEVENSHTEIN_LEN && b.length <= MAX_LEVENSHTEIN_LEN) {
-                levenshteinSimilarity(a, b)
+            val cleanA = TextNormalizer.searchableText(a)
+            val cleanB = TextNormalizer.searchableText(b)
+            if (cleanA.isEmpty() && cleanB.isEmpty()) {
+                return if (a == b) 1.0 else 0.0
+            }
+            if (cleanA == cleanB) return 1.0
+            if (cleanA.isEmpty() || cleanB.isEmpty()) return 0.0
+            val dice = diceSimilarity(TextNormalizer.extractBigramSet(cleanA), TextNormalizer.extractBigramSet(cleanB))
+            val edit = if (cleanA.length <= MAX_LEVENSHTEIN_LEN && cleanB.length <= MAX_LEVENSHTEIN_LEN) {
+                levenshteinSimilarity(cleanA, cleanB)
             } else {
                 dice
             }

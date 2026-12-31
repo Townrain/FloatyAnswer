@@ -1,17 +1,22 @@
 package com.hwb.aianswerer.bank.importer
 
+import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import com.hwb.aianswerer.bank.BankOption
 import com.hwb.aianswerer.bank.BankQuestion
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.io.StringReader
 import java.nio.charset.Charset
 
 /**
  * 流式 CSV / TSV 题库导入策略（RFC 4180 完整引号状态机，支持单元格内换行、双引号转义、UTF-8 BOM 与 GBK 自动回退）。
  */
 object DelimitedTableImporter : BankImportStrategy {
+
+    private class MalformedBlankAnswersJsonException : IllegalArgumentException()
 
     override val id: String = "delimited_table"
     override val name: String = "CSV / TSV 表格题库"
@@ -41,7 +46,7 @@ object DelimitedTableImporter : BankImportStrategy {
         var totalDataRows = 0
 
         openStream().use { raw ->
-            streamCsvRecords(raw, charset, delimiter) { record ->
+            streamCsvRecords(BoundedImportInputStream(raw), charset, delimiter) { record ->
                 if (record.all { it.isBlank() }) return@streamCsvRecords
                 if (headers.isEmpty()) {
                     headers = record.mapIndexed { idx, col ->
@@ -59,16 +64,24 @@ object DelimitedTableImporter : BankImportStrategy {
         val colIndex = headers.withIndex().associate { (idx, name) -> name to idx }
 
         val sampleQuestions = mutableListOf<BankQuestion>()
+        var malformedBlankAnswersRows = 0
         if (effectiveMapping.isComplete) {
             for (row in sampleRows) {
                 if (sampleQuestions.size >= 5) break
-                parseRow("preview", row, colIndex, effectiveMapping)?.let { sampleQuestions.add(it) }
+                try {
+                    parseRow("preview", row, colIndex, effectiveMapping)?.let { sampleQuestions.add(it) }
+                } catch (_: MalformedBlankAnswersJsonException) {
+                    malformedBlankAnswersRows++
+                }
             }
         }
 
         val warnings = mutableListOf<String>()
         if (headers.isEmpty()) warnings.add("未检测到表头行")
         if (charset != Charsets.UTF_8) warnings.add("已自动按 ${charset.name()} 编码解析")
+        if (malformedBlankAnswersRows > 0) {
+            warnings.add("有 $malformedBlankAnswersRows 行的填空答案 JSON 格式无效，样例预览已跳过")
+        }
 
         return ImportPreview(
             strategyId = id,
@@ -99,7 +112,7 @@ object DelimitedTableImporter : BankImportStrategy {
         var failedRows = 0
 
         openStream().use { raw ->
-            streamCsvRecords(raw, charset, delimiter) { record ->
+            streamCsvRecords(BoundedImportInputStream(raw), charset, delimiter) { record ->
                 if (record.all { it.isBlank() }) return@streamCsvRecords
                 if (headers.isEmpty()) {
                     headers = record.mapIndexed { idx, col ->
@@ -153,6 +166,7 @@ object DelimitedTableImporter : BankImportStrategy {
 
         val rawType = cell(mapping.typeField).ifEmpty { null }
         val answerRaw = cell(mapping.answerField)
+        val blankAnswers = parseBlankAnswers(cell(mapping.blankAnswersField))
         val analysis = cell(mapping.analysisField)
         val category = cell(mapping.categoryField)
 
@@ -180,9 +194,108 @@ object DelimitedTableImporter : BankImportStrategy {
             rawType = rawType,
             options = options,
             rawAnswers = rawAnswers,
+            blankAnswers = blankAnswers,
             analysis = analysis,
             category = category
         )
+    }
+
+    /**
+     * Parse the dedicated blank-answer cell. JSON arrays follow the Shiroha shape where each
+     * outer item is one blank and nested values list accepted alternatives. Plain text uses
+     * semicolons to separate blanks and pipes to separate accepted alternatives.
+     */
+    private fun parseBlankAnswers(raw: String): List<List<String>> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return emptyList()
+
+        val looksLikeJson = trimmed.startsWith("[") || trimmed.startsWith("{")
+        if (looksLikeJson) {
+            return try {
+                parseStrictBlankAnswersJson(trimmed)
+            } catch (_: Exception) {
+                throw MalformedBlankAnswersJsonException()
+            }
+        }
+
+        return trimmed.split(Regex("[;；]"))
+            .map { group -> splitBlankAlternatives(group) }
+            .map { alternatives -> alternatives.map(String::trim).filter(String::isNotEmpty) }
+            .filter { it.isNotEmpty() }
+    }
+
+    private fun parseStrictBlankAnswersJson(json: String): List<List<String>> {
+        val reader = JsonReader(StringReader(json)).apply { isLenient = false }
+        val groups = mutableListOf<List<String>>()
+        reader.use {
+            it.beginArray()
+            while (it.hasNext()) {
+                val values = when (it.peek()) {
+                    JsonToken.BEGIN_ARRAY -> {
+                        val nested = mutableListOf<String>()
+                        it.beginArray()
+                        while (it.hasNext()) {
+                            when (it.peek()) {
+                                JsonToken.STRING, JsonToken.NUMBER -> nested.add(it.nextString())
+                                JsonToken.BOOLEAN -> nested.add(it.nextBoolean().toString())
+                                JsonToken.NULL -> it.nextNull()
+                                else -> throw IllegalArgumentException("Unsupported blank answer value")
+                            }
+                        }
+                        it.endArray()
+                        nested
+                    }
+                    JsonToken.STRING, JsonToken.NUMBER -> listOf(it.nextString())
+                    JsonToken.BOOLEAN -> listOf(it.nextBoolean().toString())
+                    JsonToken.NULL -> {
+                        it.nextNull()
+                        emptyList()
+                    }
+                    else -> throw IllegalArgumentException("Unsupported blank answer group")
+                }
+                values.flatMap(::splitBlankAlternatives)
+                    .map(String::trim)
+                    .filter(String::isNotEmpty)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let(groups::add)
+            }
+            it.endArray()
+            check(it.peek() == JsonToken.END_DOCUMENT) { "Trailing JSON content" }
+        }
+        return groups
+    }
+
+    private fun splitBlankAlternatives(value: String): List<String> = value.split('|')
+
+    /** Limits the complete CSV/TSV pass while keeping records streamed to the parser. */
+    private class BoundedImportInputStream(
+        private val source: InputStream
+    ) : InputStream() {
+        private var bytesRead = 0
+
+        override fun read(): Int {
+            if (bytesRead == BankImportRouter.MAX_IMPORT_FILE_BYTES) {
+                val overflow = source.read()
+                if (overflow < 0) return -1
+                throw ImportFileTooLargeException()
+            }
+            val value = source.read()
+            if (value >= 0) bytesRead++
+            return value
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (length == 0) return 0
+            val remaining = BankImportRouter.MAX_IMPORT_FILE_BYTES - bytesRead
+            val allowed = minOf(length, remaining + 1)
+            val count = source.read(buffer, offset, allowed)
+            if (count < 0) return -1
+            if (count > remaining) throw ImportFileTooLargeException()
+            bytesRead += count
+            return count
+        }
+
+        override fun close() = source.close()
     }
 
     private fun probeCharsetAndDelimiter(input: InputStream, fileName: String): Pair<Charset, Char> {

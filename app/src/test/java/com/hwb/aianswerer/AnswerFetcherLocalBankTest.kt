@@ -32,12 +32,18 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AnswerFetcherLocalBankTest {
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+    }
 
     @After
     fun tearDown() {
@@ -219,6 +225,195 @@ class AnswerFetcherLocalBankTest {
 
         val answers = (result as AnswerResult.Success).answers
         assertEquals(2, answers.size)
+        coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `multi-question sequential offline misses report local bank miss`() {
+        mockkObject(AppConfig)
+        mockkObject(OpenAIClient)
+        every { AppConfig.getQuestionTypes() } returns setOf("选择题")
+        every { AppConfig.isParallelModeEnabled() } returns false
+        coEvery { OpenAIClient.isNetworkAvailable() } returns true
+
+        val pipeline = mockk<CapturePipeline>(relaxed = true)
+        val callbacks = mockk<AnswerFetcherCallbacks>(relaxed = true)
+        val fetcher = AnswerFetcher(
+            pipeline = pipeline,
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            callbacks = callbacks,
+            localBankLookup = fakeLookup(BankMode.OFFLINE_ONLY) {
+                LocalBankLookupResult.OfflineMiss("本地题库未命中高置信度原题")
+            }
+        )
+        val vision = VisionFilterResult(
+            hasQuestions = true,
+            questionTypes = listOf("选择题"),
+            questions = listOf(SeparatedQuestion(1, "Q1", ""), SeparatedQuestion(2, "Q2", ""))
+        )
+
+        var result: AnswerResult? = null
+        val latch = CountDownLatch(1)
+        fetcher.fetchAnswer("", vision) { result = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+
+        assertTrue(result is AnswerResult.Error)
+        assertEquals("本地题库未命中（高置信度原题）", (result as AnswerResult.Error).message)
+        coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `multi-question parallel offline misses report local bank miss`() {
+        mockkObject(AppConfig)
+        mockkObject(OpenAIClient)
+        every { AppConfig.getQuestionTypes() } returns setOf("选择题")
+        every { AppConfig.isParallelModeEnabled() } returns true
+        every { AppConfig.getMaxConcurrency() } returns 3
+        coEvery { OpenAIClient.isNetworkAvailable() } returns true
+
+        val pipeline = mockk<CapturePipeline>(relaxed = true)
+        val callbacks = mockk<AnswerFetcherCallbacks>(relaxed = true)
+        val fetcher = AnswerFetcher(
+            pipeline = pipeline,
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            callbacks = callbacks,
+            localBankLookup = fakeLookup(BankMode.OFFLINE_ONLY) {
+                LocalBankLookupResult.OfflineMiss("本地题库未命中")
+            }
+        )
+        val vision = VisionFilterResult(
+            hasQuestions = true,
+            questionTypes = listOf("选择题"),
+            questions = listOf(SeparatedQuestion(1, "Q1", ""), SeparatedQuestion(2, "Q2", ""))
+        )
+
+        var result: AnswerResult? = null
+        val latch = CountDownLatch(1)
+        fetcher.fetchAnswer("", vision) { result = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+
+        assertTrue(result is AnswerResult.Error)
+        assertEquals("本地题库未命中", (result as AnswerResult.Error).message)
+        coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `sequential partial offline misses name network-blocked remaining questions`() {
+        mockkObject(AppConfig)
+        mockkObject(OpenAIClient)
+        every { AppConfig.getQuestionTypes() } returns setOf("选择题")
+        every { AppConfig.isParallelModeEnabled() } returns false
+        coEvery { OpenAIClient.isNetworkAvailable() } returns false
+
+        val pipeline = mockk<CapturePipeline>(relaxed = true)
+        val callbacks = mockk<AnswerFetcherCallbacks>(relaxed = true)
+        val fetcher = AnswerFetcher(
+            pipeline = pipeline,
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            callbacks = callbacks,
+            localBankLookup = fakeLookup(BankMode.OFFLINE_ONLY) { text ->
+                if (text == "Q1") LocalBankLookupResult.OfflineMiss("本地题库未命中")
+                else LocalBankLookupResult.Miss
+            }
+        )
+        val vision = VisionFilterResult(
+            hasQuestions = true,
+            questionTypes = listOf("选择题"),
+            questions = listOf(SeparatedQuestion(1, "Q1", ""), SeparatedQuestion(2, "Q2", ""))
+        )
+
+        var result: AnswerResult? = null
+        val latch = CountDownLatch(1)
+        fetcher.fetchAnswer("", vision) { result = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+
+        val message = (result as AnswerResult.Error).message
+        assertTrue(message.contains("本地题库未命中 1/2 题"))
+        assertTrue(message.contains("网络不可用 1 题"))
+        assertFalse(message.contains("其余题目也未能获取答案"))
+        coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `parallel partial offline misses name model failure for remaining questions`() {
+        mockkObject(AppConfig)
+        mockkObject(OpenAIClient)
+        every { AppConfig.getQuestionTypes() } returns setOf("选择题")
+        every { AppConfig.isParallelModeEnabled() } returns true
+        every { AppConfig.getMaxConcurrency() } returns 2
+        coEvery { OpenAIClient.isNetworkAvailable() } returns true
+
+        val pipeline = mockk<CapturePipeline>(relaxed = true)
+        coEvery { pipeline.askLlm("Q2", any(), any()) } returns Result.failure(IllegalStateException("model unavailable"))
+        val callbacks = mockk<AnswerFetcherCallbacks>(relaxed = true)
+        val fetcher = AnswerFetcher(
+            pipeline = pipeline,
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            callbacks = callbacks,
+            localBankLookup = fakeLookup(BankMode.OFFLINE_ONLY) { text ->
+                if (text == "Q1") LocalBankLookupResult.OfflineMiss("本地题库未命中")
+                else LocalBankLookupResult.Miss
+            }
+        )
+        val vision = VisionFilterResult(
+            hasQuestions = true,
+            questionTypes = listOf("选择题"),
+            questions = listOf(SeparatedQuestion(1, "Q1", ""), SeparatedQuestion(2, "Q2", ""))
+        )
+
+        var result: AnswerResult? = null
+        val latch = CountDownLatch(1)
+        fetcher.fetchAnswer("", vision) { result = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+
+        val message = (result as AnswerResult.Error).message
+        assertTrue(message.contains("本地题库未命中 1/2 题"))
+        assertTrue(message.contains("模型答题失败 1 题"))
+        assertFalse(message.contains("其余题目也未能获取答案"))
+    }
+
+    @Test
+    fun `multi-question partial local misses report skipped question count`() {
+        mockkObject(AppConfig)
+        mockkObject(OpenAIClient)
+        every { AppConfig.getQuestionTypes() } returns setOf("选择题")
+        every { AppConfig.isParallelModeEnabled() } returns true
+        every { AppConfig.getMaxConcurrency() } returns 3
+        coEvery { OpenAIClient.isNetworkAvailable() } returns true
+
+        val pipeline = mockk<CapturePipeline>(relaxed = true)
+        val callbacks = mockk<AnswerFetcherCallbacks>(relaxed = true)
+        val hit = AIAnswer("Q1", "单选题", "A", source = AnswerSource.LOCAL_BANK_EXACT.wireValue)
+        val fetcher = AnswerFetcher(
+            pipeline = pipeline,
+            scope = CoroutineScope(Dispatchers.Unconfined),
+            callbacks = callbacks,
+            localBankLookup = fakeLookup(BankMode.OFFLINE_ONLY) { text ->
+                if (text == "Q1") {
+                    LocalBankLookupResult.DirectHit(listOf(hit), AnswerSource.LOCAL_BANK_EXACT)
+                } else {
+                    LocalBankLookupResult.OfflineMiss("本地题库未命中")
+                }
+            }
+        )
+        val vision = VisionFilterResult(
+            hasQuestions = true,
+            questionTypes = listOf("选择题"),
+            questions = listOf(SeparatedQuestion(1, "Q1", ""), SeparatedQuestion(2, "Q2", ""))
+        )
+
+        var result: AnswerResult? = null
+        val latch = CountDownLatch(1)
+        fetcher.fetchAnswer("", vision) { result = it; latch.countDown() }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+
+        assertTrue(result is AnswerResult.Success)
+        assertEquals(listOf(hit), (result as AnswerResult.Success).answers)
+        val toast = slot<String>()
+        verify(atLeast = 1) { callbacks.onToast(capture(toast)) }
+        assertTrue(toast.captured.contains("已返回答案 1/2 题"))
+        assertTrue(toast.captured.contains("本地题库未命中 1/2 题"))
+        assertFalse("Unexpected processing failure in toast: ${toast.captured}", toast.captured.contains("题目处理失败"))
         coVerify(exactly = 0) { pipeline.askLlm(any(), any(), any(), any()) }
     }
 
