@@ -27,8 +27,8 @@ android {
         applicationId = "com.hwb.aianswerer"
         minSdk = 29
         targetSdk = 35
-        versionCode = 27
-        versionName = "1.9.2"
+        versionCode = 28
+        versionName = "1.9.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

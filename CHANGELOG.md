@@ -2,6 +2,27 @@
 
 All notable changes to FloatyAnswer will be documented in this file.
 
+## [1.9.3] - 2027-01-01
+
+### Added
+- **Local Question Bank & Local SLM RAG Engine**:
+  - Added a local SQLite + FTS4 question bank engine (`BankDatabaseHelper` / `BankRepository` / `BankMatcher` / `LocalBankEngine`) supporting normalized exact hash lookup, CJK/Latin tokenization, separate stem and option FTS4 recall budgets, and similarity scoring
+  - Added four lookup strategies (`PREFER_DIRECT`, `WITH_CONTEXT`, `OFFLINE_ONLY`, `OFF`), Window C/D local-bank and RAG source badges, one-tap "Retry with Main Model" (with loading state and visible inline/toast error feedback), one-tap "Save to Local Bank", and automatic cloud-check/follow-up gating in `OFFLINE_ONLY` mode
+  - Added multi-format import/export and management UI (`BankImportPage` / `LocalBankDetailPage`): Shiroha JSON, CSV/TSV with manual field mapping and combined-options priority, single-text and dual-text quiz parsers, optional LLM-assisted cleaner, search, pagination, inline question editing/deletion, and JSON export
+  - Added local SLM RAG inference (`LocalBankRagEngine` / `HttpSlmRagBackend` / `BankRagPrompt`) supporting keyless loopback endpoints (e.g. Ollama / LM Studio), negation-flip prompt safeguards, distinct explicit `NOT_FOUND` vs transient failure degradation, and single-flight concurrency cancellation safety
+- **External MCP Client & Tool-Calling Loop (PR #20)**: added `HttpMcpClient` (Streamable HTTP and Legacy SSE) and `McpToolExposure` integrated into `OpenAIToolLoop` for text/VLM multi-round tool calls, with availability diagnostics, aggregate tool count/manifest caps, prompt SSE cancellation, `NonCancellable` session `DELETE` cleanup, and `EncryptedSharedPreferences` token storage
+- **New Web Search Providers (PR #25)**: added Firecrawl (distinguishing official cloud API-key instances from self-hosted keyless instances) and DeepSeek Search providers with diagnostics probes
+
+### Interaction & Visual Polish
+- **Predictive Back & Fluid Motion (PR #21–#23)**: added Android predictive back gesture support for detail subpages (`PredictiveBackAnimationHandler` / `SubpageTransition`), damped horizontal tab swipe across all 4 tabs, refined collapsing top-bar backdrop, entrance motion, smooth theme color transitions, and `IosBottomSheet` / `BouncySearchInput` components
+- **Brand Icons, Page Refinements & Catalog Sync (PR #24)**: deduplicated and simplified provider vectors to 35 drawables with WCAG-adapted Liquid Glass tints (0 `VectorPath` warnings), upgraded `SettingsSliderBlock` and permission remediation flow, made `ConfigRevision` thread-safe, fixed automatic keyboard popup when opening detail panes, and synced the upstream `deepseek-harness` model catalog (v7)
+
+### Fixed & Hardened
+- **Model Routing, Diagnostics & Overlay Hardening**: unified `ResolvedModelRoute` and BuildConfig default sentinels so leftover legacy keys never bypass configured providers or silently fall back cross-provider; capped connectivity probe and SLM response reads; synced web-search toggles across tabs; strengthened `FLAG_SECURE` overlay protection, focus/semantics isolation, and atomic recording metadata snapshots
+
+### Quality
+- Full unit suite: 1,375 tests (1,275 passed, 100 skipped, 0 failures, covering local bank importers/recall/RAG, MCP, Firecrawl/DeepSeek Search, predictive back, and architecture boundary guards); verified `lintDebug`, `compileDebugAndroidTestKotlin`, and signed `assembleRelease`
+
 ## [1.9.2] - 2026-12-29
 
 ### Theme & Visual Redesign
