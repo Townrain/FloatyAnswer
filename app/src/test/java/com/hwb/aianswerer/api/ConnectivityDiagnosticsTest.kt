@@ -219,8 +219,8 @@ class ConnectivityDiagnosticsTest {
         assertEquals("/v2/search", req.path)
         assertEquals("Bearer fc-key", req.getHeader("Authorization"))
         val body = req.body.readUtf8()
-        assertTrue(body.contains("scrapeOptions"))
-        assertTrue(body.contains("markdown"))
+        assertFalse("probe should not request page scraping", body.contains("scrapeOptions"))
+        assertFalse(body.contains("markdown"))
 
         // Optional key: probe still allowed without any key and sends no Authorization header
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
@@ -276,19 +276,63 @@ class ConnectivityDiagnosticsTest {
             searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "k")
         )
         assertTrue(objectError.isFailure)
-        assertEquals("Firecrawl 返回错误", objectError.exceptionOrNull()?.message)
+        assertEquals("""{"code":"unauthorized"}""", objectError.exceptionOrNull()?.message)
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":false,"error":{}}"""))
+        val emptyObjectError = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "k")
+        )
+        assertTrue(emptyObjectError.isFailure)
+        assertEquals("Firecrawl 返回错误", emptyObjectError.exceptionOrNull()?.message)
         server.takeRequest()
 
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"error":["bad","request"]}"""))
         val arrayError = WebSearchDiagnostics.testConnectivity(searchConfig(id = "deepseek", apiKey = "ds-key"))
         assertTrue(arrayError.isFailure)
-        assertEquals("DeepSeek 搜索返回错误", arrayError.exceptionOrNull()?.message)
+        assertEquals("""["bad","request"]""", arrayError.exceptionOrNull()?.message)
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"error":[]}"""))
+        val emptyArrayError = WebSearchDiagnostics.testConnectivity(searchConfig(id = "deepseek", apiKey = "ds-key"))
+        assertTrue(emptyArrayError.isFailure)
+        assertEquals("DeepSeek 搜索返回错误", emptyArrayError.exceptionOrNull()?.message)
         server.takeRequest()
 
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"error":{"message":"quota exceeded"}}"""))
         val objectMsg = WebSearchDiagnostics.testConnectivity(searchConfig(id = "deepseek", apiKey = "ds-key"))
         assertTrue(objectMsg.isFailure)
         assertEquals("quota exceeded", objectMsg.exceptionOrNull()?.message)
+    }
+
+    @Test
+    fun `firecrawl probe rejects 200 JSON without data web array`() = runBlocking {
+        listOf("""{"ok":true}""", """{"success":true,"data":{}}""", """{"success":true}""").forEach { body ->
+            server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+            val result = WebSearchDiagnostics.testConnectivity(
+                searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "")
+            )
+            assertTrue("body=$body should fail probe", result.isFailure)
+            assertEquals("响应缺少 data.web 字段", result.exceptionOrNull()?.message)
+            server.takeRequest()
+        }
+    }
+
+    @Test
+    fun `firecrawl and deepseek probes trim surrounding whitespace from api key`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
+        val fc = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "  fc-key  ")
+        )
+        assertTrue("expected firecrawl success but got $fc", fc.isSuccess)
+        assertEquals("Bearer fc-key", server.takeRequest().getHeader("Authorization"))
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
+        val ds = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "deepseek", apiKey = "  ds-key  ")
+        )
+        assertTrue("expected deepseek success but got $ds", ds.isSuccess)
+        assertEquals("Bearer ds-key", server.takeRequest().getHeader("Authorization"))
     }
 
     @Test

@@ -293,6 +293,59 @@ class WebSearchInfraTest {
     }
 
     @Test
+    fun `DeepSeekSearchProvider - 128 码点截断不拆开 emoji 代理对`() = runBlocking {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
+        server.start()
+        val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
+        // 127 个 BMP 字符后接 emoji（占 2 个 Char），第 128 个码点正好是 emoji
+        val query = "搜".repeat(127) + "\uD83D\uDE00" + "尾部"
+        DeepSeekSearchProvider(cfg).search(query, 1)
+        server.shutdown()
+
+        val body = server.takeRequest().body.readUtf8()
+        val sent = com.google.gson.JsonParser.parseString(body).asJsonObject.get("query").asString
+        assertEquals("搜".repeat(127) + "\uD83D\uDE00", sent)
+        assertEquals(128, sent.codePointCount(0, sent.length))
+    }
+
+    @Test
+    fun `DeepSeekSearchProvider - maxResults 小于等于 0 时按 1 请求并限制返回数量`() = runBlocking {
+        val resultsJson = """{"results":[{"title":"A","url":"https://a.com","content":"a"},{"title":"B","url":"https://b.com","content":"b"}]}"""
+        listOf(0, -5).forEach { maxResults ->
+            val server = MockWebServer()
+            server.enqueue(MockResponse().setResponseCode(200).setBody(resultsJson))
+            server.start()
+            val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
+            val results = DeepSeekSearchProvider(cfg).search("q", maxResults)
+            server.shutdown()
+
+            val body = server.takeRequest().body.readUtf8()
+            assertTrue("maxResults=$maxResults body=$body", body.contains("\"count\":1"))
+            assertEquals("maxResults=$maxResults 应只返回 1 条", 1, results.size)
+            assertEquals("A", results[0].title)
+        }
+    }
+
+    @Test
+    fun `FirecrawlSearchProvider - maxResults 小于等于 0 时按 1 请求并限制返回数量`() = runBlocking {
+        val resultsJson = """{"success":true,"data":{"web":[{"title":"A","url":"https://a.com","markdown":"a"},{"title":"B","url":"https://b.com","markdown":"b"}]}}"""
+        listOf(0, -5).forEach { maxResults ->
+            val server = MockWebServer()
+            server.enqueue(MockResponse().setResponseCode(200).setBody(resultsJson))
+            server.start()
+            val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
+            val results = FirecrawlSearchProvider(cfg).search("q", maxResults)
+            server.shutdown()
+
+            val body = server.takeRequest().body.readUtf8()
+            assertTrue("maxResults=$maxResults body=$body", body.contains("\"limit\":1"))
+            assertEquals("maxResults=$maxResults 应只返回 1 条", 1, results.size)
+            assertEquals("A", results[0].title)
+        }
+    }
+
+    @Test
     fun `DeepSeekSearchProvider - 未填 Key 直接返回空列表不发请求`() = runBlocking {
         val server = MockWebServer()
         server.start()

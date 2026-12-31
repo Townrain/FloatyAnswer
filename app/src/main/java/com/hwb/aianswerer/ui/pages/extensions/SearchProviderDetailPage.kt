@@ -95,6 +95,8 @@ fun SearchProviderDetailPage(
     val concurrencyLimit = remember(isPreview) {
         if (isPreview) 10 else AppConfig.getMaxConcurrency().coerceIn(1, WebSearchDiagnostics.MAX_CONCURRENCY_TEST_REQUESTS)
     }
+    // Key 可选且非必填的厂商（如 Firecrawl）在 Key 留空时走免 Key 模式
+    val isOptionalKey = entry.apiKeyOptional && !entry.requiresApiKey
 
     fun buildDraftConfig(): LocalWebSearchConfig {
         val trimmedCustomHost = customHost.trim().ifBlank { null }
@@ -208,7 +210,7 @@ fun SearchProviderDetailPage(
                         onValueChange = { apiKey = it; hasUnsavedDraft = true },
                         isPassword = true
                     )
-                    if (entry.apiKeyOptional && !entry.requiresApiKey) {
+                    if (isOptionalKey) {
                         Spacer(Modifier.height(6.dp))
                         Text(
                             "留空时按免 Key 模式调用官方服务：部分网络环境可直接放行，但有额度与速率限制，也可能被官方拒绝（HTTP 401/403）；填写 API Key 可获得稳定配额，自建免鉴权实例可一直留空。",
@@ -255,7 +257,7 @@ fun SearchProviderDetailPage(
                         onClick = {
                             if (isPreview) return@V19ActionButton
                             val draftConfig = buildDraftConfig()
-                            testUsedKeyless = entry.apiKeyOptional && !entry.requiresApiKey && apiKey.isBlank()
+                            testUsedKeyless = isOptionalKey && apiKey.isBlank()
                             testState = TestState.Testing
                             scope.launch {
                                 testState = WebSearchDiagnostics.testConnectivity(draftConfig).fold(
@@ -273,7 +275,7 @@ fun SearchProviderDetailPage(
                         onClick = {
                             if (isPreview) return@V19ActionButton
                             val draftConfig = buildDraftConfig()
-                            concurrencyUsedKeyless = entry.apiKeyOptional && !entry.requiresApiKey && apiKey.isBlank()
+                            concurrencyUsedKeyless = isOptionalKey && apiKey.isBlank()
                             concurrencyTestState = TestState.Testing
                             scope.launch {
                                 concurrencyTestState = WebSearchDiagnostics.testConcurrency(

@@ -172,6 +172,22 @@ internal fun com.google.gson.JsonObject.optObjectField(key: String): com.google.
 internal fun com.google.gson.JsonObject.optArrayField(key: String): com.google.gson.JsonArray? =
     get(key)?.takeIf { it.isJsonArray }?.asJsonArray
 
+/**
+ * 读取错误字段的可读文案：字符串直接返回；对象优先取 message，缺失或非字符串时回退原始 JSON 文本；
+ * 数组等其他类型同样回退原始 JSON 文本；字段缺失、JsonNull 或空对象/空数组返回空串。
+ */
+internal fun com.google.gson.JsonObject.optErrorText(key: String = "error"): String {
+    val el = get(key) ?: return ""
+    if (el.isJsonNull) return ""
+    if (el.isJsonPrimitive) return el.asString
+    if (el.isJsonObject) {
+        el.asJsonObject.optStringField("message").takeIf { it.isNotBlank() }?.let { return it }
+        if (el.asJsonObject.size() == 0) return ""
+    }
+    if (el.isJsonArray && el.asJsonArray.size() == 0) return ""
+    return el.toString()
+}
+
 /** Firecrawl 业务失败判定：仅当 success 明确为布尔 false 时视为失败，忽略非布尔值 */
 internal fun com.google.gson.JsonObject.isExplicitFailure(): Boolean {
     val el = get("success") ?: return false
@@ -202,7 +218,7 @@ class FirecrawlSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvi
         headers.add("Content-Type" to "application/json")
         val json = httpPostJson("$apiHost/v2/search", body, *headers.toTypedArray()) ?: return emptyList()
         if (json.isExplicitFailure()) {
-            AppLog.w("Firecrawl", "search failed: ${json.optStringField("error")}")
+            AppLog.w("Firecrawl", "search failed: ${json.optErrorText("error").ifBlank { "Firecrawl 返回错误" }}")
             return emptyList()
         }
         val arr = json.optObjectField("data")?.optArrayField("web") ?: return emptyList()
@@ -230,10 +246,11 @@ class FirecrawlSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvi
 class DeepSeekSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider(config) {
     override suspend fun search(query: String, maxResults: Int): List<WebSearchResult> {
         if (apiKey.isBlank()) return emptyList()
+        val limit = maxResults.coerceIn(1, MAX_RESULTS)
         val body = gson.toJson(
             mapOf(
                 "query" to truncateToCodePoints(query.trim(), MAX_QUERY_CHARS),
-                "count" to maxResults.coerceIn(1, MAX_RESULTS)
+                "count" to limit
             )
         )
         val json = httpPostJson(
@@ -245,12 +262,11 @@ class DeepSeekSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvid
         ) ?: return emptyList()
         val error = json.get("error")
         if (error != null && !error.isJsonNull) {
-            val msg = if (error.isJsonObject) error.asJsonObject.optStringField("message") else json.optStringField("error")
-            AppLog.w("DeepSeekSearch", "search failed: $msg")
+            AppLog.w("DeepSeekSearch", "search failed: ${json.optErrorText("error").ifBlank { "DeepSeek 搜索返回错误" }}")
             return emptyList()
         }
         val arr = json.optArrayField("results") ?: return emptyList()
-        return arr.take(maxResults).mapNotNull { r ->
+        return arr.take(limit).mapNotNull { r ->
             if (!r.isJsonObject) return@mapNotNull null
             val o = r.asJsonObject
             // summary 是面向模型的长摘要，snippet 是短摘要；优先 content → summary → snippet
