@@ -2,6 +2,7 @@ package com.hwb.aianswerer.api
 
 import android.graphics.Bitmap
 import android.util.Base64
+import com.google.gson.JsonParser
 import com.google.gson.annotations.SerializedName
 import com.hwb.aianswerer.Constants
 import com.hwb.aianswerer.MyApplication
@@ -25,7 +26,13 @@ import com.hwb.aianswerer.models.ToolSpec
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.JsonUtil
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.ConnectionPool
@@ -33,10 +40,13 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
 import okhttp3.logging.HttpLoggingInterceptor
+import okio.Buffer
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * OpenAI 兼容 API 客户端。
@@ -638,6 +648,105 @@ class OpenAIClient {
     }
 
     /**
+     * 通用非流式纯文本补全（供本地题库 AI 辅助清洗等结构化转换任务复用主模型路由，强制禁用重定向）。
+     */
+    suspend fun completeRawText(
+        systemPrompt: String,
+        userPrompt: String,
+        temperature: Double = 0.0,
+        maxTokens: Int = 4096
+    ): Result<String> = withContext(Dispatchers.IO) {
+        val start = System.currentTimeMillis()
+        AppLog.enter("API", "completeRawText userLen=${userPrompt.length}")
+        try {
+            val route = AppConfig.resolveLlmRoute()
+                ?: return@withContext Result.failure(
+                    Exception(MyApplication.getString(R.string.error_api_config_invalid))
+                )
+
+            val request = ChatRequest(
+                model = route.modelId,
+                messages = listOf(
+                    ChatMessage(role = "system", content = systemPrompt),
+                    ChatMessage(role = "user", content = userPrompt)
+                ),
+                temperature = temperature,
+                maxTokens = maxTokens,
+                stream = false
+            )
+            val body = gson.toJson(request).toRequestBody("application/json; charset=utf-8".toMediaType())
+            val httpRequest = Request.Builder()
+                .url(route.apiUrl)
+                .apply { if (route.apiKey.isNotBlank()) addHeader("Authorization", "Bearer ${route.apiKey}") }
+                .addHeader("Content-Type", "application/json")
+                .post(body)
+                .build()
+
+            val noRedirectClient = longReadClient.newBuilder()
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+
+            val call = noRedirectClient.newCall(httpRequest)
+            withTimeout(DEDUPE_TIMEOUT_MS) {
+                OpenAIStreamParser.awaitCancellable(call).use { resp ->
+                    coroutineScope {
+                        val finished = AtomicBoolean(false)
+                        val cancelWatcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                            try {
+                                awaitCancellation()
+                            } finally {
+                                if (!finished.get()) {
+                                    runCatching { call.cancel() }
+                                }
+                            }
+                        }
+                        try {
+                            if (resp.isRedirect) {
+                                return@coroutineScope Result.failure(IOException("HTTP ${resp.code}（重定向已拦截）"))
+                            }
+                            if (!resp.isSuccessful) {
+                                val errorBody = runCatching {
+                                    readBoundedUtf8(resp.body, MAX_ERROR_RESPONSE_BYTES)
+                                }.getOrDefault("").take(300)
+                                return@coroutineScope Result.failure(IOException("HTTP ${resp.code}: $errorBody"))
+                            }
+                            val responseBody = readBoundedUtf8(resp.body, MAX_RAW_TEXT_RESPONSE_BYTES)
+                            if (responseBody.isBlank()) {
+                                return@coroutineScope Result.failure(
+                                    Exception(MyApplication.getString(R.string.error_api_empty_response))
+                                )
+                            }
+                            val content = extractChatCompletionContent(responseBody)?.trim()
+                            if (content.isNullOrBlank()) {
+                                return@coroutineScope Result.failure(
+                                    Exception(MyApplication.getString(R.string.error_api_empty_stream))
+                                )
+                            }
+                            Result.success(content)
+                        } catch (e: IOException) {
+                            currentCoroutineContext().ensureActive()
+                            throw e
+                        } finally {
+                            finished.set(true)
+                            cancelWatcher.cancel()
+                        }
+                    }
+                }
+            }
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+            Result.failure(IOException(MyApplication.getString(R.string.error_llm_timeout)))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.e("API", "completeRawText failed: ${e.message}", e)
+            Result.failure(e)
+        } finally {
+            AppLog.leave("API", "completeRawText", start)
+        }
+    }
+
+    /**
      * 快速探测 OpenAI 兼容端点连通性（默认 GET /models），复用共享连接池并禁用重定向。
      * 成功返回响应耗时（毫秒）。
      */
@@ -674,6 +783,53 @@ class OpenAIClient {
         const val VLM_DIRECT_TIMEOUT_MS = 120_000L
         /** 去重 LLM（长文合并）外层超时 — 输出上限 16384 tokens，放宽至 240s */
         const val DEDUPE_TIMEOUT_MS = 240_000L
+        internal const val MAX_RAW_TEXT_RESPONSE_BYTES = 2L * 1024 * 1024
+        private const val MAX_ERROR_RESPONSE_BYTES = 64L * 1024
+
+        private fun readBoundedUtf8(body: ResponseBody?, maxBytes: Long): String {
+            if (body == null) return ""
+            val contentLength = body.contentLength()
+            if (contentLength > maxBytes) {
+                throw IOException("响应体过大（超过 ${maxBytes / 1024} KB 上限）")
+            }
+            val source = body.source()
+            val buffer = Buffer()
+            var totalRead = 0L
+            val limit = maxBytes + 1
+            while (totalRead < limit) {
+                val read = source.read(buffer, minOf(8192L, limit - totalRead))
+                if (read == -1L) break
+                totalRead += read
+            }
+            if (totalRead > maxBytes) {
+                throw IOException("响应体过大（超过 ${maxBytes / 1024} KB 上限）")
+            }
+            return buffer.readUtf8()
+        }
+
+        internal fun extractChatCompletionContent(rawBody: String): String? {
+            if (rawBody.isBlank()) return null
+            val root = runCatching { JsonParser.parseString(rawBody) }.getOrNull() ?: return null
+            if (!root.isJsonObject) return null
+            val choices = root.asJsonObject.get("choices")?.takeIf { it.isJsonArray }?.asJsonArray
+                ?: return null
+            val first = choices.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+            val msg = first.get("message")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+            val contentElem = msg.get("content") ?: return null
+            if (contentElem.isJsonNull) return null
+            if (contentElem.isJsonPrimitive) return contentElem.asString
+            if (contentElem.isJsonArray) {
+                return contentElem.asJsonArray.mapNotNull { part ->
+                    when {
+                        part.isJsonPrimitive -> part.asString
+                        part.isJsonObject -> part.asJsonObject.get("text")
+                            ?.takeIf { it.isJsonPrimitive }?.asString
+                        else -> null
+                    }
+                }.joinToString("")
+            }
+            return null
+        }
         const val CONNECT_TIMEOUT_SEC = 15L
         const val WRITE_TIMEOUT_SEC = 15L
         const val TEST_TIMEOUT_MS = 30_000L

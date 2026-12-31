@@ -47,7 +47,7 @@ class ArchitectureBoundaryTest {
     @Test
     fun `lower domain packages must not import ui package`() {
         val importUi = Regex("""^\s*import\s+com\.hwb\.aianswerer\.ui\.""", RegexOption.MULTILINE)
-        val lowerPackages = listOf("config", "capture", "api", "providers", "models", "mcp")
+        val lowerPackages = listOf("config", "capture", "api", "providers", "models", "mcp", "bank")
         val violations = lowerPackages.flatMap { pkg ->
             kotlinFilesUnder(pkg).mapNotNull { file ->
                 val matches = importUi.findAll(file.readText()).map { it.value.trim() }.toList()
@@ -70,7 +70,8 @@ class ArchitectureBoundaryTest {
         val subpages = listOf(
             "ui/pages/models/ProviderDetailPage.kt",
             "ui/pages/extensions/SearchProviderDetailPage.kt",
-            "ui/pages/extensions/McpServerDetailPage.kt"
+            "ui/pages/extensions/McpServerDetailPage.kt",
+            "ui/pages/extensions/LocalBankDetailPage.kt"
         )
         val violations = subpages.filter { rel ->
             val file = File(mainRoot(), rel)

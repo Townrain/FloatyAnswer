@@ -170,7 +170,9 @@ data class AIAnswer(
     val question: String,
     val questionType: String,  // 选择题/问答题/填空题
     val answer: String,
-    val options: List<String>? = null
+    val options: List<String>? = null,
+    val analysis: String? = null,
+    val source: String? = null
 ) {
     /**
      * 格式化显示答案
@@ -190,6 +192,13 @@ data class AIAnswer(
 
             appendLine(labels.answer)
             append(answer)
+
+            if (!analysis.isNullOrBlank()) {
+                appendLine()
+                appendLine()
+                appendLine(labels.analysis)
+                append(analysis.trim())
+            }
         }
     }
 }
@@ -229,6 +238,14 @@ fun AIAnswer.formatAnswerWithConfig(
         // 始终显示答案
         appendLine(labels.answer)
         append(answer)
+
+        // 若携带独立解析字段（如本地题库解析），展示在【解析】段落，不污染自动复制纯答案
+        if (!analysis.isNullOrBlank()) {
+            appendLine()
+            appendLine()
+            appendLine(labels.analysis)
+            append(analysis.trim())
+        }
     }
 }
 
@@ -240,4 +257,7 @@ private object AnswerSectionLabels {
         get() = MyApplication.getString(R.string.answer_section_options_title)
     val answer: String
         get() = MyApplication.getString(R.string.answer_section_answer_title)
+    val analysis: String
+        get() = runCatching { MyApplication.getString(R.string.answer_section_analysis_title) }
+            .getOrDefault("【解析】")
 }

@@ -16,6 +16,9 @@ internal data class ResolvedModelRoute(
     val supportsVision: Boolean,
     val modelConfig: CustomModelConfig? = null
 ) {
+    val isLoopbackEndpoint: Boolean
+        get() = ProviderConfigResolver.isLoopbackUrl(apiUrl)
+
     fun hasSameTarget(other: ResolvedModelRoute): Boolean =
         apiUrl == other.apiUrl && apiKey == other.apiKey && modelId == other.modelId
 
@@ -122,9 +125,35 @@ internal object ProviderConfigResolver {
         )
     }
 
+    /**
+     * 解析本地题库 Tier 2 SLM RAG 专用模型路由：
+     * 严格绑定用户指定的 `(providerId, modelId)`，不静默回退到其他厂商；
+     * 支持无 Key 的 Ollama 与本机回环端点（127.0.0.1 / localhost / ::1 的 llama-server / vLLM）。
+     */
+    fun resolveRagRoute(
+        providers: List<LocalProviderConfig>,
+        providerId: String,
+        modelId: String
+    ): ResolvedModelRoute? {
+        val trimmedProvider = providerId.trim()
+        val trimmedModel = modelId.trim()
+        if (trimmedProvider.isEmpty() || trimmedModel.isEmpty()) return null
+        val provider = providers.firstOrNull { it.id == trimmedProvider && isProviderUsable(it) }
+            ?: return null
+        val effectiveModel = provider.selectedModels.firstOrNull { it == trimmedModel } ?: return null
+        return providerRoute(provider, effectiveModel)
+    }
+
     fun isProviderUsable(provider: LocalProviderConfig): Boolean = provider.enabled &&
         provider.apiHost.trim().toHttpUrlOrNull() != null &&
-        (provider.apiKey.isNotBlank() || provider.type.equals("ollama", ignoreCase = true))
+        (provider.apiKey.isNotBlank() ||
+            provider.type.equals("ollama", ignoreCase = true) ||
+            isLoopbackUrl(provider.apiHost))
+
+    fun isLoopbackUrl(rawUrl: String): Boolean {
+        val host = rawUrl.trim().toHttpUrlOrNull()?.host?.lowercase() ?: return false
+        return host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+    }
 
     internal fun normalizeChatEndpoint(host: String): String? {
         val url = host.trim().toHttpUrlOrNull() ?: return null

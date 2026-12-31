@@ -1,7 +1,12 @@
 package com.hwb.aianswerer
 
 import android.graphics.Bitmap
+import com.hwb.aianswerer.bank.AnswerSource
+import com.hwb.aianswerer.bank.DefaultLocalBankLookup
+import com.hwb.aianswerer.bank.LocalBankLookup
+import com.hwb.aianswerer.bank.LocalBankLookupResult
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.utils.AppLog
@@ -37,8 +42,10 @@ class ImageCollector(
     private val pipeline: CapturePipeline,
     private val scope: CoroutineScope,
     private val callbacks: Callbacks,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val localBankLookup: LocalBankLookup = DefaultLocalBankLookup
 ) {
+    private class OfflineLocalBankMissException(message: String) : Exception(message)
     interface Callbacks {
         fun onError(message: String)
         fun onToast(message: String)
@@ -141,7 +148,12 @@ class ImageCollector(
         val gen = sessionGeneration.get() // P0-3: 捕获进站代次，识别完成回调据此丢弃旧会话结果
         val job = scope.launch(Dispatchers.IO) {
             try {
-                pipeline.recognizeToText(bitmap)
+                val recognition = if (BankConfig.isOfflineOnly()) {
+                    pipeline.recognizeOcr(bitmap)
+                } else {
+                    pipeline.recognizeToText(bitmap)
+                }
+                recognition
                     .onSuccess { text ->
                         // P0-3: 识别完成时代次已变（新会话已启动）→ 丢弃，避免旧文本写入新会话
                         if (gen != sessionGeneration.get()) {
@@ -278,18 +290,49 @@ class ImageCollector(
                 val combinedText = segments.mapIndexed { i, t ->
                     "【第 ${i + 1}/${segments.size} 页】\n$t"
                 }.joinToString("\n\n--- 分页分隔 ---\n\n")
+                val plainCombinedText = segments.joinToString("\n")
                 AppLog.i("IMG", "analysing combined text, ${segments.size} segments, ${combinedText.length} chars")
 
                 val questionTypes = AppConfig.getQuestionTypes()
                 val result = withContext(ioDispatcher) {
+                    // 优先用无分页头噪声的合并文本查询本地题库：Tier 1 精确命中直接省掉去重与答题两次云请求
+                    val preOutcome = localBankLookup.resolve(plainCombinedText)
+                    when (preOutcome) {
+                        is LocalBankLookupResult.DirectHit -> return@withContext Result.success(preOutcome.answers)
+                        is LocalBankLookupResult.OfflineMiss -> {
+                            return@withContext Result.failure(OfflineLocalBankMissException(preOutcome.message))
+                        }
+                        else -> Unit
+                    }
+
                     // 专职去重 LLM：合并重叠、修正识别误差，输出完整干净文本；失败降级为原始拼接
                     val deduped = pipeline.dedupeText(combinedText)
-                    if (deduped.isSuccess) {
-                        AppLog.i("IMG", "dedupe ok, clean text ${deduped.getOrThrow().length} chars")
-                        pipeline.askLlm(deduped.getOrThrow(), questionTypes, searchContext = "")
+                    val finalText = if (deduped.isSuccess) {
+                        val clean = deduped.getOrThrow()
+                        AppLog.i("IMG", "dedupe ok, clean text ${clean.length} chars")
+                        clean
                     } else {
                         AppLog.w("IMG", "dedupe failed (${deduped.exceptionOrNull()?.message}), fallback to raw combined text")
-                        pipeline.askLlm(combinedText, questionTypes, searchContext = "")
+                        combinedText
+                    }
+
+                    // 若去重成功且首次仅未命中/带上下文，用去重后干净文本再复核一次本地题库
+                    val postOutcome = if (deduped.isSuccess && preOutcome !is LocalBankLookupResult.Bypassed) {
+                        localBankLookup.resolve(finalText)
+                    } else {
+                        preOutcome
+                    }
+                    when (postOutcome) {
+                        is LocalBankLookupResult.DirectHit -> Result.success(postOutcome.answers)
+                        is LocalBankLookupResult.OfflineMiss -> Result.failure(OfflineLocalBankMissException(postOutcome.message))
+                        is LocalBankLookupResult.WithContext -> {
+                            pipeline.askLlm(finalText, questionTypes, searchContext = postOutcome.searchContext)
+                                .map { list -> list.map { it.copy(source = AnswerSource.LOCAL_BANK_CONTEXT.wireValue) } }
+                        }
+                        LocalBankLookupResult.Bypassed,
+                        LocalBankLookupResult.Miss -> {
+                            pipeline.askLlm(finalText, questionTypes, searchContext = "")
+                        }
                     }
                 }
                 // P0-3: 提交结果返回时代次已变 → 丢弃，绝不展示旧会话答案
@@ -301,7 +344,14 @@ class ImageCollector(
                 }.onFailure { e ->
                     AppLog.e("IMG", "LLM analysis failed", e)
                     // m4: 仅当前会话的失败才触发错误回调
-                    if (gen == sessionGeneration.get()) callbacks.onError("AI分析失败: ${e.message}")
+                    if (gen == sessionGeneration.get()) {
+                        val msg = if (e is OfflineLocalBankMissException) {
+                            e.message ?: "本地题库未命中"
+                        } else {
+                            "AI分析失败: ${e.message}"
+                        }
+                        callbacks.onError(msg)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e

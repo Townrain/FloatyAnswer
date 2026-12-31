@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.api.diagnostics
 
+import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.providers.ResolvedModelRoute
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -18,18 +19,38 @@ internal object ModelAvailabilityChecker {
         probeModel: (suspend (ResolvedModelRoute) -> Result<Long>)? = null,
         probeVision: (suspend (ResolvedModelRoute) -> Result<Long>)? = null
     ): ModelCheckBundle = coroutineScope {
+        val isOfflineBankReady = snapshot.bankMode == BankMode.OFFLINE_ONLY &&
+            snapshot.enabledBankQuestionCount > 0
         val llm = async {
-            evaluateModel(
-                id = AvailabilityCheckId.LLM,
-                title = "主推理 LLM",
-                target = snapshot.llmTarget,
-                missingBadge = "缺模型",
-                missingDetail = "主模型未配置或不可用，请在「模型」页检查厂商地址、鉴权和模型",
-                probe = probeModel ?: { ModelConnectivityProbe.probeText(it) }
-            )
+            if (isOfflineBankReady) {
+                AvailabilityCheckItem(
+                    id = AvailabilityCheckId.LLM,
+                    title = "主推理 LLM",
+                    status = AvailabilityStatus.SKIPPED,
+                    badgeText = "离线跳过",
+                    detail = "当前为「仅本地离线」模式，答题无需云端主模型"
+                )
+            } else {
+                evaluateModel(
+                    id = AvailabilityCheckId.LLM,
+                    title = "主推理 LLM",
+                    target = snapshot.llmTarget,
+                    missingBadge = "缺模型",
+                    missingDetail = "主模型未配置或不可用，请在「模型」页检查厂商地址、鉴权和模型",
+                    probe = probeModel ?: { ModelConnectivityProbe.probeText(it) }
+                )
+            }
         }
         val vlm = async {
-            if (!snapshot.visionRequested) {
+            if (isOfflineBankReady) {
+                AvailabilityCheckItem(
+                    id = AvailabilityCheckId.VLM,
+                    title = "视觉模型 VLM",
+                    status = AvailabilityStatus.SKIPPED,
+                    badgeText = "离线跳过",
+                    detail = "当前为「仅本地离线」模式，将使用本地 OCR 或读屏查题库"
+                )
+            } else if (!snapshot.visionRequested) {
                 if (snapshot.outputLanguage.contains("(VLM)")) {
                     AvailabilityCheckItem(
                         id = AvailabilityCheckId.VLM,

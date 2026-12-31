@@ -10,6 +10,7 @@ import com.hwb.aianswerer.RecordingCoordinator
 import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
 import com.hwb.aianswerer.capture.shizuku.ShizukuScreenReadAdvisor
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
@@ -38,9 +39,10 @@ internal class ShizukuCaptureFlow(
             return
         }
 
-        val vlmEnabled = callbacks.isVisionEnabled()
-        val vlmConfigured = AppConfig.isVisionConfigValid()
-        val forceVision = AppConfig.isShizukuForceVisionEnabled()
+        val offlineOnly = BankConfig.isOfflineOnly()
+        val vlmEnabled = !offlineOnly && callbacks.isVisionEnabled()
+        val vlmConfigured = !offlineOnly && AppConfig.isVisionConfigValid()
+        val forceVision = !offlineOnly && AppConfig.isShizukuForceVisionEnabled()
         val cropMode = callbacks.getCropMode() ?: AppConfig.CROP_MODE_FULL
         val hasSavedCropRect = callbacks.getSavedCropRect() != null
         val outputLang = AppConfig.getOutputLanguage()
@@ -186,9 +188,10 @@ internal class ShizukuCaptureFlow(
     }
 
     private suspend fun tryReadScreenTextForBatch(requireQuestion: Boolean = true): String? {
+        val offlineOnly = BankConfig.isOfflineOnly()
         val cropMode = callbacks.getCropMode() ?: AppConfig.CROP_MODE_FULL
         val skipReason = ShizukuScreenReadAdvisor.shouldSkipScreenRead(
-            forceVision = AppConfig.isShizukuForceVisionEnabled(),
+            forceVision = !offlineOnly && AppConfig.isShizukuForceVisionEnabled(),
             cropMode = cropMode,
             hasSavedCropRect = callbacks.getSavedCropRect() != null
         )
@@ -201,8 +204,8 @@ internal class ShizukuCaptureFlow(
         val decision = ShizukuScreenReadAdvisor.decideAfterRead(
             readResult = readResult,
             looksLikeQuestion = { pipeline.looksLikeQuestion(it) },
-            vlmEnabled = callbacks.isVisionEnabled(),
-            vlmConfigured = AppConfig.isVisionConfigValid(),
+            vlmEnabled = !offlineOnly && callbacks.isVisionEnabled(),
+            vlmConfigured = !offlineOnly && AppConfig.isVisionConfigValid(),
             outputLanguage = AppConfig.getOutputLanguage(),
             requireQuestion = requireQuestion
         )

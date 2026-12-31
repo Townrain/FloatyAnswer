@@ -8,6 +8,7 @@ import com.hwb.aianswerer.capture.ScreenCaptureBackend
 import com.hwb.aianswerer.capture.ShizukuCaptureFlow
 import com.hwb.aianswerer.capture.ShizukuScreenReader
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.ui.components.FWDims
@@ -177,6 +178,9 @@ class CaptureHandler(
         cropCoordinator.handleCroppedImage(imagePath, cropRect)
     }
 
+    private fun isVisionAllowed(): Boolean =
+        callbacks.isVisionEnabled() && !BankConfig.isOfflineOnly()
+
     // ── Recording branch ──────────────────────────────────────────────
 
     private fun handleRecordingMode() {
@@ -192,7 +196,7 @@ class CaptureHandler(
         callbacks.setCaptureInProgress(true)
         callbacks.setShowAnswer(false)
         val isShizukuMode = AppConfig.isShizukuModeEnabled()
-        val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !callbacks.isVisionEnabled()
+        val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !isVisionAllowed()
         serviceScope.launch {
             delay(COMPOSE_DELAY_MS)
             resetToIdleHeight()
@@ -268,7 +272,7 @@ class CaptureHandler(
             resetToIdleHeight()
 
             val isShizukuMode = AppConfig.isShizukuModeEnabled()
-            val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !callbacks.isVisionEnabled()
+            val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !isVisionAllowed()
             if (isShizukuMode) {
                 if (!shizukuFlow.handleImageCollectCapture(pageTicket)) return@launch
                 callbacks.setStatus(FloatingStatus.Idle)
@@ -459,7 +463,7 @@ class CaptureHandler(
         }
         val hasQuestionText = pipeline.looksLikeQuestion(screenText)
 
-        if (callbacks.isVisionEnabled() && screenCaptureManager?.isReady == true) {
+        if (isVisionAllowed() && screenCaptureManager?.isReady == true) {
             callbacks.setCaptureInProgress(true)
             callbacks.setStatus(FloatingStatus.Capturing)
             delay(COMPOSE_DELAY_MS)
@@ -511,7 +515,8 @@ class CaptureHandler(
 
     private suspend fun processBitmap(bitmap: Bitmap, forceUseVlm: Boolean? = null) {
         try {
-            val useVlm = forceUseVlm ?: AppConfig.isVisionEnabled()
+            // 仅本地离线模式下跳过云端 VLM，强制走本地 OCR 查题库；混合模式下同模型 VLM 直答按用户配置正常执行
+            val useVlm = if (BankConfig.isOfflineOnly()) false else (forceUseVlm ?: AppConfig.isVisionEnabled())
             if (useVlm) {
                 processBitmapWithVlm(bitmap)
             } else {

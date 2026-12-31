@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,7 +84,9 @@ internal fun Card(
     // 收起态（C 窗）答案摘要的最大高度，超出可滚动；null 表示不限制（D 窗/单卡）
     bodyMaxHeight: androidx.compose.ui.unit.Dp? = null,
     // 标题文本覆盖：默认"答案"；收起态传"答案:摘要"单行提示
-    titleText: String? = null
+    titleText: String? = null,
+    // 本地题库来源徽标（如 "题库精确" / "题库辅助"），null 时不展示
+    sourceBadge: String? = null
 ) {
     val shape = RoundedCornerShape(FWDims.cardCornerRadius)
     val isBusy = status in listOf(FloatingStatus.Capturing, FloatingStatus.Recognizing,
@@ -103,7 +106,10 @@ internal fun Card(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (!hasAnswer && statusMessage != null) {
                         StatusDot(status)
                         Spacer(Modifier.width(6.dp))
@@ -115,10 +121,41 @@ internal fun Card(
                             },
                             label = "status"
                         ) { msg ->
-                            Text(msg, style = DW.LabelMedium.copy(color = t.osv))
+                            Text(
+                                msg,
+                                style = DW.LabelMedium.copy(color = t.osv),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     } else if (hasAnswer) {
-                        Text(titleText ?: stringResource(R.string.float_answer_title), style = DW.BodyMedium.copy(fontWeight = FontWeight.SemiBold, color = t.ob))
+                        Text(
+                            text = titleText ?: stringResource(R.string.float_answer_title),
+                            style = DW.BodyMedium.copy(fontWeight = FontWeight.SemiBold, color = t.ob),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (!sourceBadge.isNullOrBlank()) {
+                            Spacer(Modifier.width(6.dp))
+                            Box(
+                                Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(t.ok.copy(alpha = if (t.isLight) 0.14f else 0.22f))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = sourceBadge,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = DW.LabelSmall.copy(
+                                        color = t.ok,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 10.sp
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
                 Row {

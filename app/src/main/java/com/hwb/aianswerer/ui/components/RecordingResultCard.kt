@@ -114,7 +114,14 @@ internal fun RecordingResultCard(
     isFollowUpInputVisible: Boolean = false,
     onToggleFollowUpInput: ((Boolean) -> Unit)? = null,
     onFollowUpInputFocusChanged: ((Boolean) -> Unit)? = null,
-    onSubmitFollowUp: ((String) -> Unit)? = null
+    onSubmitFollowUp: ((String) -> Unit)? = null,
+    // 本地题库来源徽标（1-based 展示位 -> 文案）、一键存入本地题库与「改用主模型重答」回调
+    answerSourceBadges: Map<Int, String> = emptyMap(),
+    savedQuestionNums: Set<Int> = emptySet(),
+    onSaveToLocalBank: ((Int) -> Unit)? = null,
+    onRetryWithMainModel: (() -> Unit)? = null,
+    isRetryingWithMainModel: Boolean = false,
+    retryError: String? = null
 ) {
     com.hwb.aianswerer.utils.AppLog.d("RRC", "RecordingResultCard: answers.size=${answers.size}")
     val cardR = FWDims.cardCornerRadius
@@ -198,7 +205,8 @@ internal fun RecordingResultCard(
 
             // Full expanded content: paginated questions with detail
             Column(Modifier.padding(horizontal = FWDims.cardPaddingH).padding(bottom = 8.dp)) {
-                pageAnswers.forEach { (num, fullText) ->
+                pageAnswers.forEachIndexed { localIdx, (num, fullText) ->
+                    val slotNum = curPage * itemsPerPage + localIdx + 1
                     val sections = remember(fullText) { parseSections(fullText) }
                     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
@@ -206,10 +214,60 @@ internal fun RecordingResultCard(
                         .border(0.5.dp, t.ac.copy(alpha = if (t.isLight) 0.08f else 0.04f), RoundedCornerShape(12.dp))
                         .padding(10.dp)) {
                         Column {
+                            val badge = answerSourceBadges[slotNum]
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically) {
-                                Text(stringResource(R.string.float_question_index, num), style = DW.LabelMedium.copy(color = t.osv, fontWeight = FontWeight.SemiBold))
-                                CopyBtn(t, onCopy = { onCopyAnswer(fullText) })
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(stringResource(R.string.float_question_index, num), style = DW.LabelMedium.copy(color = t.osv, fontWeight = FontWeight.SemiBold))
+                                    if (!badge.isNullOrBlank()) {
+                                        Spacer(Modifier.width(6.dp))
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(t.ok.copy(alpha = if (t.isLight) 0.14f else 0.22f))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = badge,
+                                                style = DW.LabelSmall.copy(
+                                                    color = t.ok,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontSize = 10.sp
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (onSaveToLocalBank != null && !isProcessing && !isRetryingWithMainModel && badge != "题库精确") {
+                                        val isSaved = slotNum in savedQuestionNums
+                                        Bouncy(onClick = { onSaveToLocalBank(slotNum) }) {
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(
+                                                        if (isSaved) t.ok.copy(alpha = 0.14f)
+                                                        else t.p.copy(alpha = if (t.isLight) 0.10f else 0.16f)
+                                                    )
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (isSaved) "已存题库" else "存题库",
+                                                    style = DW.LabelSmall.copy(
+                                                        color = if (isSaved) t.ok else t.p,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        fontSize = 10.5.sp
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                    CopyBtn(t, onCopy = { onCopyAnswer(fullText) })
+                                }
                             }
                             Spacer(Modifier.height(6.dp))
                             sections.forEach { sec ->
@@ -368,34 +426,96 @@ internal fun RecordingResultCard(
                     }
                 }
 
-                // ── 追问触发按钮 / 内联输入框 ──
-                if (onSubmitFollowUp != null && !isProcessing) {
+                // ── 追问触发按钮 / 改用主模型重答 / 内联输入框 ──
+                if ((onSubmitFollowUp != null || onRetryWithMainModel != null || isRetryingWithMainModel || !retryError.isNullOrBlank()) && !isProcessing) {
                     Spacer(Modifier.height(8.dp))
-                    if (!isFollowUpInputVisible) {
+                    if (!retryError.isNullOrBlank() && !isRetryingWithMainModel) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color(0xFFFF3B30).copy(alpha = 0.08f))
+                                .border(0.5.dp, Color(0xFFFF3B30).copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "主模型重答失败：$retryError",
+                                style = DW.LabelSmall.copy(color = Color(0xFFFF3B30))
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    if (isRetryingWithMainModel) {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(t.ac.copy(alpha = if (t.isLight) 0.08f else 0.14f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 1.8.dp,
+                                color = t.ac
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "主模型重答中…",
+                                style = DW.LabelMedium.copy(
+                                    color = t.ac,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            )
+                        }
+                    } else if (!isFollowUpInputVisible) {
                         Row(
                             Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                         ) {
-                            Bouncy(onClick = { onToggleFollowUpInput?.invoke(true) }) {
-                                Box(
-                                    Modifier
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(t.p.copy(alpha = if (t.isLight) 0.12f else 0.18f))
-                                        .border(0.5.dp, t.p.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
-                                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "继续追问",
-                                        style = DW.LabelMedium.copy(
-                                            color = t.p,
-                                            fontWeight = FontWeight.SemiBold
+                            if (onRetryWithMainModel != null) {
+                                Bouncy(onClick = onRetryWithMainModel) {
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(t.ac.copy(alpha = if (t.isLight) 0.12f else 0.18f))
+                                            .border(0.5.dp, t.ac.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "改用主模型重答",
+                                            style = DW.LabelMedium.copy(
+                                                color = t.ac,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
                                         )
-                                    )
+                                    }
+                                }
+                            }
+                            if (onSubmitFollowUp != null) {
+                                Bouncy(onClick = { onToggleFollowUpInput?.invoke(true) }) {
+                                    Box(
+                                        Modifier
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(t.p.copy(alpha = if (t.isLight) 0.12f else 0.18f))
+                                            .border(0.5.dp, t.p.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
+                                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "继续追问",
+                                            style = DW.LabelMedium.copy(
+                                                color = t.p,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }
-                    } else {
+                    } else if (onSubmitFollowUp != null) {
                         val submitDraft: () -> Unit = {
                             val trimmed = draftQuestion.trim()
                             if (trimmed.isNotBlank() && !isFollowUpLoading) {

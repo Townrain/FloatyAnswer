@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.CustomModelConfig
 import com.hwb.aianswerer.providers.DynamicApiClient
+import com.hwb.aianswerer.providers.ProviderConfigResolver
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.ui.components.BouncySearchInput
 import com.hwb.aianswerer.ui.components.dismissSearchOutside
@@ -66,7 +67,9 @@ internal fun ModelPickerDialog(
             loadError = "请先填写 API Host"
             return
         }
-        if (apiKey.isBlank() && !providerType.equals("ollama", ignoreCase = true)) {
+        val allowKeyless = providerType.equals("ollama", ignoreCase = true) ||
+            ProviderConfigResolver.isLoopbackUrl(apiHost)
+        if (apiKey.isBlank() && !allowKeyless) {
             loadError = "请先填写 API Key"
             return
         }

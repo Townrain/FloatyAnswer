@@ -30,7 +30,8 @@ object AvailabilityCheckCoordinator {
         probeModel: (suspend (ResolvedModelRoute) -> Result<Long>)? = null,
         probeSearch: (suspend (LocalWebSearchConfig) -> Result<Long>)? = null,
         probeMcp: (suspend (McpServerConfig) -> Result<Long>)? = null,
-        probeVision: (suspend (ResolvedModelRoute) -> Result<Long>)? = null
+        probeVision: (suspend (ResolvedModelRoute) -> Result<Long>)? = null,
+        probeBankRag: (suspend (ResolvedModelRoute) -> Result<Long>)? = null
     ): AvailabilityReport = coroutineScope {
         val envItem = PermissionAvailabilityChecker.check(snapshot)
         val llmSupportsTools = snapshot.llmTarget?.supportsTools == true
@@ -44,6 +45,9 @@ object AvailabilityCheckCoordinator {
         val mcpDeferred = async {
             ExtensionAvailabilityChecker.checkMcp(snapshot, llmSupportsTools, probeMcp)
         }
+        val bankDeferred = async {
+            LocalBankAvailabilityChecker.check(snapshot, probeBankRag)
+        }
 
         val modelBundle = modelsDeferred.await()
         AvailabilityReport(
@@ -52,7 +56,8 @@ object AvailabilityCheckCoordinator {
                 modelBundle.llmItem,
                 modelBundle.vlmItem,
                 searchDeferred.await(),
-                mcpDeferred.await()
+                mcpDeferred.await(),
+                bankDeferred.await()
             )
         )
     }

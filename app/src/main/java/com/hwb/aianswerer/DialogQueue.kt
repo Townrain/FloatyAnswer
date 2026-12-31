@@ -1,5 +1,6 @@
 package com.hwb.aianswerer
 
+import com.hwb.aianswerer.bank.LocalBankReadiness
 import com.hwb.aianswerer.config.AppConfig
 
 class DialogQueue(
@@ -20,7 +21,7 @@ class DialogQueue(
     fun checkAndQueueDialogs() {
         when {
             AppConfig.isFirstLaunch() -> queue.add(DIALOG_LANGUAGE)
-            !AppConfig.isApiConfigValid() -> queue.add(DIALOG_MODEL_SETUP)
+            !LocalBankReadiness.canStartAnswerMode() -> queue.add(DIALOG_MODEL_SETUP)
         }
         processDialogQueue()
     }
@@ -42,7 +43,7 @@ class DialogQueue(
 
     fun handleLanguageConfirmed() {
         dismissLanguageDialog()
-        if (queue.isEmpty() && !AppConfig.isApiConfigValid()) {
+        if (queue.isEmpty() && !LocalBankReadiness.canStartAnswerMode()) {
             queue.add(DIALOG_MODEL_SETUP)
         }
         restartActivity()

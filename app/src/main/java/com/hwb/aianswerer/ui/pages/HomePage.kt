@@ -59,9 +59,12 @@ import com.hwb.aianswerer.api.diagnostics.AvailabilityCheckCoordinator
 import com.hwb.aianswerer.api.diagnostics.AvailabilityRemediation
 import com.hwb.aianswerer.api.diagnostics.AvailabilitySnapshotCollector
 import com.hwb.aianswerer.api.search.WebSearchSelection
+import com.hwb.aianswerer.bank.BankRepository
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
+import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.models.ModelCapabilityChecker
 import com.hwb.aianswerer.providers.LocalProviderConfig
@@ -99,7 +102,9 @@ import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.contrastOnColor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // =============================================================================
 // Previews
@@ -175,7 +180,30 @@ internal fun HomePage(
     var sameRuntimeModel by remember { mutableStateOf(isPreview || AppConfig.isVlmSameAsLlm()) }
     var searchGlobalEnabled by remember { mutableStateOf(if (isPreview) true else WebSearchStorage.isSearchEnabled()) }
     var selectedSearchName by remember { mutableStateOf(if (isPreview) "Tavily" else AppConfig.getWebSearchProvider()) }
+    var bankMode by remember { mutableStateOf(if (isPreview) BankMode.DISABLED else BankConfig.getMode()) }
+    var bankHasEnabled by remember { mutableStateOf(false) }
+    var bankOfflineReady by remember { mutableStateOf(false) }
+    var bankReadinessGen by remember { mutableIntStateOf(0) }
     var activeSheet by remember { mutableStateOf<HomeSheet?>(null) }
+
+    fun refreshBankReadinessAsync() {
+        if (isPreview) return
+        val gen = ++bankReadinessGen
+        val currentMode = BankConfig.getMode()
+        bankMode = currentMode
+        checkScope.launch {
+            val hasEnabled = withContext(Dispatchers.IO) {
+                BankRepository.hasEnabledQuestionsSafe()
+            }
+            if (gen != bankReadinessGen) return@launch
+            bankHasEnabled = hasEnabled
+            bankOfflineReady = bankMode == BankMode.OFFLINE_ONLY && hasEnabled
+        }
+    }
+
+    LaunchedEffect(isPreview) {
+        if (!isPreview) refreshBankReadinessAsync()
+    }
 
     fun refreshModelRoutes() {
         if (isPreview) return
@@ -211,6 +239,7 @@ internal fun HomePage(
         shizukuForceVision = AppConfig.isShizukuForceVisionEnabled()
         searchGlobalEnabled = WebSearchStorage.isSearchEnabled()
         selectedSearchName = AppConfig.getWebSearchProvider()
+        refreshBankReadinessAsync()
         handledRevision.intValue = revision
         storageSyncVersion++
         externalSyncVersion++
@@ -287,7 +316,7 @@ internal fun HomePage(
     }
     val visionModelChoices = remember(allModelChoices) { allModelChoices.filter { it.isVision } }
 
-    val modelConfigured = isPreview || llmRoute != null
+    val modelConfigured = isPreview || llmRoute != null || bankOfflineReady
     val effectiveLlmChoice = if (isPreview) allModelChoices.firstOrNull() else llmRoute?.let {
         ModelChoiceItem(it.providerId, it.modelId, it.providerName, it.supportsTools, it.supportsVision)
     }
@@ -339,12 +368,16 @@ internal fun HomePage(
                     allPermissionsReady = readiness.allReady,
                     subtitle = if (!modelConfigured && !isAnswerModeActive) {
                         stringResource(R.string.home_configure_model_hint)
+                    } else if (bankOfflineReady && llmRoute == null) {
+                        "$captureLabel · 仅本地离线题库"
                     } else {
                         buildString {
                             append(captureLabel)
                             append(" · ")
                             append(effectiveLlmId)
                             if (sameModelDirect) append(" · $sameModelLabel")
+                            if (bankMode == BankMode.HYBRID && bankHasEnabled) append(" + 本地题库")
+                            if (bankMode == BankMode.OFFLINE_ONLY && bankHasEnabled) append(" · 仅本地题库")
                             if (activeSearchProvider != null && llmSupportsTools) {
                                 append(" + ")
                                 append(activeSearchProvider.name)

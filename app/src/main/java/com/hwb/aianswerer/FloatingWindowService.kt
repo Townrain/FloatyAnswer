@@ -235,6 +235,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         })
 
         recorder = RecordingCoordinator(pipeline, serviceScope, viewModel.recordingCallbacks)
+        viewModel.recordingCoordinator = recorder
         imageCollector = ImageCollector(pipeline, serviceScope, viewModel.imageCallbacks)
         answerFetcher = AnswerFetcher(pipeline, serviceScope, viewModel.answerCallbacks)
         viewModel.answerFetcher = answerFetcher
@@ -408,6 +409,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         viewModel.answerText.value = null
         viewModel.paginatedAnswers.value = emptyList()
         viewModel.paginatedCopyTexts.value = emptyList()
+        viewModel.clearAnswerSourceMetadata()
         viewModel.floatingStatus.value = FloatingStatus.Idle
         viewModel.statusMessage.value = null
     }

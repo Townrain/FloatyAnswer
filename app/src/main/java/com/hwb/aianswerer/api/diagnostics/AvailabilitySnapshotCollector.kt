@@ -1,6 +1,9 @@
 package com.hwb.aianswerer.api.diagnostics
 
+import com.hwb.aianswerer.bank.BankRepository
+import com.hwb.aianswerer.bank.rag.LocalBankRagEngine
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerStorage
 import com.hwb.aianswerer.providers.WebSearchStorage
@@ -19,6 +22,14 @@ internal object AvailabilitySnapshotCollector {
             .getOrDefault(emptyList())
         val enabledMcp = runCatching { McpServerStorage.getEnabledServers() }
             .getOrDefault(emptyList())
+        val bankMode = BankConfig.getMode()
+        val enabledBanks = runCatching {
+            BankRepository.getInstance().listBanks().filter { it.enabled && it.questionCount > 0 }
+        }.getOrDefault(emptyList())
+        val bankRagEnabled = BankConfig.isRagEnabled()
+        val bankRagTarget = if (bankRagEnabled) {
+            runCatching { LocalBankRagEngine.resolveConfiguredRoute() }.getOrNull()
+        } else null
         return AvailabilitySnapshot(
             missingPermissionTitles = missingPermissionTitles,
             readyPermissionCount = readyPermissionCount,
@@ -32,7 +43,12 @@ internal object AvailabilitySnapshotCollector {
             selectedSearchName = AppConfig.getWebSearchProvider(),
             enabledSearchProviders = enabledSearch,
             enabledMcpServers = enabledMcp,
-            mcpClientReady = McpRegistry.isClientReady()
+            mcpClientReady = McpRegistry.isClientReady(),
+            bankMode = bankMode,
+            enabledBankCount = enabledBanks.size,
+            enabledBankQuestionCount = enabledBanks.sumOf { it.questionCount },
+            bankRagEnabled = bankRagEnabled,
+            bankRagTarget = bankRagTarget
         )
     }
 }

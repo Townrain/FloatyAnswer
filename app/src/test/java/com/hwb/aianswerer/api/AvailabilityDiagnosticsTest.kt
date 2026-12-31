@@ -6,8 +6,10 @@ import com.hwb.aianswerer.api.diagnostics.AvailabilityRemediation
 import com.hwb.aianswerer.api.diagnostics.AvailabilitySnapshot
 import com.hwb.aianswerer.api.diagnostics.AvailabilityStatus
 import com.hwb.aianswerer.api.diagnostics.ExtensionAvailabilityChecker
+import com.hwb.aianswerer.api.diagnostics.LocalBankAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.ModelAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.PermissionAvailabilityChecker
+import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpToolDefinition
 import com.hwb.aianswerer.mcp.McpTransport
@@ -402,5 +404,133 @@ class AvailabilityDiagnosticsTest {
         assertEquals(AvailabilityStatus.OK, okItem.status)
         assertEquals("42ms", okItem.badgeText)
         assertEquals(1, probeCalls.get())
+    }
+
+    @Test
+    fun `local bank availability covers disabled, empty, ready, RAG probe, and offline-only LLM skip`() = runBlocking {
+        // 1. Disabled -> SKIPPED
+        val skipped = LocalBankAvailabilityChecker.check(baseSnapshot())
+        assertEquals(AvailabilityCheckId.LOCAL_BANK, skipped.id)
+        assertEquals(AvailabilityStatus.SKIPPED, skipped.status)
+
+        // 2. Enabled with 0 questions -> MISSING
+        val empty = LocalBankAvailabilityChecker.check(
+            baseSnapshot().copy(bankMode = BankMode.HYBRID, enabledBankCount = 0, enabledBankQuestionCount = 0)
+        )
+        assertEquals(AvailabilityStatus.MISSING, empty.status)
+        assertEquals("无可用题库", empty.badgeText)
+        assertEquals(AvailabilityRemediation.EXTENSION_CONFIG, empty.remediation)
+
+        // 3. Enabled with banks, RAG disabled -> OK
+        val bankOnlyOk = LocalBankAvailabilityChecker.check(
+            baseSnapshot().copy(bankMode = BankMode.HYBRID, enabledBankCount = 2, enabledBankQuestionCount = 350)
+        )
+        assertEquals(AvailabilityStatus.OK, bankOnlyOk.status)
+        assertEquals("350 题", bankOnlyOk.badgeText)
+
+        // 4. RAG enabled without model -> MISSING
+        val missingRag = LocalBankAvailabilityChecker.check(
+            baseSnapshot().copy(
+                bankMode = BankMode.HYBRID,
+                enabledBankCount = 1,
+                enabledBankQuestionCount = 100,
+                bankRagEnabled = true,
+                bankRagTarget = null
+            )
+        )
+        assertEquals(AvailabilityStatus.MISSING, missingRag.status)
+        assertEquals("缺核对模型", missingRag.badgeText)
+
+        // 5. RAG enabled + probe OK / FAIL
+        val ragRoute = sampleRoute(
+            providerId = "ollama",
+            providerName = "Ollama",
+            providerType = "ollama",
+            apiUrl = "http://127.0.0.1:11434/v1/chat/completions",
+            apiKey = "",
+            modelId = "qwen2.5:1.5b"
+        )
+        val ragOk = LocalBankAvailabilityChecker.check(
+            baseSnapshot().copy(
+                bankMode = BankMode.HYBRID,
+                enabledBankCount = 1,
+                enabledBankQuestionCount = 100,
+                bankRagEnabled = true,
+                bankRagTarget = ragRoute
+            ),
+            probeRagModel = { Result.success(38L) }
+        )
+        assertEquals(AvailabilityStatus.OK, ragOk.status)
+        assertEquals("38ms", ragOk.badgeText)
+
+        val ragFail = LocalBankAvailabilityChecker.check(
+            baseSnapshot().copy(
+                bankMode = BankMode.HYBRID,
+                enabledBankCount = 1,
+                enabledBankQuestionCount = 100,
+                bankRagEnabled = true,
+                bankRagTarget = ragRoute
+            ),
+            probeRagModel = { Result.failure(IllegalStateException("connection refused")) }
+        )
+        assertEquals(AvailabilityStatus.FAILED, ragFail.status)
+        assertTrue(ragFail.detail.contains("connection refused"))
+
+        // 6. Full coordinator in OFFLINE_ONLY mode without cloud LLM -> LLM is SKIPPED and report is healthy
+        val offlineReport = AvailabilityCheckCoordinator.runFullCheck(
+            snapshot = baseSnapshot(llmTarget = null).copy(
+                bankMode = BankMode.OFFLINE_ONLY,
+                enabledBankCount = 1,
+                enabledBankQuestionCount = 500
+            )
+        )
+        assertTrue("Offline-only local bank report should be healthy", offlineReport.allHealthy)
+        assertEquals(
+            AvailabilityStatus.SKIPPED,
+            offlineReport.items.first { it.id == AvailabilityCheckId.LLM }.status
+        )
+        assertEquals(
+            AvailabilityStatus.OK,
+            offlineReport.items.first { it.id == AvailabilityCheckId.LOCAL_BANK }.status
+        )
+
+        // 7. OFFLINE_ONLY with cloud LLM/VLM/Search/MCP configured -> all cloud checks SKIPPED without network probes
+        var cloudProbed = false
+        val offlineWithCloudConfigured = AvailabilityCheckCoordinator.runFullCheck(
+            snapshot = baseSnapshot(
+                llmTarget = sampleRoute(),
+                vlmTarget = sampleRoute(modelId = "gpt-4o", supportsVision = true),
+                visionRequested = true,
+                searchGlobalEnabled = true,
+                selectedSearchName = "Tavily",
+                searchProviders = listOf(sampleSearch()),
+                mcpServers = listOf(
+                    McpServerConfig(
+                        id = "mcp_1",
+                        name = "RemoteMCP",
+                        endpoint = "https://mcp.example.com/sse",
+                        transport = McpTransport.STREAMABLE_HTTP,
+                        enabled = true,
+                        tools = listOf(McpToolDefinition("search", "search", enabled = true))
+                    )
+                ),
+                mcpClientReady = true
+            ).copy(
+                bankMode = BankMode.OFFLINE_ONLY,
+                enabledBankCount = 1,
+                enabledBankQuestionCount = 200
+            ),
+            probeModel = { cloudProbed = true; Result.failure(IllegalStateException("offline")) },
+            probeVision = { cloudProbed = true; Result.failure(IllegalStateException("offline")) },
+            probeSearch = { cloudProbed = true; Result.failure(IllegalStateException("offline")) },
+            probeMcp = { cloudProbed = true; Result.failure(IllegalStateException("offline")) }
+        )
+        assertTrue("OFFLINE_ONLY with configured cloud services must stay healthy offline", offlineWithCloudConfigured.allHealthy)
+        assertTrue("Cloud probes must not run in OFFLINE_ONLY mode", !cloudProbed)
+        assertEquals(AvailabilityStatus.SKIPPED, offlineWithCloudConfigured.items.first { it.id == AvailabilityCheckId.LLM }.status)
+        assertEquals(AvailabilityStatus.SKIPPED, offlineWithCloudConfigured.items.first { it.id == AvailabilityCheckId.VLM }.status)
+        assertEquals(AvailabilityStatus.SKIPPED, offlineWithCloudConfigured.items.first { it.id == AvailabilityCheckId.WEB_SEARCH }.status)
+        assertEquals(AvailabilityStatus.SKIPPED, offlineWithCloudConfigured.items.first { it.id == AvailabilityCheckId.MCP }.status)
+        assertEquals(AvailabilityStatus.OK, offlineWithCloudConfigured.items.first { it.id == AvailabilityCheckId.LOCAL_BANK }.status)
     }
 }

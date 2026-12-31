@@ -113,6 +113,7 @@ internal object ApiConfig {
         val endpoint = url.trim().toHttpUrlOrNull() ?: return false
         if (model.isBlank()) return false
         if (key.isNotBlank()) return true
+        if (ProviderConfigResolver.isLoopbackUrl(url)) return true
         return resolveRoute()?.let {
             it.providerType.equals("ollama", ignoreCase = true) &&
                 it.apiUrl == endpoint.toString() && it.modelId == model && it.apiKey.isBlank()

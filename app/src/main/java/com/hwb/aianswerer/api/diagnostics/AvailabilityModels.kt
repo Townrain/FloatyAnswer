@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.api.diagnostics
 
+import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.ResolvedModelRoute
@@ -9,7 +10,8 @@ enum class AvailabilityCheckId {
     LLM,
     VLM,
     WEB_SEARCH,
-    MCP
+    MCP,
+    LOCAL_BANK
 }
 
 enum class AvailabilityStatus {
@@ -65,5 +67,10 @@ internal data class AvailabilitySnapshot(
     val selectedSearchName: String,
     val enabledSearchProviders: List<LocalWebSearchConfig>,
     val enabledMcpServers: List<McpServerConfig>,
-    val mcpClientReady: Boolean
+    val mcpClientReady: Boolean,
+    val bankMode: BankMode = BankMode.DISABLED,
+    val enabledBankCount: Int = 0,
+    val enabledBankQuestionCount: Int = 0,
+    val bankRagEnabled: Boolean = false,
+    val bankRagTarget: ResolvedModelRoute? = null
 )

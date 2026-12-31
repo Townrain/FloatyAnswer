@@ -36,6 +36,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
+import com.hwb.aianswerer.bank.LocalBankReadiness
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
@@ -57,6 +58,8 @@ import com.hwb.aianswerer.ui.pages.AboutPage
 import com.hwb.aianswerer.ui.pages.ExtensionsPage
 import com.hwb.aianswerer.ui.pages.HomePage
 import com.hwb.aianswerer.ui.pages.SettingsPage
+import com.hwb.aianswerer.ui.pages.extensions.BankImportPage
+import com.hwb.aianswerer.ui.pages.extensions.LocalBankDetailPage
 import com.hwb.aianswerer.ui.pages.extensions.McpServerDetailPage
 import com.hwb.aianswerer.ui.pages.extensions.SearchProviderDetailPage
 import com.hwb.aianswerer.ui.pages.models.ModelsTabPage
@@ -85,6 +88,8 @@ private sealed interface MainSubpage {
     data class ProviderDetail(val providerId: String) : MainSubpage
     data class SearchDetail(val searchProviderId: String) : MainSubpage
     data class McpDetail(val mcpServerId: String) : MainSubpage
+    data class LocalBankDetail(val bankId: String) : MainSubpage
+    data object BankImport : MainSubpage
 }
 
 @Composable
@@ -319,6 +324,18 @@ class MainActivity : BaseActivity() {
                                         mcpServerId = page.mcpServerId,
                                         onBack = { activeSubpage = null }
                                     )
+                                    is MainSubpage.LocalBankDetail -> LocalBankDetailPage(
+                                        t = t,
+                                        bankId = page.bankId,
+                                        onBack = { activeSubpage = null }
+                                    )
+                                    is MainSubpage.BankImport -> BankImportPage(
+                                        t = t,
+                                        onBack = { activeSubpage = null },
+                                        onOpenBankDetail = { id ->
+                                            activeSubpage = MainSubpage.LocalBankDetail(id)
+                                        }
+                                    )
                                     null -> Unit
                                 }
                             }
@@ -353,6 +370,12 @@ class MainActivity : BaseActivity() {
                                     },
                                     onOpenMcpDetail = { id ->
                                         activeSubpage = MainSubpage.McpDetail(id)
+                                    },
+                                    onOpenBankDetail = { id ->
+                                        activeSubpage = MainSubpage.LocalBankDetail(id)
+                                    },
+                                    onOpenBankImport = {
+                                        activeSubpage = MainSubpage.BankImport
                                     },
                                     bottomInset = bottomInset
                                 )
@@ -477,7 +500,7 @@ class MainActivity : BaseActivity() {
     }
 
     private fun checkAndRequestPermissions() {
-        if (!AppConfig.isApiConfigValid()) {
+        if (!LocalBankReadiness.canStartAnswerMode()) {
             Toast.makeText(this, getString(R.string.toast_model_not_configured), Toast.LENGTH_LONG).show()
             if (!dialogQueue.queue.contains(DialogQueue.DIALOG_MODEL_SETUP)) {
                 dialogQueue.queue.add(DialogQueue.DIALOG_MODEL_SETUP)

@@ -7,7 +7,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.ViewModel
 import com.hwb.aianswerer.api.vision.VisionFilterResult
+import com.hwb.aianswerer.bank.AnswerSource
+import com.hwb.aianswerer.bank.BankRepository
+import com.hwb.aianswerer.bank.BankSaveBackHelper
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.models.FollowUpTurn
@@ -23,6 +27,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancel
 
 class FloatingWindowViewModel : ViewModel() {
@@ -57,6 +62,7 @@ class FloatingWindowViewModel : ViewModel() {
     private var ctx: ServiceContext? = null
     private val vmScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     var answerFetcher: AnswerFetcher? = null
+    var recordingCoordinator: RecordingCoordinator? = null
 
     // ===== Generation counter (S3/M8) =====
     // 每次发起新捕获/新录制时递增；旧异步结果回调时校验代次，不匹配则丢弃
@@ -120,6 +126,137 @@ class FloatingWindowViewModel : ViewModel() {
     // ===== Paginated answers =====
     var paginatedAnswers = mutableStateOf<List<Pair<Int, String>>>(emptyList())
     var paginatedCopyTexts = mutableStateOf<List<Pair<Int, String>>>(emptyList())
+
+    // ===== Local question bank answer metadata & cloud retry =====
+    /** 各展示位（1-based 序号）对应的本地题库来源徽标文案（如 1 -> "题库精确"），不改变 paginatedAnswers/recordingAnswers 类型。 */
+    var answerSourceBadges = mutableStateOf<Map<Int, String>>(emptyMap())
+    /** 当前答案是否支持一键「改用主模型重答」。 */
+    var canRetryWithMainModel = mutableStateOf(false)
+    /** 当前是否正在执行「改用主模型重答」（供 Window D 展示内联加载态）。 */
+    var isRetryingWithMainModel = mutableStateOf(false)
+    /** 「改用主模型重答」失败时的内联错误提示（Window D 展开期间可直接展示）。 */
+    var retryError = mutableStateOf<String?>(null)
+    /** 当前展示中已执行过「存入本地题库」的展示位序号（1-based）集合。 */
+    var savedBankQuestionNums = mutableStateOf<Set<Int>>(emptySet())
+    /** 与当前展示卡片（1-based 展示位）一一对应的原始 AIAnswer 列表（兼容一图多题共用题号）。 */
+    private var lastDisplayedAiAnswersBySlot: Map<Int, List<AIAnswer>> = emptyMap()
+    private val savingSlots = mutableSetOf<Int>()
+    private var lastRecognizedText: String? = null
+    private var lastVisionResult: VisionFilterResult? = null
+
+    fun clearAnswerSourceMetadata() {
+        answerSourceBadges.value = emptyMap()
+        canRetryWithMainModel.value = false
+        isRetryingWithMainModel.value = false
+        retryError.value = null
+        savedBankQuestionNums.value = emptySet()
+        lastDisplayedAiAnswersBySlot = emptyMap()
+        savingSlots.clear()
+        lastRecognizedText = null
+        lastVisionResult = null
+    }
+
+    /** 将悬浮窗中指定展示位（1-based）的解答一键存入本地题库（支持普通、多图与录题一图多题模式）。 */
+    fun saveQuestionToLocalBank(slotNum: Int) {
+        if (slotNum in savedBankQuestionNums.value) {
+            ctx?.showToast("该题目已存入本地题库")
+            return
+        }
+        if (slotNum in savingSlots) return
+        val targets = lastDisplayedAiAnswersBySlot[slotNum]
+            ?: recordingCoordinator?.getStoredAiAnswers(slotNum).orEmpty()
+        if (targets.isEmpty()) {
+            ctx?.showToast("当前题目数据不可用，无法存入题库")
+            return
+        }
+        savingSlots.add(slotNum)
+        val gen = captureGeneration
+        vmScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val repo = BankRepository.getInstance()
+                        var insertedCount = 0
+                        var duplicateCount = 0
+                        var bankName = BankSaveBackHelper.DEFAULT_COLLECTION_BANK_NAME
+                        var firstError: String? = null
+                        for (ans in targets) {
+                            val res = BankSaveBackHelper.saveAiAnswer(repo, ans)
+                            bankName = res.bankName
+                            if (res.inserted) insertedCount++
+                            else if (res.alreadyExisted) duplicateCount++
+                            else if (firstError == null) firstError = res.errorMessage
+                        }
+                        Triple(bankName, insertedCount to duplicateCount, firstError)
+                    }
+                }
+                if (!isCurrentGeneration(gen)) return@launch
+                outcome.fold(
+                    onSuccess = { (bankName, counts, err) ->
+                        val (inserted, dupes) = counts
+                        when {
+                            inserted > 0 -> {
+                                savedBankQuestionNums.value = savedBankQuestionNums.value + slotNum
+                                ctx?.showToast("已存入「$bankName」")
+                            }
+                            dupes > 0 -> {
+                                savedBankQuestionNums.value = savedBankQuestionNums.value + slotNum
+                                ctx?.showToast("题目已存在于「$bankName」")
+                            }
+                            else -> {
+                                ctx?.showToast(err ?: "存入本地题库失败")
+                            }
+                        }
+                    },
+                    onFailure = { e ->
+                        AppLog.e("VM", "saveQuestionToLocalBank failed: ${e.message}", e)
+                        ctx?.showToast("存入题库失败：${e.message ?: "未知错误"}")
+                    }
+                )
+            } finally {
+                savingSlots.remove(slotNum)
+            }
+        }
+    }
+
+    /** 跳过本地题库，使用主推理模型重新作答当前题目（Window D 展示加载态，失败后展示错误并恢复按钮允许重试）。 */
+    fun retryWithMainModel() {
+        if (isRetryingWithMainModel.value) return
+        val fetcher = answerFetcher ?: return
+        val text = lastRecognizedText ?: return
+        val vision = lastVisionResult
+        val gen = nextGeneration()
+        resetFollowUpState()
+        canRetryWithMainModel.value = false
+        isRetryingWithMainModel.value = true
+        retryError.value = null
+        floatingStatus.value = FloatingStatus.GettingAnswer
+        statusMessage.value = "主模型重答中…"
+        fetcher.fetchAnswer(text, vision, bypassLocalBank = true) { result ->
+            vmScope.launch {
+                if (!isCurrentGeneration(gen)) {
+                    AppLog.d("VM", "drop stale cloud retry result (gen=$gen, current=$captureGeneration)")
+                    return@launch
+                }
+                isRetryingWithMainModel.value = false
+                when (result) {
+                    is AnswerResult.Success -> {
+                        retryError.value = null
+                        handleAnswerSuccess(result.answers, preserveRetryInput = false)
+                    }
+                    is AnswerResult.Error -> {
+                        retryError.value = result.message
+                        floatingStatus.value = FloatingStatus.Success
+                        statusMessage.value = null
+                        canRetryWithMainModel.value = !BankConfig.isOfflineOnly() &&
+                            runCatching { AppConfig.isApiConfigValid() }.getOrDefault(false)
+                        ctx?.showToast("主模型重答失败：${result.message}")
+                        ctx?.showErrorToUser(result.message)
+                    }
+                }
+            }
+        }
+    }
 
     // ===== In-overlay follow-up Q&A state =====
     var followUpTurns = mutableStateOf<List<FollowUpTurn>>(emptyList())
@@ -242,6 +379,13 @@ class FloatingWindowViewModel : ViewModel() {
             paginatedCopyTexts.value = answers.mapIndexed { i, a ->
                 (i + 1) to "第 ${i + 1} 题：${a.answer}"
             }
+            answerSourceBadges.value = extractSourceBadges(answers)
+            savedBankQuestionNums.value = emptySet()
+            savingSlots.clear()
+            lastDisplayedAiAnswersBySlot = answers.mapIndexed { idx, a -> (idx + 1) to listOf(a) }.toMap()
+            canRetryWithMainModel.value = false
+            isRetryingWithMainModel.value = false
+            retryError.value = null
             showAnswer.value = true
             val copied = if (autoCopy) {
                 // 多图模式按一道题处理：即使模型返回多条答案，也只复制首份非空纯答案。
@@ -368,6 +512,7 @@ class FloatingWindowViewModel : ViewModel() {
             paginatedCopyTexts.value = emptyList()
             recordingAnswers.value = emptyList()
             recordingCopyTexts.value = emptyList()
+            clearAnswerSourceMetadata()
             floatingStatus.value = FloatingStatus.Idle
             showAnswer.value = false
             statusMessage.value = null
@@ -381,19 +526,35 @@ class FloatingWindowViewModel : ViewModel() {
         if (answerFetcher == null) return
         // S3: 每次识别捕获当前代次；回调时若代次已过期（期间用户发起新捕获）则丢弃旧结果
         val gen = nextGeneration()
+        lastRecognizedText = text
+        lastVisionResult = visionResult
         answerFetcher.fetchAnswer(text, visionResult) { result ->
             if (!isCurrentGeneration(gen)) {
                 AppLog.d("VM", "drop stale answer result (gen=$gen, current=$captureGeneration)")
                 return@fetchAnswer
             }
             when (result) {
-                is AnswerResult.Success -> vmScope.launch { handleAnswerSuccess(result.answers) }
+                is AnswerResult.Success -> vmScope.launch { handleAnswerSuccess(result.answers, preserveRetryInput = true) }
                 is AnswerResult.Error -> ctx?.showErrorToUser(result.message)
             }
         }
     }
 
-    private suspend fun handleAnswerSuccess(aiAnswers: List<AIAnswer>) {
+    private fun extractSourceBadges(aiAnswers: List<AIAnswer>): Map<Int, String> {
+        val map = LinkedHashMap<Int, String>()
+        aiAnswers.forEachIndexed { idx, ans ->
+            val label = AnswerSource.fromWireValue(ans.source).badgeLabel
+            if (!label.isNullOrBlank()) {
+                map[idx + 1] = label
+            }
+        }
+        return map
+    }
+
+    private suspend fun handleAnswerSuccess(
+        aiAnswers: List<AIAnswer>,
+        preserveRetryInput: Boolean = false
+    ) {
         val autoCopy = AppConfig.getAutoCopy()
         val showQuestion = AppConfig.getShowAnswerCardQuestion()
         val showOptions = AppConfig.getShowAnswerCardOptions()
@@ -401,6 +562,19 @@ class FloatingWindowViewModel : ViewModel() {
         followUpOriginalContext = buildFollowUpContextFromAnswers(aiAnswers)
         // P0-5: 普通答题开始展示 → 关闭多图结果窗口，旧多图结果到达时被 onResult 守卫丢弃
         isImageResultActive.value = false
+        val badges = extractSourceBadges(aiAnswers)
+        answerSourceBadges.value = badges
+        savedBankQuestionNums.value = emptySet()
+        savingSlots.clear()
+        isRetryingWithMainModel.value = false
+        retryError.value = null
+        lastDisplayedAiAnswersBySlot = aiAnswers.mapIndexed { idx, a -> (idx + 1) to listOf(a) }.toMap()
+        val anyFromBank = aiAnswers.any { AnswerSource.fromWireValue(it.source).isFromLocalBank }
+        canRetryWithMainModel.value = preserveRetryInput &&
+            anyFromBank &&
+            !lastRecognizedText.isNullOrBlank() &&
+            !BankConfig.isOfflineOnly() &&
+            runCatching { AppConfig.isApiConfigValid() }.getOrDefault(false)
         paginatedAnswers.value = aiAnswers.mapIndexed { index, answer ->
             (index + 1) to answer.formatAnswerWithConfig(showQuestion, showOptions)
         }
@@ -451,6 +625,7 @@ class FloatingWindowViewModel : ViewModel() {
         recordingCopyTexts.value = emptyList()
         paginatedAnswers.value = emptyList()
         paginatedCopyTexts.value = emptyList()
+        clearAnswerSourceMetadata()
         showAnswer.value = false
         answerText.value = null
         floatingStatus.value = FloatingStatus.Idle
@@ -498,6 +673,21 @@ class FloatingWindowViewModel : ViewModel() {
         recordingAnswers.value = answers
         // copyTexts 为 coordinator 生成的纯答案（无题号前缀），直接按题号排序后换行拼接
         recordingCopyTexts.value = copyTexts
+        val orderedMeta = recordingCoordinator?.getOrderedAnswerMetadata().orEmpty()
+        val slotBadges = LinkedHashMap<Int, String>()
+        val slotAnswers = LinkedHashMap<Int, List<AIAnswer>>()
+        orderedMeta.forEachIndexed { idx, meta ->
+            val slot = idx + 1
+            if (!meta.sourceBadge.isNullOrBlank()) slotBadges[slot] = meta.sourceBadge
+            slotAnswers[slot] = meta.aiAnswers
+        }
+        answerSourceBadges.value = slotBadges
+        savedBankQuestionNums.value = emptySet()
+        savingSlots.clear()
+        lastDisplayedAiAnswersBySlot = slotAnswers
+        canRetryWithMainModel.value = false
+        isRetryingWithMainModel.value = false
+        retryError.value = null
         // P1-2b: 最终/partial 通知的 total 同样钳制卡片 header 分母
         recordingCaptureCount.value = maxOf(recordingCaptureCount.value, total)
         showAnswer.value = true

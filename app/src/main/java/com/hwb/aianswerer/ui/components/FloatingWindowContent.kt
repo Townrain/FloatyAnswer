@@ -349,6 +349,8 @@ fun WindowCContent(
     summaryText: String? = null,
     /** C 窗摘要卡的真实复制回调；为 null 时隐藏复制按钮，避免空回调假装复制成功。 */
     onCopyAnswer: (() -> Unit)? = null,
+    /** 本地题库来源徽标（如 "题库精确"），null 时不展示。 */
+    sourceBadge: String? = null,
     cardWidthDp: Dp = FWDims.cardWidthDp,
     maxHeightDp: Dp = FWDims.cardCompactMaxHeight
 ) {
@@ -390,6 +392,7 @@ fun WindowCContent(
                         t = t,
                         answerText = null,
                         titleText = summaryText,
+                        sourceBadge = sourceBadge,
                         hasAnswer = true,
                         statusMessage = null,
                         status = floatingStatus,
@@ -456,6 +459,12 @@ fun WindowDContent(
     onToggleFollowUpInput: ((Boolean) -> Unit)? = null,
     onFollowUpInputFocusChanged: ((Boolean) -> Unit)? = null,
     onSubmitFollowUp: ((String) -> Unit)? = null,
+    answerSourceBadges: Map<Int, String> = emptyMap(),
+    savedQuestionNums: Set<Int> = emptySet(),
+    onSaveToLocalBank: ((Int) -> Unit)? = null,
+    onRetryWithMainModel: (() -> Unit)? = null,
+    isRetryingWithMainModel: Boolean = false,
+    retryError: String? = null,
     cardWidthDp: Dp = FWDims.cardWidthDp,
     maxHeightDp: Dp = FWDims.cardMaxHeight
 ) {
@@ -504,7 +513,13 @@ fun WindowDContent(
                 isFollowUpInputVisible = isFollowUpInputVisible,
                 onToggleFollowUpInput = onToggleFollowUpInput,
                 onFollowUpInputFocusChanged = onFollowUpInputFocusChanged,
-                onSubmitFollowUp = onSubmitFollowUp
+                onSubmitFollowUp = onSubmitFollowUp,
+                answerSourceBadges = answerSourceBadges,
+                savedQuestionNums = savedQuestionNums,
+                onSaveToLocalBank = onSaveToLocalBank,
+                onRetryWithMainModel = onRetryWithMainModel,
+                isRetryingWithMainModel = isRetryingWithMainModel,
+                retryError = retryError
             )
         }
     }

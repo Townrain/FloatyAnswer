@@ -137,6 +137,7 @@
     <string name="answer_section_question_title">Question</string>
     <string name="answer_section_options_title">Options</string>
     <string name="answer_section_answer_title">Answer</string>
+    <string name="answer_section_analysis_title">Analysis</string>
 
     <!-- Dialog related strings -->
     <string name="dialog_language_title">选择语言 / Select Language</string>

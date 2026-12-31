@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -53,12 +54,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.api.search.WebSearchSelection
+import com.hwb.aianswerer.bank.BankMeta
+import com.hwb.aianswerer.bank.BankRepository
+import com.hwb.aianswerer.bank.rag.LocalBankRagEngine
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
+import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpServerStorage
 import com.hwb.aianswerer.mcp.McpToolPolicy
+import com.hwb.aianswerer.providers.ProviderConfigResolver
+import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.providers.WebSearchProviderEntry
 import com.hwb.aianswerer.providers.WebSearchProviders
 import com.hwb.aianswerer.providers.WebSearchStorage
@@ -67,6 +75,7 @@ import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
+import com.hwb.aianswerer.ui.components.V19SheetDialog
 import com.hwb.aianswerer.ui.components.V19Switch
 import com.hwb.aianswerer.ui.components.V19WarnBanner
 import com.hwb.aianswerer.ui.components.hairlineBorder
@@ -88,6 +97,9 @@ import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Preview(showSystemUi = true, showBackground = true, name = "扩展 v1.9 — Light")
 @Composable private fun ExtensionsLightPreview() = Themed(LH) { t ->
@@ -100,6 +112,39 @@ import com.hwb.aianswerer.ui.theme.contrastOnColor
 }
 
 private enum class ExtScope { ENABLED, ALL }
+
+private data class RagModelOption(
+    val providerId: String,
+    val providerName: String,
+    val modelId: String,
+    val isLocal: Boolean
+)
+
+private fun buildRagModelOptions(isPreview: Boolean): List<RagModelOption> =
+    if (isPreview) {
+        listOf(
+            RagModelOption("ollama", "Ollama", "qwen2.5:1.5b", isLocal = true),
+            RagModelOption("deepseek", "DeepSeek", "deepseek-chat", isLocal = false)
+        )
+    } else {
+        runCatching {
+            ProviderStorage.getEnabledProvidersFromUserConfigs()
+                .filter(ProviderConfigResolver::isProviderUsable)
+                .flatMap { p ->
+                    val local = p.type.equals("ollama", ignoreCase = true) ||
+                        ProviderConfigResolver.isLoopbackUrl(p.apiHost)
+                    p.selectedModels.filter { it.isNotBlank() }.map { mid ->
+                        RagModelOption(
+                            providerId = p.id,
+                            providerName = p.name,
+                            modelId = mid,
+                            isLocal = local
+                        )
+                    }
+                }
+                .distinctBy { it.providerId to it.modelId }
+        }.getOrDefault(emptyList())
+    }
 
 private data class SearchRowModel(
     val entry: WebSearchProviderEntry,
@@ -136,6 +181,8 @@ fun ExtensionsPage(
     t: Th,
     onOpenSearchDetail: (searchProviderId: String) -> Unit,
     onOpenMcpDetail: (mcpServerId: String) -> Unit,
+    onOpenBankDetail: (bankId: String) -> Unit = {},
+    onOpenBankImport: () -> Unit = {},
     bottomInset: Dp = 0.dp
 ) {
     val isPreview = LocalInspectionMode.current
@@ -157,9 +204,43 @@ fun ExtensionsPage(
     // 首次手指横滑揭开扩展页即可直接呈现真实列表，避免全程显示空态直到松手提交才闪现。
     var searchRows by remember { mutableStateOf(buildSearchRows(isPreview)) }
     var mcpServers by remember { mutableStateOf(if (isPreview) emptyList() else McpServerStorage.getServers()) }
+    var bankMode by remember { mutableStateOf(if (isPreview) BankMode.HYBRID else BankConfig.getMode()) }
+    var bankRagEnabled by remember { mutableStateOf(if (isPreview) false else BankConfig.isRagEnabled()) }
+    var bankRagProviderId by remember { mutableStateOf(if (isPreview) "" else BankConfig.getRagProviderId()) }
+    var bankRagModelId by remember { mutableStateOf(if (isPreview) "" else BankConfig.getRagModelId()) }
+    var ragModelOptions by remember { mutableStateOf(buildRagModelOptions(isPreview)) }
+    var ragResolvedRoute by remember { mutableStateOf(if (isPreview) null else LocalBankRagEngine.resolveConfiguredRoute()) }
+    val coroutineScope = rememberCoroutineScope()
+    var localBanks by remember {
+        mutableStateOf(
+            if (isPreview) {
+                listOf(BankMeta(id = "preview_bank", name = "计算机网络题库", enabled = true, questionCount = 420))
+            } else {
+                emptyList()
+            }
+        )
+    }
+    var localBanksGen by remember { mutableIntStateOf(0) }
     var scopeFilter by rememberSaveable { mutableStateOf(ExtScope.ALL) }
     var showAddMcpSheet by remember { mutableStateOf(false) }
+    var showRagModelSheet by remember { mutableStateOf(false) }
     val subTabAnim = rememberSubTabEntranceState()
+
+    fun reloadLocalBanksAsync() {
+        if (isPreview) return
+        val gen = ++localBanksGen
+        coroutineScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { BankRepository.getInstance().listBanks() }.getOrDefault(emptyList())
+            }
+            if (gen != localBanksGen) return@launch
+            localBanks = loaded
+        }
+    }
+
+    LaunchedEffect(isPreview) {
+        if (!isPreview) reloadLocalBanksAsync()
+    }
 
     fun reloadAll() {
         if (isPreview) {
@@ -173,7 +254,14 @@ fun ExtensionsPage(
         currentRoute = AppConfig.resolveLlmRoute()
         searchRows = buildSearchRows(isPreview = false)
         mcpServers = McpServerStorage.getServers()
+        bankMode = BankConfig.getMode()
+        bankRagEnabled = BankConfig.isRagEnabled()
+        bankRagProviderId = BankConfig.getRagProviderId()
+        bankRagModelId = BankConfig.getRagModelId()
+        ragModelOptions = buildRagModelOptions(isPreview = false)
+        ragResolvedRoute = LocalBankRagEngine.resolveConfiguredRoute()
         handledRevision.intValue = revision
+        reloadLocalBanksAsync()
     }
 
     fun writeConfig(block: () -> Unit) {
@@ -183,7 +271,10 @@ fun ExtensionsPage(
     }
 
     LaunchedEffect(pageActive) {
-        if (!pageActive) showAddMcpSheet = false
+        if (!pageActive) {
+            showAddMcpSheet = false
+            showRagModelSheet = false
+        }
     }
 
     LaunchedEffect(pageVisible, isPreview) {
@@ -216,20 +307,26 @@ fun ExtensionsPage(
 
     val enabledSearchCount = searchRows.count { it.enabled }
     val enabledMcpCount = mcpServers.count { it.enabled }
-    val totalEnabled = enabledSearchCount + enabledMcpCount
-    val totalAll = searchRows.size + mcpServers.size
+    val enabledBankCount = localBanks.count { it.enabled }
+    val enabledBankQuestionCount = localBanks.filter { it.enabled }.sumOf { it.questionCount }
+    val totalEnabled = enabledSearchCount + enabledMcpCount + enabledBankCount
+    val totalAll = searchRows.size + mcpServers.size + localBanks.size
 
     val visibleSearch = if (scopeFilter == ExtScope.ENABLED) searchRows.filter { it.enabled } else searchRows
     val visibleMcp = if (scopeFilter == ExtScope.ENABLED) mcpServers.filter { it.enabled } else mcpServers
+    val visibleBanks = if (scopeFilter == ExtScope.ENABLED) localBanks.filter { it.enabled } else localBanks
 
-    // 子标签内容入场：标题 + 行（无行时为空态卡）+ 标题 + 行 + 添加按钮，从上到下依次错峰。
+    // 子标签内容入场：联网搜索 + 外部 MCP + 本地题库，从上到下依次错峰。
     fun subTabItemCount(scope: ExtScope): Int {
         val searchCount = if (scope == ExtScope.ENABLED) searchRows.count { it.enabled } else searchRows.size
         val mcpCount = if (scope == ExtScope.ENABLED) mcpServers.count { it.enabled } else mcpServers.size
-        return 1 + searchCount.coerceAtLeast(1) + 1 + mcpCount.coerceAtLeast(1) + 1
+        val bankCount = if (scope == ExtScope.ENABLED) localBanks.count { it.enabled } else localBanks.size
+        return 1 + searchCount.coerceAtLeast(1) + 1 + mcpCount.coerceAtLeast(1) + 1 + 1 + 1 + bankCount.coerceAtLeast(1) + 1
     }
     val mcpHeaderIndex = 1 + visibleSearch.size.coerceAtLeast(1)
     val addMcpIndex = mcpHeaderIndex + 1 + visibleMcp.size.coerceAtLeast(1)
+    val bankHeaderIndex = addMcpIndex + 1
+    val addBankIndex = bankHeaderIndex + 2 + visibleBanks.size.coerceAtLeast(1)
 
     val currentModel = if (isPreview) "deepseek-flash" else currentRoute?.modelId.orEmpty()
     val modelSupportsTools = isPreview || currentRoute?.supportsTools == true
@@ -603,6 +700,273 @@ fun ExtensionsPage(
                         Text("+ 添加自定义 MCP Server", style = DW.LabelMedium.copy(color = t.p, fontWeight = FontWeight.Bold))
                     }
                 }
+
+                // ── 5. Local Question Bank Section ──
+                Column(
+                    Modifier.fillMaxWidth().tabEntrance(5),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().subTabEntrance(bankHeaderIndex).padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "本地题库 (${visibleBanks.size})",
+                            style = DW.LabelSmall.copy(color = t.osv, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        )
+                        V19MicroBadge(
+                            text = when (bankMode) {
+                                BankMode.DISABLED -> "已关闭"
+                                BankMode.HYBRID -> "混合优先 · $enabledBankQuestionCount 题"
+                                BankMode.OFFLINE_ONLY -> "仅离线 · $enabledBankQuestionCount 题"
+                            },
+                            t = t,
+                            tone = if (bankMode != BankMode.DISABLED && enabledBankQuestionCount > 0) BadgeTone.OK else BadgeTone.NEUTRAL
+                        )
+                    }
+
+                    V19Card(
+                        t = t,
+                        modifier = Modifier.subTabEntrance(bankHeaderIndex + 1),
+                        cornerRadius = 17.dp,
+                        contentPadding = 12.dp
+                    ) {
+                        Text(
+                            text = "本地题库路由模式",
+                            style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "仅在 OCR 与读屏模式下优先查本地题库（精确命中零联网秒回；不依赖主模型 Tools 能力）。",
+                            style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, lineHeight = 15.sp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        V19SegmentedBar(
+                            options = BankMode.entries.map { SegmentOption(it, it.displayLabel) },
+                            selected = bankMode,
+                            compact = true,
+                            t = t,
+                            onSelect = { nextMode ->
+                                bankMode = nextMode
+                                writeConfig { BankConfig.saveMode(nextMode) }
+                            }
+                        )
+
+                        if (bankMode != BankMode.DISABLED) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(
+                                        text = "SLM 闭卷核对 (Tier 2 RAG)",
+                                        style = DW.LabelMedium.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        text = "题干微调或选项乱序时，用轻量模型（本机 Ollama / llama-server / Flash）闭卷核对并重映射选项。",
+                                        style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, lineHeight = 14.5.sp)
+                                    )
+                                }
+                                V19Switch(
+                                    checked = bankRagEnabled,
+                                    t = t,
+                                    onCheckedChange = { enable ->
+                                        bankRagEnabled = enable
+                                        writeConfig { BankConfig.saveRagEnabled(enable) }
+                                        ragResolvedRoute = if (isPreview) null else LocalBankRagEngine.resolveConfiguredRoute()
+                                    }
+                                )
+                            }
+
+                            if (bankRagEnabled) {
+                                Spacer(Modifier.height(8.dp))
+                                val activeRag = ragResolvedRoute
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(t.subtleSurface())
+                                        .border(1.dp, t.hairlineBorder(), RoundedCornerShape(12.dp))
+                                        .clickable { showRagModelSheet = true }
+                                        .padding(horizontal = 11.dp, vertical = 9.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "核对模型槽位",
+                                            style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp)
+                                        )
+                                        Text(
+                                            text = activeRag?.modelId ?: bankRagModelId.ifBlank { "点击选择核对模型" },
+                                            style = DW.LabelMedium.copy(
+                                                color = if (activeRag != null) t.ob else t.ac,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = FontWeight.SemiBold,
+                                                fontSize = 12.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (activeRag != null) {
+                                            val isLocal = activeRag.isLoopbackEndpoint ||
+                                                activeRag.providerType.equals("ollama", ignoreCase = true)
+                                            Text(
+                                                text = if (isLocal) {
+                                                    "${activeRag.providerName} · 本机串行队列保护"
+                                                } else {
+                                                    "${activeRag.providerName} · 远程轻量模型"
+                                                },
+                                                style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.sp),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        V19MicroBadge(
+                                            text = if (activeRag != null) "已就绪" else "待选择",
+                                            t = t,
+                                            tone = if (activeRag != null) BadgeTone.OK else BadgeTone.WARN
+                                        )
+                                        Text("›", style = DW.LabelLarge.copy(color = t.osv))
+                                    }
+                                }
+                                if (activeRag == null) {
+                                    Spacer(Modifier.height(6.dp))
+                                    V19WarnBanner(
+                                        text = "尚未选择可用的核对模型，请先在「模型」页启用 Ollama / 本机 llama-server 或轻量云端模型后在此指定。",
+                                        tone = BadgeTone.WARN,
+                                        t = t
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (visibleBanks.isEmpty()) {
+                        V19Card(t = t, modifier = Modifier.subTabEntrance(bankHeaderIndex + 2), contentPadding = 14.dp) {
+                            Text(
+                                text = if (scopeFilter == ExtScope.ENABLED && localBanks.isNotEmpty()) {
+                                    "当前没有已启用的本地题库，请切换至「全部扩展」开启。"
+                                } else {
+                                    "尚未导入本地题库。点击下方「+ 导入本地题库」选择 Shiroha JSON、通用 JSON 或 CSV/TSV 文件即可离线秒查。"
+                                },
+                                style = DW.BodySmall.copy(color = t.osv, fontSize = 11.5.sp, lineHeight = 17.sp)
+                            )
+                        }
+                    } else {
+                        visibleBanks.forEachIndexed { bankIdx, bank ->
+                            V19Card(
+                                t = t,
+                                modifier = Modifier.subTabEntrance(bankHeaderIndex + 2 + bankIdx),
+                                cornerRadius = 17.dp,
+                                contentPadding = 12.dp
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        Modifier
+                                            .weight(1f)
+                                            .clickable { onOpenBankDetail(bank.id) },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(36.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(if (bank.enabled) t.ok else t.osv.copy(alpha = 0.42f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                bank.name.take(1).uppercase(),
+                                                style = DW.LabelLarge.copy(
+                                                    color = if (bank.enabled) t.ok.contrastOnColor() else Color.White,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            )
+                                        }
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(
+                                                    bank.name,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                    style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                V19MicroBadge("${bank.questionCount} 题", t)
+                                            }
+                                            Text(
+                                                text = if (bank.description.isNotBlank()) bank.description else "点击搜索、预览或管理题目",
+                                                style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                    V19Switch(
+                                        checked = bank.enabled,
+                                        t = t,
+                                        onCheckedChange = { enable ->
+                                            if (!isPreview) {
+                                                localBanks = localBanks.map {
+                                                    if (it.id == bank.id) it.copy(enabled = enable) else it
+                                                }
+                                                coroutineScope.launch {
+                                                    withContext(Dispatchers.IO) {
+                                                        BankRepository.getInstance().setBankEnabled(bank.id, enable)
+                                                    }
+                                                    handledRevision.intValue = ConfigRevision.current
+                                                    reloadLocalBanksAsync()
+                                                }
+                                            }
+                                        }
+                                    )
+                                    Box(
+                                        Modifier
+                                            .size(28.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(t.subtleSurface())
+                                            .border(1.dp, t.hairlineBorder(), RoundedCornerShape(8.dp))
+                                            .clickable { onOpenBankDetail(bank.id) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text("›", style = DW.LabelLarge.copy(color = t.osv))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .subTabEntrance(addBankIndex)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(t.p.copy(alpha = 0.08f))
+                            .border(1.dp, t.p.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .clickable { onOpenBankImport() }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("+ 导入本地题库", style = DW.LabelMedium.copy(color = t.p, fontWeight = FontWeight.Bold))
+                    }
+                }
             }
             }
         }
@@ -614,6 +978,43 @@ fun ExtensionsPage(
             backdrop = topBackdrop,
             modifier = Modifier.align(Alignment.TopCenter).zIndex(10f)
         )
+
+        if (showRagModelSheet) {
+            V19SheetDialog(
+                title = "选择本地题库核对模型 (SLM RAG)",
+                t = t,
+                onDismiss = { showRagModelSheet = false }
+            ) {
+                if (ragModelOptions.isEmpty()) {
+                    Text(
+                        text = "暂无可用的已启用模型。请先前往「模型」页启用 Ollama、本机 127.0.0.1 OpenAI 兼容服务或云端轻量模型，并勾选具体模型后再来选择。",
+                        style = DW.BodySmall.copy(color = t.osv, lineHeight = 18.sp)
+                    )
+                } else {
+                    ragModelOptions.forEach { opt ->
+                        val selected = opt.providerId == bankRagProviderId && opt.modelId == bankRagModelId
+                        SheetChoiceRow(
+                            title = opt.modelId,
+                            subtitle = if (opt.isLocal) {
+                                "${opt.providerName} · 本机无 Key / 串行保护"
+                            } else {
+                                opt.providerName
+                            },
+                            selected = selected,
+                            monoTitle = true,
+                            t = t,
+                            onClick = {
+                                bankRagProviderId = opt.providerId
+                                bankRagModelId = opt.modelId
+                                writeConfig { BankConfig.saveRagModelSelection(opt.providerId, opt.modelId) }
+                                ragResolvedRoute = if (isPreview) null else LocalBankRagEngine.resolveConfiguredRoute()
+                                requestDismiss()
+                            }
+                        )
+                    }
+                }
+            }
+        }
 
         if (showAddMcpSheet) {
             AddMcpServerSheet(

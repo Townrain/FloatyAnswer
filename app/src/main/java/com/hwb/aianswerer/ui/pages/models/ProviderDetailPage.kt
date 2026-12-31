@@ -255,7 +255,9 @@ fun ProviderDetailPage(
                     ModelConfigField(
                         t = t,
                         label = "API Key",
-                        hint = if (current.def.type == ModelProviderType.OLLAMA) "本地 Ollama 通常无需填写" else "输入 API Key...",
+                        hint = if (current.def.type == ModelProviderType.OLLAMA ||
+                            ProviderConfigResolver.isLoopbackUrl(current.customHost.ifBlank { current.def.apiHost })
+                        ) "本地服务通常无需填写" else "输入 API Key...",
                         value = current.apiKey,
                         onValueChange = { v ->
                             provider = current.copy(apiKey = v)
@@ -308,8 +310,9 @@ fun ProviderDetailPage(
                                 if (isPreview) return@V19ActionButton
                                 val host = current.customHost.ifBlank { current.def.apiHost }
                                 val key = current.apiKey
-                                val isOllama = current.def.type == ModelProviderType.OLLAMA
-                                if (host.isBlank() || (!isOllama && key.isBlank())) {
+                                val allowKeyless = current.def.type == ModelProviderType.OLLAMA ||
+                                    ProviderConfigResolver.isLoopbackUrl(host)
+                                if (host.isBlank() || (!allowKeyless && key.isBlank())) {
                                     testState = TestState.Error("请先填写 Base URL 和 API Key")
                                     return@V19ActionButton
                                 }
@@ -343,8 +346,9 @@ fun ProviderDetailPage(
                                 if (isPreview) return@V19ActionButton
                                 val host = current.customHost.ifBlank { current.def.apiHost }
                                 val key = current.apiKey
-                                val isOllama = current.def.type == ModelProviderType.OLLAMA
-                                if (host.isBlank() || (!isOllama && key.isBlank())) {
+                                val allowKeyless = current.def.type == ModelProviderType.OLLAMA ||
+                                    ProviderConfigResolver.isLoopbackUrl(host)
+                                if (host.isBlank() || (!allowKeyless && key.isBlank())) {
                                     llmConcurrencyState = TestState.Error("请先填写 Base URL 和 API Key")
                                     return@V19ActionButton
                                 }
@@ -378,8 +382,9 @@ fun ProviderDetailPage(
                                     if (isPreview) return@V19ActionButton
                                     val host = current.customHost.ifBlank { current.def.apiHost }
                                     val key = current.apiKey
-                                    val isOllama = current.def.type == ModelProviderType.OLLAMA
-                                    if (host.isBlank() || (!isOllama && key.isBlank())) {
+                                    val allowKeyless = current.def.type == ModelProviderType.OLLAMA ||
+                                        ProviderConfigResolver.isLoopbackUrl(host)
+                                    if (host.isBlank() || (!allowKeyless && key.isBlank())) {
                                         vlmConcurrencyState = TestState.Error("请先填写 Base URL 和 API Key")
                                         return@V19ActionButton
                                     }
@@ -397,7 +402,7 @@ fun ProviderDetailPage(
                                         val res = OpenAIVisionProvider.testConcurrency(
                                             config = vlmConfig,
                                             concurrency = concurrencyLimit,
-                                            allowEmptyKey = isOllama
+                                            allowEmptyKey = allowKeyless
                                         )
                                         vlmConcurrencyState = if (res.isSuccess) TestState.Success(res.getOrNull() ?: 0L)
                                         else TestState.Error(res.exceptionOrNull()?.message ?: "视觉并发测试失败")

@@ -137,6 +137,7 @@
     <string name="answer_section_question_title">【题目】</string>
     <string name="answer_section_options_title">【选项】</string>
     <string name="answer_section_answer_title">【答案】</string>
+    <string name="answer_section_analysis_title">【解析】</string>
 
     <!-- Dialog相关字符串 -->
     <string name="dialog_language_title">选择语言 / Select Language</string>

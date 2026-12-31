@@ -2,7 +2,12 @@ package com.hwb.aianswerer
 
 import android.graphics.Bitmap
 import com.hwb.aianswerer.api.OpenAIClient
+import com.hwb.aianswerer.bank.AnswerSource
+import com.hwb.aianswerer.bank.DefaultLocalBankLookup
+import com.hwb.aianswerer.bank.LocalBankLookup
+import com.hwb.aianswerer.bank.LocalBankLookupResult
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.models.buildAutoCopyText
@@ -30,7 +35,8 @@ import java.util.concurrent.atomic.AtomicInteger
 class RecordingCoordinator(
     private val pipeline: CapturePipeline,
     private val scope: CoroutineScope,
-    private val callbacks: Callbacks
+    private val callbacks: Callbacks,
+    private val localBankLookup: LocalBankLookup = DefaultLocalBankLookup
 ) {
     /** 回调接口 — 所有 UI/Toast/结果展示通过此接口通知 Service */
     interface Callbacks {
@@ -67,9 +73,39 @@ class RecordingCoordinator(
     private val _totalQuestions = AtomicInteger(0)
     val totalQuestions: Int get() = _totalQuestions.get()
 
+    /** 录题单条已存储记录的元数据快照（与排序后的 answers 一一对应，彻底避免一图多题共用 captureIndex 时互相覆盖）。 */
+    data class StoredAnswerMetadata(
+        val captureIndex: Int,
+        val sourceBadge: String?,
+        val aiAnswers: List<AIAnswer>
+    )
+
     private val answers = CopyOnWriteArrayList<Pair<Int, String>>()
     private val copyTexts = CopyOnWriteArrayList<Pair<Int, String>>()
+    private val storedRecords = CopyOnWriteArrayList<StoredAnswerMetadata>()
+    @Volatile
+    private var lastNotifiedMetadata: List<StoredAnswerMetadata> = emptyList()
     private val textHashes = mutableSetOf<String>()
+
+    /** 获取当前录题会话各题号对应的本地题库来源徽标快照（不破坏既有 Callbacks 签名）。 */
+    fun getAnswerSourceBadges(): Map<Int, String> {
+        val map = LinkedHashMap<Int, String>()
+        for (rec in storedRecords) {
+            val badge = rec.sourceBadge
+            if (!badge.isNullOrBlank()) {
+                map[rec.captureIndex] = badge
+            }
+        }
+        return map
+    }
+
+    /** 按与最近一次 `notifyResults` 原子快照完全一致的排序返回逐条元数据（避免部分通知期间并发错位）。 */
+    fun getOrderedAnswerMetadata(): List<StoredAnswerMetadata> =
+        lastNotifiedMetadata.ifEmpty { synchronized(stateLock) { storedRecords.sortedBy { it.captureIndex } } }
+
+    /** 获取指定录题题号累积的全部结构化原始 [AIAnswer] 列表，供「存入本地题库」回写使用。 */
+    fun getStoredAiAnswers(captureIndex: Int): List<AIAnswer> =
+        storedRecords.filter { it.captureIndex == captureIndex }.flatMap { it.aiAnswers }
     private val stateLock = Any()  // guards textHashes writes
     private val jobs = CopyOnWriteArrayList<Job>()
     private val activeJobCount = AtomicInteger(0)
@@ -93,9 +129,13 @@ class RecordingCoordinator(
         _skippedCount.set(0)
         _failedCount.set(0)
         _totalQuestions.set(0)
-        answers.clear()
-        copyTexts.clear()
-        synchronized(stateLock) { textHashes.clear() }
+        synchronized(stateLock) {
+            answers.clear()
+            copyTexts.clear()
+            storedRecords.clear()
+            lastNotifiedMetadata = emptyList()
+            textHashes.clear()
+        }
         // P0-3: 取消上一会话遗留任务（对齐 cancel() 的 jobs.forEach{cancel}），
         //       防止旧 OCR/VLM/LLM job 完成后写入新会话 answers 与计数
         jobs.forEach { it.cancel() }
@@ -200,7 +240,8 @@ class RecordingCoordinator(
         AppLog.enter("REC", "recordingProcessBitmap Q$captureIndex")
         val job = scope.launch(Dispatchers.IO) {
             try {
-                if (AppConfig.isVisionEnabled()) {
+                // 仅本地离线模式下跳过云端 VLM，强制走本地 OCR 以便查询本地题库
+                if (AppConfig.isVisionEnabled() && !BankConfig.isOfflineOnly()) {
                     processWithVlm(bitmap, captureIndex, gen)
                 } else {
                     processWithOcr(bitmap, captureIndex, gen)
@@ -417,8 +458,35 @@ class RecordingCoordinator(
         val gen = sessionGeneration.get() // P0-3: 捕获发起代次，完成回调据此丢弃旧会话结果
         AppLog.enter("REC", "recordingFetchAnswer Q$captureIndex")
         val job = scope.launch(Dispatchers.IO) {
-            llmSemaphore?.withPermit {
-                try {
+            try {
+                // 本地题库匹配在 llmSemaphore 之外执行：Tier 1 精确命中不消耗云端并发额度、无需网络
+                var searchContext = ""
+                var usedBankContext = false
+                if (gen != sessionGeneration.get()) {
+                    AppLog.d("REC", "drop stale fetch Q$captureIndex"); return@launch
+                }
+                when (val bankOutcome = localBankLookup.resolve(text)) {
+                    is LocalBankLookupResult.DirectHit -> {
+                        if (gen != sessionGeneration.get()) {
+                            AppLog.d("REC", "drop stale local bank answer Q$captureIndex"); return@launch
+                        }
+                        storeAnswer(bankOutcome.answers, captureIndex, sourceBadge = bankOutcome.source.badgeLabel)
+                        return@launch
+                    }
+                    is LocalBankLookupResult.OfflineMiss -> {
+                        _failedCount.incrementAndGet()
+                        AppLog.w("REC", "local bank offline miss for Q$captureIndex: ${bankOutcome.message}")
+                        return@launch
+                    }
+                    is LocalBankLookupResult.WithContext -> {
+                        searchContext = bankOutcome.searchContext
+                        usedBankContext = true
+                    }
+                    LocalBankLookupResult.Bypassed,
+                    LocalBankLookupResult.Miss -> Unit
+                }
+
+                llmSemaphore?.withPermit {
                     // P0-3: 发起前代次已变（新会话已启动）→ 不再请求，避免旧请求回填新会话
                     if (gen != sessionGeneration.get()) {
                         AppLog.d("REC", "drop stale fetch Q$captureIndex"); return@withPermit
@@ -428,13 +496,13 @@ class RecordingCoordinator(
                         return@withPermit
                     }
                     val questionTypes = AppConfig.getQuestionTypes()
-                    // 仅工具模式：联网搜索由 LLM 自主调用工具完成（预搜索注入已移除）
+                    // 仅工具模式：联网搜索由 LLM 自主调用工具完成；Tier 2 候选上下文通过 searchContext 传入
                     // P1-1: 录制路径外层超时兜底（放宽至工具循环上限 ~240s，不掐断合法多轮搜索），超时计失败
                     val result = withTimeoutOrNull(recordingAnswerTimeoutMs) {
                         pipeline.askLlm(
-                            text, questionTypes, "",
+                            text, questionTypes, searchContext,
                             systemPrompt = Constants.buildRecordingSystemPrompt(
-                                captureIndex, captureCount, questionTypes, ""
+                                captureIndex, captureCount, questionTypes, searchContext
                             )
                         )
                     }
@@ -453,19 +521,20 @@ class RecordingCoordinator(
                             _failedCount.incrementAndGet()
                             AppLog.w("REC", "empty answers for Q$captureIndex, counted as failed")
                         } else {
-                            storeAnswer(aiAnswers, captureIndex)
+                            val badge = if (usedBankContext) AnswerSource.LOCAL_BANK_CONTEXT.badgeLabel else null
+                            storeAnswer(aiAnswers, captureIndex, sourceBadge = badge)
                         }
                     }
                     .onFailure { error ->
                         _failedCount.incrementAndGet()
                         AppLog.e("REC", "answer failed for Q$captureIndex", error)
                     }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    _failedCount.incrementAndGet()
-                    AppLog.e("REC", "fetch failed", e)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _failedCount.incrementAndGet()
+                AppLog.e("REC", "fetch failed", e)
             }
         }
         jobs.add(job)
@@ -484,7 +553,11 @@ class RecordingCoordinator(
         }
     }
 
-    private fun storeAnswer(aiAnswers: List<AIAnswer>?, captureIndex: Int) {
+    private fun storeAnswer(
+        aiAnswers: List<AIAnswer>?,
+        captureIndex: Int,
+        sourceBadge: String? = null
+    ) {
         if (aiAnswers == null || aiAnswers.isEmpty()) return
         val displayEntry = buildString {
             append("━━━ 第 $captureIndex 题 ━━━\n")
@@ -499,14 +572,31 @@ class RecordingCoordinator(
             }
         }
         val copyEntry = buildAutoCopyText(aiAnswers)
-        answers.add(captureIndex to displayEntry)
-        copyTexts.add(captureIndex to copyEntry)
+        synchronized(stateLock) {
+            answers.add(captureIndex to displayEntry)
+            copyTexts.add(captureIndex to copyEntry)
+            storedRecords.add(
+                StoredAnswerMetadata(
+                    captureIndex = captureIndex,
+                    sourceBadge = sourceBadge,
+                    aiAnswers = aiAnswers.toList()
+                )
+            )
+        }
     }
 
     private fun notifyResults(isFinal: Boolean = true) {
+        val (sortedAnswers, sortedCopyTexts, sortedMeta) = synchronized(stateLock) {
+            Triple(
+                answers.sortedBy { it.first },
+                copyTexts.sortedBy { it.first },
+                storedRecords.sortedBy { it.captureIndex }
+            )
+        }
+        lastNotifiedMetadata = sortedMeta
         callbacks.onResultsAvailable(
-            answers = answers.sortedBy { it.first },
-            copyTexts = copyTexts.sortedBy { it.first },
+            answers = sortedAnswers,
+            copyTexts = sortedCopyTexts,
             total = maxOf(captureCount, totalQuestions), // P1-2a: 与进度分母一致，一图多题时 total 用已识别题数
             skipped = skippedCount,
             failed = failedCount,
@@ -537,9 +627,13 @@ class RecordingCoordinator(
         isActive = false
         isProcessing = false
         // Clean up state to prevent stale data on next start
-        synchronized(stateLock) { textHashes.clear() }
-        answers.clear()
-        copyTexts.clear()
+        synchronized(stateLock) {
+            textHashes.clear()
+            answers.clear()
+            copyTexts.clear()
+            storedRecords.clear()
+            lastNotifiedMetadata = emptyList()
+        }
         _captureCount.set(0)
         _processedCount.set(0)
         _skippedCount.set(0)

@@ -2,6 +2,7 @@ package com.hwb.aianswerer.api.diagnostics
 
 import com.hwb.aianswerer.api.search.WebSearchDiagnostics
 import com.hwb.aianswerer.api.search.WebSearchSelection
+import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.mcp.McpRegistry
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
@@ -31,6 +32,15 @@ internal object ExtensionAvailabilityChecker {
                 status = AvailabilityStatus.SKIPPED,
                 badgeText = "已关闭",
                 detail = "当前仅依靠模型自身知识作答"
+            )
+        }
+        if (snapshot.bankMode == BankMode.OFFLINE_ONLY && snapshot.enabledBankQuestionCount > 0) {
+            return AvailabilityCheckItem(
+                id = AvailabilityCheckId.WEB_SEARCH,
+                title = "联网搜索",
+                status = AvailabilityStatus.SKIPPED,
+                badgeText = "离线跳过",
+                detail = "当前为「仅本地离线」模式，答题不发起联网搜索"
             )
         }
         val active = resolveActiveSearchProvider(snapshot)
@@ -136,6 +146,15 @@ internal object ExtensionAvailabilityChecker {
                 status = AvailabilityStatus.SKIPPED,
                 badgeText = "未启用",
                 detail = "未挂载外部 MCP Server"
+            )
+        }
+        if (snapshot.bankMode == BankMode.OFFLINE_ONLY && snapshot.enabledBankQuestionCount > 0) {
+            return AvailabilityCheckItem(
+                id = AvailabilityCheckId.MCP,
+                title = "外部 MCP",
+                status = AvailabilityStatus.SKIPPED,
+                badgeText = "离线跳过",
+                detail = "当前为「仅本地离线」模式，答题不调用外部 MCP"
             )
         }
         if (snapshot.llmTarget == null) {

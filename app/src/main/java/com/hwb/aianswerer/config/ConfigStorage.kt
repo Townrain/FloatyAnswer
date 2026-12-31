@@ -57,6 +57,12 @@ internal object ConfigStorage {
     internal const val KEY_LONG_PRESS_DURATION = "long_press_duration"
     internal const val KEY_DEBUG_LOG = "debug_log"
     internal const val KEY_PREDICTIVE_BACK_ANIMATION = "predictive_back_animation"
+    internal const val KEY_BANK_MODE = "bank_mode"
+    internal const val KEY_BANK_EXACT_THRESHOLD = "bank_exact_threshold"
+    internal const val KEY_BANK_CANDIDATE_THRESHOLD = "bank_candidate_threshold"
+    internal const val KEY_BANK_RAG_ENABLED = "bank_rag_enabled"
+    internal const val KEY_BANK_RAG_PROVIDER_ID = "bank_rag_provider_id"
+    internal const val KEY_BANK_RAG_MODEL_ID = "bank_rag_model_id"
 
     // 语言代码常量 — OCR 支持的语言（zh/en/ja/fr/de/es/pt/ko 本地 OCR，ru/ar 需 VLM）
     internal const val LANGUAGE_ZH = "zh"
@@ -116,6 +122,8 @@ internal object ConfigStorage {
 
     private var mmkv: MMKV? = null
     private var securePrefs: SharedPreferences? = null
+
+    internal fun isInitialized(): Boolean = mmkv != null
 
     /**
      * 安全获取MMKV实例，未初始化时抛出明确异常

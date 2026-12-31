@@ -17,6 +17,7 @@ import com.hwb.aianswerer.R
 import com.hwb.aianswerer.SettingsService
 import com.hwb.aianswerer.buildCollapsedAnswerSummary
 import com.hwb.aianswerer.buildCollapsedCopyText
+import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.ui.components.FWDims
 import com.hwb.aianswerer.ui.components.WindowAContent
 import com.hwb.aianswerer.ui.components.WindowBContent
@@ -389,6 +390,7 @@ internal class OverlayWindowCoordinator(
                             ClipboardUtil.copyToClipboard(context, text)
                         }
                     },
+                    sourceBadge = viewModel.answerSourceBadges.value[1],
                     cardWidthDp = state.windowCardWidthDp.floatValue.dp,
                     maxHeightDp = state.windowCMaxHeightDp.floatValue.dp
                 )
@@ -466,7 +468,15 @@ internal class OverlayWindowCoordinator(
                         if (!visible) setWindowDFocusable(false)
                     },
                     onFollowUpInputFocusChanged = { focused -> setWindowDFocusable(focused) },
-                    onSubmitFollowUp = { question -> viewModel.submitFollowUp(question) },
+                    onSubmitFollowUp = if (BankConfig.isOfflineOnly()) null else { question -> viewModel.submitFollowUp(question) },
+                    answerSourceBadges = viewModel.answerSourceBadges.value,
+                    savedQuestionNums = viewModel.savedBankQuestionNums.value,
+                    onSaveToLocalBank = { slotNum -> viewModel.saveQuestionToLocalBank(slotNum) },
+                    onRetryWithMainModel = if (viewModel.canRetryWithMainModel.value) {
+                        { viewModel.retryWithMainModel() }
+                    } else null,
+                    isRetryingWithMainModel = viewModel.isRetryingWithMainModel.value,
+                    retryError = viewModel.retryError.value,
                     cardWidthDp = state.windowCardWidthDp.floatValue.dp,
                     maxHeightDp = state.windowDMaxHeightDp.floatValue.dp
                 )

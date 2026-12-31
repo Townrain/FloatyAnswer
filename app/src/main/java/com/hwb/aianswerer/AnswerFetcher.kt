@@ -3,6 +3,10 @@ package com.hwb.aianswerer
 import com.hwb.aianswerer.api.OpenAIClient
 import com.hwb.aianswerer.api.vision.SeparatedQuestion
 import com.hwb.aianswerer.api.vision.VisionFilterResult
+import com.hwb.aianswerer.bank.AnswerSource
+import com.hwb.aianswerer.bank.DefaultLocalBankLookup
+import com.hwb.aianswerer.bank.LocalBankLookup
+import com.hwb.aianswerer.bank.LocalBankLookupResult
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.FollowUpTurn
@@ -57,7 +61,8 @@ interface AnswerFetcherCallbacks {
 class AnswerFetcher(
     private val pipeline: CapturePipeline,
     private val scope: CoroutineScope,
-    private val callbacks: AnswerFetcherCallbacks
+    private val callbacks: AnswerFetcherCallbacks,
+    private val localBankLookup: LocalBankLookup = DefaultLocalBankLookup
 ) {
     private val fetchMutex = Mutex()
 
@@ -69,28 +74,72 @@ class AnswerFetcher(
         visionResult: VisionFilterResult? = null,
         callback: (AnswerResult) -> Unit
     ) {
+        fetchAnswerInternal(text, visionResult, bypassLocalBank = false, callback = callback)
+    }
+
+    /**
+     * Cancellable. Supports [bypassLocalBank] = true to force answering via the main cloud LLM
+     * (used by "改用主模型重答" on a local-bank answer card).
+     */
+    fun fetchAnswer(
+        text: String,
+        visionResult: VisionFilterResult? = null,
+        bypassLocalBank: Boolean,
+        callback: (AnswerResult) -> Unit
+    ) {
+        fetchAnswerInternal(text, visionResult, bypassLocalBank = bypassLocalBank, callback = callback)
+    }
+
+    private fun fetchAnswerInternal(
+        text: String,
+        visionResult: VisionFilterResult?,
+        bypassLocalBank: Boolean,
+        callback: (AnswerResult) -> Unit
+    ) {
         scope.launch {
             fetchMutex.withLock {
                 try {
+                    val questionTypes = AppConfig.getQuestionTypes()
+
+                    // Multi-question VLM path (per-question local bank check happens inside before network/LLM)
+                    if (visionResult != null && visionResult.questions.size > 1) {
+                        val result = fetchMultiQuestion(visionResult, questionTypes, bypassLocalBank)
+                        callback(result)
+                        return@withLock
+                    }
+
+                    // Single-question local bank lookup BEFORE any network check
+                    var searchContext = ""
+                    var usedBankContext = false
+                    if (!bypassLocalBank) {
+                        when (val bankOutcome = localBankLookup.resolve(text)) {
+                            is LocalBankLookupResult.DirectHit -> {
+                                callback(AnswerResult.Success(bankOutcome.answers))
+                                return@withLock
+                            }
+                            is LocalBankLookupResult.OfflineMiss -> {
+                                callback(AnswerResult.Error(bankOutcome.message))
+                                return@withLock
+                            }
+                            is LocalBankLookupResult.WithContext -> {
+                                searchContext = bankOutcome.searchContext
+                                usedBankContext = true
+                            }
+                            LocalBankLookupResult.Bypassed,
+                            LocalBankLookupResult.Miss -> Unit
+                        }
+                    }
+
                     if (!OpenAIClient.isNetworkAvailable()) {
                         callback(AnswerResult.Error("网络不可用"))
                         return@withLock
                     }
 
-                    val questionTypes = AppConfig.getQuestionTypes()
-
-                    // Multi-question VLM path
-                    if (visionResult != null && visionResult.questions.size > 1) {
-                        val result = fetchMultiQuestion(visionResult, questionTypes)
-                        callback(result)
-                        return@withLock
-                    }
-
-                    // 联网搜索由 LLM 自主调用工具完成（预搜索注入已移除）
+                    // 联网搜索由 LLM 自主调用工具完成（预搜索注入已移除）；Tier 2 候选上下文通过 searchContext 传入
                     callbacks.onStatus(FloatingStatus.GettingAnswer, "获取答案中…")
 
                     val result = withTimeoutOrNull(ANSWER_TIMEOUT_MS) {
-                        pipeline.askLlm(text, questionTypes, "")
+                        pipeline.askLlm(text, questionTypes, searchContext)
                     }
                     if (result == null) {
                         AppLog.e("AnswerFetcher", "fetchAnswer timed out after ${ANSWER_TIMEOUT_MS}ms")
@@ -98,14 +147,18 @@ class AnswerFetcher(
                         return@withLock
                     }
 
-
                     result
                         .onSuccess { answers ->
                             if (answers.isEmpty()) {
                                 AppLog.w("AnswerFetcher", "empty answers from single-question path")
                                 callback(AnswerResult.Error("未获取到答案"))
                             } else {
-                                callback(AnswerResult.Success(answers))
+                                val tagged = if (usedBankContext) {
+                                    answers.map { it.copy(source = AnswerSource.LOCAL_BANK_CONTEXT.wireValue) }
+                                } else {
+                                    answers
+                                }
+                                callback(AnswerResult.Success(tagged))
                             }
                         }
                         .onFailure { error ->
@@ -173,59 +226,136 @@ class AnswerFetcher(
 
     private suspend fun fetchMultiQuestion(
         visionResult: VisionFilterResult,
-        questionTypes: Set<String>
+        questionTypes: Set<String>,
+        bypassLocalBank: Boolean
     ): AnswerResult {
         val questions = visionResult.questions.filter { it.text.isNotBlank() }
         val totalQuestions = questions.size
 
         return if (AppConfig.isParallelModeEnabled()) {
-            fetchParallel(questions, questionTypes, totalQuestions)
+            fetchParallel(questions, questionTypes, totalQuestions, bypassLocalBank)
         } else {
-            fetchSequential(questions, questionTypes, totalQuestions)
+            fetchSequential(questions, questionTypes, totalQuestions, bypassLocalBank)
         }
     }
 
     private suspend fun fetchSequential(
         questions: List<SeparatedQuestion>,
         questionTypes: Set<String>,
-        totalQuestions: Int
+        totalQuestions: Int,
+        bypassLocalBank: Boolean
     ): AnswerResult {
         val allAnswers = mutableListOf<AIAnswer>()
+        var offlineBlockedCount = 0
 
         for ((idx, question) in questions.withIndex()) {
+            var searchContext = ""
+            var usedBankContext = false
+            if (!bypassLocalBank) {
+                when (val bankOutcome = localBankLookup.resolve(question.text)) {
+                    is LocalBankLookupResult.DirectHit -> {
+                        allAnswers.addAll(bankOutcome.answers)
+                        continue
+                    }
+                    is LocalBankLookupResult.OfflineMiss -> {
+                        continue
+                    }
+                    is LocalBankLookupResult.WithContext -> {
+                        searchContext = bankOutcome.searchContext
+                        usedBankContext = true
+                    }
+                    LocalBankLookupResult.Bypassed,
+                    LocalBankLookupResult.Miss -> Unit
+                }
+            }
+
+            if (!OpenAIClient.isNetworkAvailable()) {
+                offlineBlockedCount++
+                continue
+            }
+
             callbacks.onStatus(FloatingStatus.GettingAnswer,
                 "获取答案中 (${idx + 1}/$totalQuestions)")
-            val result = pipeline.askLlm(question.text, questionTypes, "")
+            val result = pipeline.askLlm(question.text, questionTypes, searchContext)
 
-            result.onSuccess { answers -> allAnswers.addAll(answers) }
-                .onFailure { error ->
-                    AppLog.e("AnswerFetcher", "题目${idx + 1}答题失败: ${error.message}")
+            result.onSuccess { answers ->
+                val tagged = if (usedBankContext) {
+                    answers.map { it.copy(source = AnswerSource.LOCAL_BANK_CONTEXT.wireValue) }
+                } else {
+                    answers
                 }
+                allAnswers.addAll(tagged)
+            }.onFailure { error ->
+                AppLog.e("AnswerFetcher", "题目${idx + 1}答题失败: ${error.message}")
+            }
         }
 
-        return if (allAnswers.isNotEmpty()) AnswerResult.Success(allAnswers)
-        else AnswerResult.Error("所有题目答题失败")
+        if (allAnswers.isNotEmpty()) return AnswerResult.Success(allAnswers)
+        if (offlineBlockedCount > 0 && offlineBlockedCount == questions.size) {
+            return AnswerResult.Error("网络不可用")
+        }
+        return AnswerResult.Error("所有题目答题失败")
     }
 
     private suspend fun fetchParallel(
         questions: List<SeparatedQuestion>,
         questionTypes: Set<String>,
-        totalQuestions: Int
+        totalQuestions: Int,
+        bypassLocalBank: Boolean
     ): AnswerResult {
         val maxConcurrency = AppConfig.getMaxConcurrency()
         val completedCount = AtomicInteger(0)
         val failedCount = AtomicInteger(0)
+        val offlineBlockedCount = AtomicInteger(0)
         val allAnswers = arrayOfNulls<List<AIAnswer>>(questions.size)
         val semaphore = Semaphore(maxConcurrency)
 
         kotlinx.coroutines.coroutineScope {
             val jobs = questions.mapIndexed { idx, question ->
                 async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        try {
-                            val result = pipeline.askLlm(question.text, questionTypes, "")
+                    try {
+                        var searchContext = ""
+                        var usedBankContext = false
+                        if (!bypassLocalBank) {
+                            when (val bankOutcome = localBankLookup.resolve(question.text)) {
+                                is LocalBankLookupResult.DirectHit -> {
+                                    allAnswers[idx] = bankOutcome.answers
+                                    val completed = completedCount.incrementAndGet()
+                                    withContext(Dispatchers.Main) {
+                                        callbacks.onStatus(
+                                            FloatingStatus.GettingAnswer,
+                                            "答题中 ($completed/$totalQuestions)"
+                                        )
+                                    }
+                                    return@async
+                                }
+                                is LocalBankLookupResult.OfflineMiss -> {
+                                    failedCount.incrementAndGet()
+                                    completedCount.incrementAndGet()
+                                    return@async
+                                }
+                                is LocalBankLookupResult.WithContext -> {
+                                    searchContext = bankOutcome.searchContext
+                                    usedBankContext = true
+                                }
+                                LocalBankLookupResult.Bypassed,
+                                LocalBankLookupResult.Miss -> Unit
+                            }
+                        }
+
+                        semaphore.withPermit {
+                            if (!OpenAIClient.isNetworkAvailable()) {
+                                offlineBlockedCount.incrementAndGet()
+                                failedCount.incrementAndGet()
+                                return@withPermit
+                            }
+                            val result = pipeline.askLlm(question.text, questionTypes, searchContext)
                             result.onSuccess { answers ->
-                                allAnswers[idx] = answers
+                                allAnswers[idx] = if (usedBankContext) {
+                                    answers.map { it.copy(source = AnswerSource.LOCAL_BANK_CONTEXT.wireValue) }
+                                } else {
+                                    answers
+                                }
                             }.onFailure { error ->
                                 AppLog.e("AnswerFetcher", "题目${idx + 1}答题失败: ${error.message}")
                                 failedCount.incrementAndGet()
@@ -235,18 +365,18 @@ class AnswerFetcher(
                                 callbacks.onStatus(FloatingStatus.GettingAnswer,
                                     "答题中 ($completed/$totalQuestions)")
                             }
-                        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
-                            // M12: 超时也计入失败，否则部分超时时不提示"部分题目获取失败"
-                            failedCount.incrementAndGet()
-                            withContext(Dispatchers.Main) {
-                                callbacks.onError("超时")
-                            }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            AppLog.e("AnswerFetcher", "题目${idx + 1}处理异常: ${e.message}")
-                            failedCount.incrementAndGet()
                         }
+                    } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                        // M12: 超时也计入失败，否则部分超时时不提示"部分题目获取失败"
+                        failedCount.incrementAndGet()
+                        withContext(Dispatchers.Main) {
+                            callbacks.onError("超时")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        AppLog.e("AnswerFetcher", "题目${idx + 1}处理异常: ${e.message}")
+                        failedCount.incrementAndGet()
                     }
                 }
             }
@@ -259,6 +389,9 @@ class AnswerFetcher(
                 callbacks.onToast("部分题目获取失败")
             }
             return AnswerResult.Success(ordered)
+        }
+        if (offlineBlockedCount.get() > 0 && offlineBlockedCount.get() == questions.size) {
+            return AnswerResult.Error("网络不可用")
         }
         return AnswerResult.Error("所有题目答题失败")
     }
