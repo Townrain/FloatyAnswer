@@ -587,4 +587,206 @@ class HttpMcpClientTest {
         }
         assertTrue("External TimeoutCancellationException must propagate", timedOut)
     }
+
+    @Test
+    fun `streamable HTTP SSE cancels blocking heartbeat stream promptly on coroutine timeout`() = runBlocking {
+        val holdOpen = CountDownLatch(1)
+        val serverSocket = ServerSocket(0)
+        val port = serverSocket.localPort
+        val serverThread = thread(isDaemon = true) {
+            try {
+                while (!serverSocket.isClosed) {
+                    val sock = try {
+                        serverSocket.accept()
+                    } catch (_: IOException) {
+                        break
+                    }
+                    thread(isDaemon = true) {
+                        sock.use { s ->
+                            val reader = s.getInputStream().bufferedReader()
+                            val requestLine = reader.readLine() ?: return@use
+                            var contentLength = 0
+                            while (true) {
+                                val header = reader.readLine() ?: break
+                                if (header.isEmpty()) break
+                                if (header.startsWith("Content-Length:", ignoreCase = true)) {
+                                    contentLength = header.substringAfter(':').trim().toIntOrNull() ?: 0
+                                }
+                            }
+                            val bodyChars = CharArray(contentLength)
+                            var offset = 0
+                            while (offset < contentLength) {
+                                val n = reader.read(bodyChars, offset, contentLength - offset)
+                                if (n == -1) break
+                                offset += n
+                            }
+                            val out = OutputStreamWriter(s.getOutputStream(), Charsets.UTF_8)
+                            if (requestLine.startsWith("DELETE ")) {
+                                out.write("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n")
+                                out.flush()
+                                return@use
+                            }
+                            // Send SSE headers + heartbeat comment, then stall without sending matching JSON-RPC id
+                            out.write(
+                                "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: text/event-stream\r\n" +
+                                    "Transfer-Encoding: chunked\r\n\r\n"
+                            )
+                            val hb = ": keep-alive\n\n"
+                            out.write("${hb.toByteArray(Charsets.UTF_8).size.toString(16)}\r\n$hb\r\n")
+                            out.flush()
+                            holdOpen.await(15, TimeUnit.SECONDS)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        try {
+            val cfg = McpServerConfig(
+                id = "srv_stalled_sse",
+                name = "Stalled SSE",
+                transport = McpTransport.STREAMABLE_HTTP,
+                endpoint = "http://127.0.0.1:$port/mcp"
+            )
+            val startMs = System.currentTimeMillis()
+            var timedOut = false
+            try {
+                withTimeout(300L) {
+                    HttpMcpClient.testAndListTools(cfg)
+                }
+            } catch (_: TimeoutCancellationException) {
+                timedOut = true
+            }
+            val elapsedMs = System.currentTimeMillis() - startMs
+            assertTrue("Expected TimeoutCancellationException on stalled SSE stream", timedOut)
+            assertTrue("Blocking SSE read should abort promptly (elapsed=${elapsedMs}ms)", elapsedMs < 3_000L)
+        } finally {
+            holdOpen.countDown()
+            runCatching { serverSocket.close() }
+            serverThread.join(1_000L)
+        }
+    }
+
+    @Test
+    fun `streamable HTTP still sends DELETE session cleanup when tool call is cancelled`() = runBlocking {
+        val deleteLatch = CountDownLatch(1)
+        val deletedSessionId = AtomicReference<String?>()
+        val holdCall = CountDownLatch(1)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "DELETE") {
+                    deletedSessionId.set(request.getHeader("Mcp-Session-Id"))
+                    deleteLatch.countDown()
+                    return MockResponse().setResponseCode(204)
+                }
+                val rpc = JsonParser.parseString(request.body.readUtf8()).asJsonObject
+                val method = rpc.get("method").asString
+                val id = rpc.get("id")?.asLong
+                return when (method) {
+                    "initialize" -> MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .addHeader("Mcp-Session-Id", "sess-cancel-me")
+                        .setBody("""{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":"2025-03-26"}}""")
+                    "notifications/initialized" -> MockResponse().setResponseCode(202)
+                    "tools/call" -> {
+                        holdCall.await(10, TimeUnit.SECONDS)
+                        MockResponse().setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("""{"jsonrpc":"2.0","id":$id,"result":{"content":[]}}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        try {
+            var timedOut = false
+            try {
+                withTimeout(300L) {
+                    HttpMcpClient.callTool(streamableServer(), "slow_tool", "{}")
+                }
+            } catch (_: TimeoutCancellationException) {
+                timedOut = true
+            }
+            assertTrue("Expected external TimeoutCancellationException", timedOut)
+            assertTrue("Expected DELETE session cleanup even after cancellation", deleteLatch.await(3, TimeUnit.SECONDS))
+            assertEquals("sess-cancel-me", deletedSessionId.get())
+        } finally {
+            holdCall.countDown()
+        }
+    }
+
+    @Test
+    fun `streamable HTTP rejects tool manifest exceeding max tool count or aggregate size`() = runBlocking {
+        // Case 1: too many tools (> MAX_TOOLS_PER_SERVER)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "DELETE") return MockResponse().setResponseCode(204)
+                val rpc = JsonParser.parseString(request.body.readUtf8()).asJsonObject
+                val method = rpc.get("method").asString
+                val id = rpc.get("id")?.asLong
+                return when (method) {
+                    "initialize" -> MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":"2025-03-26"}}""")
+                    "notifications/initialized" -> MockResponse().setResponseCode(202)
+                    "tools/list" -> {
+                        val toolsJson = (1..(HttpMcpClient.MAX_TOOLS_PER_SERVER + 1))
+                            .joinToString(",") { idx -> """{"name":"tool_$idx"}""" }
+                        MockResponse()
+                            .setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("""{"jsonrpc":"2.0","id":$id,"result":{"tools":[$toolsJson]}}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val tooMany = HttpMcpClient.testAndListTools(streamableServer())
+        assertTrue("Manifest exceeding MAX_TOOLS_PER_SERVER must fail", tooMany.isFailure)
+        assertTrue(
+            "Error should mention tool count cap, got: ${tooMany.exceptionOrNull()?.message}",
+            tooMany.exceptionOrNull()?.message.orEmpty().contains("工具数量超过上限")
+        )
+
+        // Case 2: aggregate manifest size across multiple pages (> MAX_TOOLS_MANIFEST_CHARS)
+        val pageNum = AtomicInteger(0)
+        val largeDesc = "d".repeat(200 * 1024)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                if (request.method == "DELETE") return MockResponse().setResponseCode(204)
+                val rpc = JsonParser.parseString(request.body.readUtf8()).asJsonObject
+                val method = rpc.get("method").asString
+                val id = rpc.get("id")?.asLong
+                return when (method) {
+                    "initialize" -> MockResponse()
+                        .setResponseCode(200)
+                        .addHeader("Content-Type", "application/json")
+                        .setBody("""{"jsonrpc":"2.0","id":$id,"result":{"protocolVersion":"2025-03-26"}}""")
+                    "notifications/initialized" -> MockResponse().setResponseCode(202)
+                    "tools/list" -> {
+                        val p = pageNum.incrementAndGet()
+                        val next = if (p < 5) ""","nextCursor":"c$p"""" else ""
+                        MockResponse()
+                            .setResponseCode(200)
+                            .addHeader("Content-Type", "application/json")
+                            .setBody("""{"jsonrpc":"2.0","id":$id,"result":{"tools":[{"name":"big_$p","description":"$largeDesc"}]$next}}""")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val tooLarge = HttpMcpClient.testAndListTools(streamableServer())
+        assertTrue("Manifest exceeding MAX_TOOLS_MANIFEST_CHARS must fail", tooLarge.isFailure)
+        assertTrue(
+            "Error should mention manifest size cap, got: ${tooLarge.exceptionOrNull()?.message}",
+            tooLarge.exceptionOrNull()?.message.orEmpty().contains("总大小超过上限")
+        )
+        assertTrue("Should stop paginating as soon as cap is exceeded (pages=${pageNum.get()})", pageNum.get() <= 3)
+    }
 }

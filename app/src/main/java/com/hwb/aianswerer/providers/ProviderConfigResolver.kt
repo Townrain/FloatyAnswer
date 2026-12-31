@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.providers
 
+import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.api.vision.VisionProviderFactory
 import com.hwb.aianswerer.models.ModelCapabilityChecker
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -30,12 +31,21 @@ internal object ProviderConfigResolver {
         modelId: String,
         preferredProviderId: String,
         legacyUrl: String,
-        legacyKey: String
+        legacyKey: String,
+        defaultLegacyUrl: String = BuildConfig.API_URL,
+        defaultLegacyModel: String = BuildConfig.API_MODEL
     ): ResolvedModelRoute? {
-        // Legacy standalone settings are a separate route. An explicit provider selection supersedes them.
-        if (preferredProviderId.isBlank()) {
-            standaloneRoute(modelId, legacyUrl, legacyKey)?.let { return it }
+        val standalone = if (preferredProviderId.isBlank()) {
+            standaloneRoute(modelId, legacyUrl, legacyKey)
+        } else {
+            null
         }
+        val isExplicitStandalone = standalone != null &&
+            legacyUrl.trim() != defaultLegacyUrl.trim() &&
+            modelId.trim() != defaultLegacyModel.trim()
+        // Explicit custom legacy URL + model + key supersedes unpinned providers;
+        // build-default URL/model act as fallback sentinels so configured providers take precedence.
+        if (isExplicitStandalone) return standalone
 
         val usable = providers.filter { isProviderUsable(it) && it.selectedModels.any(String::isNotBlank) }
         val selected = if (preferredProviderId.isNotBlank()) {
@@ -43,10 +53,13 @@ internal object ProviderConfigResolver {
             usable.firstOrNull { it.id == preferredProviderId }
         } else {
             usable.firstOrNull { modelId in it.selectedModels } ?: usable.firstOrNull()
-        } ?: return null
-        val effectiveModel = modelId.takeIf { it.isNotBlank() && it in selected.selectedModels }
-            ?: selected.selectedModels.first { it.isNotBlank() }
-        return providerRoute(selected, effectiveModel)
+        }
+        if (selected != null) {
+            val effectiveModel = modelId.takeIf { it.isNotBlank() && it in selected.selectedModels }
+                ?: selected.selectedModels.first { it.isNotBlank() }
+            return providerRoute(selected, effectiveModel)
+        }
+        return standalone
     }
 
     fun resolveVlmRoute(

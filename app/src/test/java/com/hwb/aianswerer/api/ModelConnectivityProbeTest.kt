@@ -99,4 +99,27 @@ class ModelConnectivityProbeTest {
             assertEquals(2048, body.get("max_tokens").asInt)
         }
     }
+
+    @Test
+    fun `text probe rejects oversized response body for both fixed content-length and chunked responses`() = runBlocking {
+        MockWebServer().use { server ->
+            val oversized = """{"choices":[{"message":{"content":"${"x".repeat((ModelConnectivityProbe.MAX_RESPONSE_BYTES + 1024).toInt())}"}}]}"""
+            server.enqueue(MockResponse().setResponseCode(200).setBody(oversized))
+            server.enqueue(MockResponse().setResponseCode(200).setChunkedBody(oversized, 16 * 1024))
+
+            val fixedRes = ModelConnectivityProbe.probeText(route(server))
+            assertTrue("Oversized Content-Length response must fail", fixedRes.isFailure)
+            assertTrue(
+                "Expected size limit message, got: ${fixedRes.exceptionOrNull()?.message}",
+                fixedRes.exceptionOrNull()?.message.orEmpty().contains("响应体过大")
+            )
+
+            val chunkedRes = ModelConnectivityProbe.probeText(route(server))
+            assertTrue("Oversized chunked response must fail", chunkedRes.isFailure)
+            assertTrue(
+                "Expected size limit message, got: ${chunkedRes.exceptionOrNull()?.message}",
+                chunkedRes.exceptionOrNull()?.message.orEmpty().contains("响应体过大")
+            )
+        }
+    }
 }

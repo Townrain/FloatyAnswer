@@ -10,7 +10,13 @@ import com.hwb.aianswerer.api.vision.OpenAIMessage
 import com.hwb.aianswerer.providers.ResolvedModelRoute
 import com.hwb.aianswerer.utils.JsonUtil
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -18,12 +24,16 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody
+import okio.Buffer
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal object ModelConnectivityProbe {
     private const val TIMEOUT_MS = 30_000L
+    internal const val MAX_RESPONSE_BYTES = 512L * 1024
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -105,22 +115,43 @@ internal object ModelConnectivityProbe {
             return@withContext Result.failure(IllegalArgumentException("模型地址或鉴权配置格式无效"))
         }
         val start = System.nanoTime()
+        val call = client.newCall(request)
         try {
             withTimeoutOrNull(TIMEOUT_MS) {
-                OpenAIStreamParser.awaitCancellable(client.newCall(request)).use { response ->
-                    if (!response.isSuccessful) {
-                        val suffix = if (response.isRedirect) "（重定向已拦截）" else ""
-                        Result.failure(IOException("HTTP ${response.code}$suffix"))
-                    } else {
-                        val body = response.body?.string().orEmpty()
-                        val content = parseObject(body)?.get("choices")?.takeIf { it.isJsonArray }
-                            ?.asJsonArray?.firstOrNull()?.asObjectOrNull()
-                            ?.get("message")?.asObjectOrNull()?.get("content")
-                        if (content != null && validateContent(content)) {
-                            Result.success(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start).coerceAtLeast(1L))
-                        } else {
-                            val message = if (prompt is String) "模型未返回有效的文本响应" else "模型未能识别测试图片中的颜色"
-                            Result.failure(IOException(message))
+                OpenAIStreamParser.awaitCancellable(call).use { response ->
+                    coroutineScope {
+                        val finished = AtomicBoolean(false)
+                        val cancelWatcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                            try {
+                                awaitCancellation()
+                            } finally {
+                                if (!finished.get()) {
+                                    runCatching { call.cancel() }
+                                }
+                            }
+                        }
+                        try {
+                            if (!response.isSuccessful) {
+                                val suffix = if (response.isRedirect) "（重定向已拦截）" else ""
+                                Result.failure(IOException("HTTP ${response.code}$suffix"))
+                            } else {
+                                val body = readBoundedUtf8(response.body, MAX_RESPONSE_BYTES)
+                                val content = parseObject(body)?.get("choices")?.takeIf { it.isJsonArray }
+                                    ?.asJsonArray?.firstOrNull()?.asObjectOrNull()
+                                    ?.get("message")?.asObjectOrNull()?.get("content")
+                                if (content != null && validateContent(content)) {
+                                    Result.success(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start).coerceAtLeast(1L))
+                                } else {
+                                    val message = if (prompt is String) "模型未返回有效的文本响应" else "模型未能识别测试图片中的颜色"
+                                    Result.failure(IOException(message))
+                                }
+                            }
+                        } catch (e: IOException) {
+                            currentCoroutineContext().ensureActive()
+                            throw e
+                        } finally {
+                            finished.set(true)
+                            cancelWatcher.cancel()
                         }
                     }
                 }
@@ -130,6 +161,27 @@ internal object ModelConnectivityProbe {
         } catch (e: IOException) {
             Result.failure(e)
         }
+    }
+
+    private fun readBoundedUtf8(body: ResponseBody?, maxBytes: Long): String {
+        if (body == null) return ""
+        val contentLength = body.contentLength()
+        if (contentLength > maxBytes) {
+            throw IOException("模型诊断响应体过大（超过 ${maxBytes / 1024} KB 上限）")
+        }
+        val source = body.source()
+        val buffer = Buffer()
+        var totalRead = 0L
+        val limit = maxBytes + 1
+        while (totalRead < limit) {
+            val read = source.read(buffer, minOf(8192L, limit - totalRead))
+            if (read == -1L) break
+            totalRead += read
+        }
+        if (totalRead > maxBytes) {
+            throw IOException("模型诊断响应体过大（超过 ${maxBytes / 1024} KB 上限）")
+        }
+        return buffer.readUtf8()
     }
 
     private fun extractText(content: JsonElement?): String? {

@@ -6,11 +6,15 @@ import com.hwb.aianswerer.BuildConfig
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -32,6 +36,7 @@ import okio.BufferedSource
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.resume
@@ -59,6 +64,8 @@ object HttpMcpClient : McpClient {
     private const val TOOL_CALL_TOTAL_TIMEOUT_MS = 65_000L
     private const val SESSION_CLOSE_TIMEOUT_MS = 3_000L
     private const val MAX_TOOLS_PAGES = 20
+    internal const val MAX_TOOLS_PER_SERVER = 256
+    internal const val MAX_TOOLS_MANIFEST_CHARS = 512 * 1024
     private const val MAX_RESULT_CHARS = 20_000
     private const val MAX_JSON_RESPONSE_BYTES = 2L * 1024 * 1024
     private const val MAX_SSE_LINE_BYTES = 1L * 1024 * 1024
@@ -201,27 +208,27 @@ object HttpMcpClient : McpClient {
         sessionId: String?,
         protocolVersion: String?
     ) {
-        if (sessionId.isNullOrBlank() || !currentCoroutineContext().isActive) return
-        try {
-            withTimeout(SESSION_CLOSE_TIMEOUT_MS) {
-                val request = buildAuthorizedRequest(endpoint, server, sessionId, protocolVersion)
-                    .delete()
-                    .build()
-                httpClient.newCall(request).await().use { /* 尽力清理会话，忽略 405/404 等状态码 */ }
+        if (sessionId.isNullOrBlank()) return
+        withContext(Dispatchers.IO + NonCancellable) {
+            try {
+                withTimeout(SESSION_CLOSE_TIMEOUT_MS) {
+                    val request = buildAuthorizedRequest(endpoint, server, sessionId, protocolVersion)
+                        .delete()
+                        .build()
+                    httpClient.newCall(request).await().use { /* 尽力清理会话，忽略 405/404 等状态码 */ }
+                }
+            } catch (_: TimeoutCancellationException) {
+                AppLog.d("MCP", "session DELETE timed out after ${SESSION_CLOSE_TIMEOUT_MS}ms")
+            } catch (e: Exception) {
+                AppLog.d("MCP", "session DELETE ignored: " + (e.message ?: e.javaClass.simpleName))
             }
-        } catch (e: TimeoutCancellationException) {
-            if (!currentCoroutineContext().isActive) throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            AppLog.d("MCP", "session DELETE ignored: " + (e.message ?: e.javaClass.simpleName))
         }
     }
 
     private suspend fun streamableListTools(server: McpServerConfig): List<McpToolDefinition> {
         val endpoint = validateEndpoint(server.endpoint)
         return withStreamableSession(server, endpoint) { session ->
-            val all = mutableListOf<McpToolDefinition>()
+            val accumulator = ToolManifestAccumulator()
             val seenCursors = HashSet<String>()
             var cursor: String? = null
             var page = 0
@@ -237,14 +244,14 @@ object HttpMcpClient : McpClient {
                     session.sessionId = updatedSessionId
                 }
                 val result = parseRpcResult(message ?: throw McpRemoteException("MCP Server 未返回 tools/list 响应"))
-                all += parseToolsResult(result)
+                accumulator.addPage(result)
                 val nextCursor = result.get("nextCursor")
                     ?.takeIf { it.isJsonPrimitive }
                     ?.asString
                     ?.takeIf { it.isNotBlank() }
                 cursor = if (nextCursor != null && seenCursors.add(nextCursor)) nextCursor else null
             } while (!cursor.isNullOrBlank() && page < MAX_TOOLS_PAGES)
-            all.distinctBy { it.name }
+            accumulator.toList()
         }
     }
 
@@ -267,15 +274,14 @@ object HttpMcpClient : McpClient {
             .header("Content-Type", "application/json")
             .post(payload.toString().toRequestBody(JSON_MEDIA))
             .build()
-        val response = httpClient.newCall(request).await()
-        return response.use { r ->
+        return executeCancellable(request) { r ->
             val rawNewSession = r.header("Mcp-Session-Id")?.trim()?.takeIf { it.isNotBlank() && isValidHeaderValue(it) }
             val newSession = rawNewSession ?: sessionId
             if (!r.isSuccessful) {
                 val errBody = readBoundedUtf8(r.body, MAX_ERROR_BODY_BYTES, failOnOverflow = false).take(300)
                 throw McpRemoteException(httpErrorMessage(r.code, errBody))
             }
-            if (isNotification) return@use null to newSession
+            if (isNotification) return@executeCancellable null to newSession
 
             val expectedId = id!!
             val contentType = r.header("Content-Type").orEmpty()
@@ -310,7 +316,7 @@ object HttpMcpClient : McpClient {
         val endpoint = validateEndpoint(server.endpoint)
         return withLegacySseSession(server, endpoint) { session ->
             openLegacySession(session, server)
-            val all = mutableListOf<McpToolDefinition>()
+            val accumulator = ToolManifestAccumulator()
             val seenCursors = HashSet<String>()
             var cursor: String? = null
             var page = 0
@@ -321,14 +327,14 @@ object HttpMcpClient : McpClient {
                 val message = legacyRpc(session, server, "tools/list", params)
                     ?: throw McpRemoteException("MCP Server 未返回 tools/list 响应")
                 val result = parseRpcResult(message)
-                all += parseToolsResult(result)
+                accumulator.addPage(result)
                 val nextCursor = result.get("nextCursor")
                     ?.takeIf { it.isJsonPrimitive }
                     ?.asString
                     ?.takeIf { it.isNotBlank() }
                 cursor = if (nextCursor != null && seenCursors.add(nextCursor)) nextCursor else null
             } while (!cursor.isNullOrBlank() && page < MAX_TOOLS_PAGES)
-            all.distinctBy { it.name }
+            accumulator.toList()
         }
     }
 
@@ -463,8 +469,7 @@ object HttpMcpClient : McpClient {
                 .header("Content-Type", "application/json")
                 .post(payload.toString().toRequestBody(JSON_MEDIA))
                 .build()
-            val response = httpClient.newCall(request).await()
-            response.use { r ->
+            executeCancellable(request) { r ->
                 if (!r.isSuccessful) {
                     val errBody = readBoundedUtf8(r.body, MAX_ERROR_BODY_BYTES, failOnOverflow = false).take(300)
                     throw McpRemoteException(httpErrorMessage(r.code, errBody))
@@ -655,7 +660,8 @@ object HttpMcpClient : McpClient {
             return json.takeIf { isMatchingRpcResponse(it, expectedId) }
         }
 
-        while (currentCoroutineContext().isActive) {
+        while (true) {
+            currentCoroutineContext().ensureActive()
             val line = readBoundedSseLine(source, MAX_SSE_LINE_BYTES) ?: break
             when {
                 line.isEmpty() -> dispatch()?.let { return it }
@@ -667,6 +673,7 @@ object HttpMcpClient : McpClient {
                 }
             }
         }
+        currentCoroutineContext().ensureActive()
         return dispatch()
     }
 
@@ -755,23 +762,79 @@ object HttpMcpClient : McpClient {
         return buffer.readUtf8()
     }
 
-    private fun parseToolsResult(result: JsonObject): List<McpToolDefinition> {
-        val arr = result.get("tools")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
-        return arr.mapNotNull { el ->
-            val obj = runCatching { el.asJsonObject }.getOrNull() ?: return@mapNotNull null
-            val name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
-            if (name.isEmpty()) return@mapNotNull null
-            val description = obj.get("description")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-            val schema = obj.get("inputSchema")?.takeIf { it.isJsonObject }?.asJsonObject
-            val schemaJson = schema?.toString() ?: "{\"type\":\"object\",\"properties\":{}}"
-            val estimated = ((description.length + schemaJson.length) / 4).coerceAtLeast(1)
-            McpToolDefinition(
-                name = name,
-                description = description,
-                inputSchemaJson = schemaJson,
-                estimatedTokens = estimated,
-                enabled = true
-            )
+    /**
+     * 跨分页累积并按名称去重 MCP 工具清单，同时约束总工具数与总元数据体积，
+     * 防止海量分页响应或单页极简条目膨胀导致内存压力与持久化膨胀。
+     */
+    private class ToolManifestAccumulator {
+        private val byName = LinkedHashMap<String, McpToolDefinition>()
+        private var totalChars = 0
+
+        fun addPage(result: JsonObject) {
+            val arr = result.get("tools")?.takeIf { it.isJsonArray }?.asJsonArray ?: return
+            for (el in arr) {
+                val obj = runCatching { el.asJsonObject }.getOrNull() ?: continue
+                val name = obj.get("name")?.takeIf { it.isJsonPrimitive }?.asString?.trim().orEmpty()
+                if (name.isEmpty()) continue
+                if (byName.containsKey(name)) continue
+                if (byName.size >= MAX_TOOLS_PER_SERVER) {
+                    throw McpRemoteException("MCP 工具数量超过上限（最多 $MAX_TOOLS_PER_SERVER 个）")
+                }
+                val description = obj.get("description")?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                val schema = obj.get("inputSchema")?.takeIf { it.isJsonObject }?.asJsonObject
+                val schemaJson = schema?.toString() ?: "{\"type\":\"object\",\"properties\":{}}"
+                val entryChars = name.length + description.length + schemaJson.length
+                if (entryChars > MAX_TOOLS_MANIFEST_CHARS - totalChars) {
+                    throw McpRemoteException("MCP 工具清单总大小超过上限（${MAX_TOOLS_MANIFEST_CHARS / 1024}K 字符）")
+                }
+                totalChars += entryChars
+                val estimated = ((description.length + schemaJson.length) / 4).coerceAtLeast(1)
+                byName[name] = McpToolDefinition(
+                    name = name,
+                    description = description,
+                    inputSchemaJson = schemaJson,
+                    estimatedTokens = estimated,
+                    enabled = true
+                )
+            }
+        }
+
+        fun toList(): List<McpToolDefinition> = byName.values.toList()
+    }
+
+    /**
+     * 执行异步请求并在整个响应体读取期间保持协程取消与 [Call.cancel] 联动，
+     * 避免收到响应头后的同步 Okio 读取（如 SSE 长流）越过协程超时。
+     */
+    private suspend fun <T> executeCancellable(
+        request: Request,
+        client: OkHttpClient = httpClient,
+        block: suspend (Response) -> T
+    ): T {
+        val call = client.newCall(request)
+        val response = call.await()
+        return response.use { r ->
+            coroutineScope {
+                val finished = AtomicBoolean(false)
+                val cancelWatcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        if (!finished.get()) {
+                            runCatching { call.cancel() }
+                        }
+                    }
+                }
+                try {
+                    block(r)
+                } catch (e: IOException) {
+                    currentCoroutineContext().ensureActive()
+                    throw e
+                } finally {
+                    finished.set(true)
+                    cancelWatcher.cancel()
+                }
+            }
         }
     }
 

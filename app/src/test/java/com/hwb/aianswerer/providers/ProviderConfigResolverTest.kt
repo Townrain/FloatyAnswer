@@ -380,6 +380,102 @@ class ProviderConfigResolverTest {
         assertEquals(BuildConfig.API_MODEL, AppConfig.getModelName())
     }
 
+    @Test
+    fun `AppConfig - upgraded legacy key with build-default URL and model does not bypass configured provider`() {
+        val provider = createTestProvider(
+            id = "deepseek",
+            apiHost = "https://api.deepseek.com/v1",
+            apiKey = "sk-deepseek",
+            selectedModels = listOf("deepseek-chat")
+        )
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
+        every { ConfigStorage.getSecurePrefs() } returns null
+        every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns ""
+        every { mmkvMock.decodeString(ConfigStorage.KEY_API_URL, any()) } returns BuildConfig.API_URL
+        every { mmkvMock.decodeString(ConfigStorage.KEY_API_KEY, any()) } returns "sk-legacy-old"
+        every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns BuildConfig.API_MODEL
+
+        val route = AppConfig.resolveLlmRoute()
+        assertNotNull(route)
+        assertEquals("deepseek", route!!.providerId)
+        assertEquals("https://api.deepseek.com/v1/chat/completions", route.apiUrl)
+        assertEquals("sk-deepseek", route.apiKey)
+        assertEquals("deepseek-chat", route.modelId)
+    }
+
+    @Test
+    fun `AppConfig - upgraded legacy key with build-default URL and provider model still routes to provider`() {
+        val provider = createTestProvider(
+            id = "deepseek",
+            apiHost = "https://api.deepseek.com/v1",
+            apiKey = "sk-deepseek",
+            selectedModels = listOf("deepseek-chat")
+        )
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
+        every { ConfigStorage.getSecurePrefs() } returns null
+        every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns ""
+        every { mmkvMock.decodeString(ConfigStorage.KEY_API_URL, any()) } returns BuildConfig.API_URL
+        every { mmkvMock.decodeString(ConfigStorage.KEY_API_KEY, any()) } returns "sk-legacy-old"
+        every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "deepseek-chat"
+
+        val route = AppConfig.resolveLlmRoute()
+        assertNotNull(route)
+        assertEquals("deepseek", route!!.providerId)
+        assertEquals("https://api.deepseek.com/v1/chat/completions", route.apiUrl)
+        assertEquals("sk-deepseek", route.apiKey)
+        assertEquals("deepseek-chat", route.modelId)
+    }
+
+    @Test
+    fun `AppConfig - legacy key with build defaults still works when no provider is configured`() {
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns emptyList()
+        every { ConfigStorage.getSecurePrefs() } returns null
+        every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns ""
+        every { mmkvMock.decodeString(ConfigStorage.KEY_API_URL, any()) } returns BuildConfig.API_URL
+        every { mmkvMock.decodeString(ConfigStorage.KEY_API_KEY, any()) } returns "sk-legacy-only"
+        every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns BuildConfig.API_MODEL
+
+        val route = AppConfig.resolveLlmRoute()
+        assertNotNull(route)
+        assertEquals("", route!!.providerId)
+        assertEquals(BuildConfig.API_URL, route.apiUrl)
+        assertEquals("sk-legacy-only", route.apiKey)
+        assertEquals(BuildConfig.API_MODEL, route.modelId)
+    }
+
+    @Test
+    fun `AppConfig - explicit custom legacy URL and model supersedes unpinned provider while pinned provider still wins`() {
+        val provider = createTestProvider(
+            id = "deepseek",
+            apiHost = "https://api.deepseek.com/v1",
+            apiKey = "sk-deepseek",
+            selectedModels = listOf("deepseek-chat")
+        )
+        every { ProviderStorage.getEnabledProvidersFromUserConfigs() } returns listOf(provider)
+        every { ConfigStorage.getSecurePrefs() } returns null
+        every { mmkvMock.decodeString(ConfigStorage.KEY_API_URL, any()) } returns "https://legacy-proxy.example.com/v1/chat/completions"
+        every { mmkvMock.decodeString(ConfigStorage.KEY_API_KEY, any()) } returns "sk-legacy-proxy"
+        every { mmkvMock.decodeString(ConfigStorage.KEY_MODEL_NAME, any()) } returns "custom-legacy-model"
+
+        // Unpinned: explicit custom legacy route is respected
+        every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns ""
+        val legacyRoute = AppConfig.resolveLlmRoute()
+        assertNotNull(legacyRoute)
+        assertEquals("", legacyRoute!!.providerId)
+        assertEquals("https://legacy-proxy.example.com/v1/chat/completions", legacyRoute.apiUrl)
+        assertEquals("sk-legacy-proxy", legacyRoute.apiKey)
+        assertEquals("custom-legacy-model", legacyRoute.modelId)
+
+        // Pinned: explicit provider selection supersedes legacy settings
+        every { mmkvMock.decodeString(ConfigStorage.KEY_LLM_PROVIDER_ID, any()) } returns "deepseek"
+        val pinnedRoute = AppConfig.resolveLlmRoute()
+        assertNotNull(pinnedRoute)
+        assertEquals("deepseek", pinnedRoute!!.providerId)
+        assertEquals("https://api.deepseek.com/v1/chat/completions", pinnedRoute.apiUrl)
+        assertEquals("sk-deepseek", pinnedRoute.apiKey)
+        assertEquals("deepseek-chat", pinnedRoute.modelId)
+    }
+
     // ═══════════════════════════════════════════════════════════════════
     //  resolveVisionProvider()
     // ═══════════════════════════════════════════════════════════════════
