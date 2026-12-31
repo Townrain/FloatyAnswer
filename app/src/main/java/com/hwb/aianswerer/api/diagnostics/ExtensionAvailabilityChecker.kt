@@ -257,8 +257,13 @@ internal object ExtensionAvailabilityChecker {
         )
 
     private fun validateSearchCredentials(active: LocalWebSearchConfig): Pair<String, String>? {
-        if (active.requiresApiKey && active.apiKey.isBlank()) {
-            return "缺 Key" to "搜索源「${active.name}」未填写 API Key"
+        if (active.requiresApiKeyForCurrentHost() && active.apiKey.isBlank()) {
+            val detail = if (!active.requiresApiKey) {
+                "搜索源「${active.name}」使用官方云服务时需填写 API Key（自建免鉴权实例请修改 API Host）"
+            } else {
+                "搜索源「${active.name}」未填写 API Key"
+            }
+            return "缺 Key" to detail
         }
         val effectiveHost = active.customApiHost?.takeIf { it.isNotBlank() } ?: active.apiHost
         if (active.requiresHost && effectiveHost.isBlank()) {

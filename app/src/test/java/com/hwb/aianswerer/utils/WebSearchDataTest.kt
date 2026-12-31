@@ -175,12 +175,85 @@ class WebSearchDataTest {
         assertTrue(ids.contains("bocha"))
         assertTrue(ids.contains("exa"))
         assertTrue(ids.contains("querit"))
+        assertTrue(ids.contains("firecrawl"))
+        assertTrue(ids.contains("deepseek"))
         assertTrue(ids.contains("searxng"))
         assertTrue(ids.contains("exa-mcp"))
         assertTrue(ids.contains("local-google"))
         assertTrue(ids.contains("local-bing"))
         assertTrue(ids.contains("local-baidu"))
-        assertEquals(10, ids.size)
+        assertEquals(12, ids.size)
+    }
+
+    @Test
+    fun `WebSearchProviders_PROVIDERS - firecrawl配置正确且区分官方需Key与自建免鉴权`() {
+        val firecrawl = WebSearchProviders.PROVIDERS.find { it.id == "firecrawl" }
+        assertNotNull(firecrawl)
+        assertEquals("Firecrawl", firecrawl!!.name)
+        assertEquals("https://api.firecrawl.dev", firecrawl.apiHost)
+        assertFalse(firecrawl.requiresApiKey)
+        assertTrue(firecrawl.apiKeyOptional)
+        assertFalse(firecrawl.requiresHost)
+        assertEquals("https://firecrawl.dev", firecrawl.websites?.official)
+        assertEquals("https://firecrawl.dev/app/api-keys", firecrawl.websites?.apiKey)
+
+        // 官方云服务必须填写 API Key，不能在无 Key 时视为已就绪
+        assertTrue(firecrawl.requiresApiKeyForHost(null))
+        assertTrue(firecrawl.requiresApiKeyForHost(""))
+        assertTrue(firecrawl.requiresApiKeyForHost("https://api.firecrawl.dev/"))
+        assertTrue(firecrawl.requiresApiKeyForHost("https://API.FIRECRAWL.DEV"))
+        assertFalse(firecrawl.hasValidCredentials(apiKey = "", customApiHost = null))
+        assertFalse(firecrawl.isSelfHostedKeyless(apiKey = "", customApiHost = null))
+        assertTrue(firecrawl.hasValidCredentials(apiKey = "fc-key", customApiHost = null))
+
+        // 非法 Host 不可绕过官方 Key 校验
+        assertFalse(firecrawl.isSelfHostedHost("not-a-valid-url"))
+        assertFalse(firecrawl.hasValidCredentials(apiKey = "", customApiHost = "not-a-valid-url"))
+
+        // 指向自建 HTTP(S) 实例时允许留空 Key（自建免鉴权模式）
+        assertTrue(firecrawl.isSelfHostedHost("http://192.168.1.20:3002"))
+        assertFalse(firecrawl.requiresApiKeyForHost("http://192.168.1.20:3002"))
+        assertTrue(firecrawl.hasValidCredentials(apiKey = "", customApiHost = "http://192.168.1.20:3002"))
+        assertTrue(firecrawl.isSelfHostedKeyless(apiKey = "", customApiHost = "http://192.168.1.20:3002"))
+        assertFalse(firecrawl.isSelfHostedKeyless(apiKey = "fc-self-key", customApiHost = "http://192.168.1.20:3002"))
+    }
+
+    @Test
+    fun `WebSearchProviders_PROVIDERS - deepseek配置正确`() {
+        val deepseek = WebSearchProviders.PROVIDERS.find { it.id == "deepseek" }
+        assertNotNull(deepseek)
+        assertEquals("DeepSeek Search", deepseek!!.name)
+        assertEquals("https://api.deepseek.com", deepseek.apiHost)
+        assertTrue(deepseek.requiresApiKey)
+        assertFalse(deepseek.apiKeyOptional)
+        assertFalse(deepseek.requiresHost)
+        assertEquals("https://api-docs.deepseek.com/guides/search", deepseek.websites?.official)
+        assertEquals("https://platform.deepseek.com/api_keys", deepseek.websites?.apiKey)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `WebSearchProviderEntry - requiresApiKey与apiKeyOptional不能同时为true`() {
+        WebSearchProviderEntry(
+            id = "bad",
+            name = "Bad",
+            requiresApiKey = true,
+            apiKeyOptional = true
+        )
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `LocalWebSearchConfig - requiresApiKey与apiKeyOptional不能同时为true`() {
+        LocalWebSearchConfig(
+            id = "bad",
+            name = "Bad",
+            apiHost = "https://example.com",
+            url = "",
+            requiresApiKey = true,
+            requiresHost = false,
+            supportsBasicAuth = false,
+            websites = null,
+            apiKeyOptional = true
+        )
     }
 
     @Test

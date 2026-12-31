@@ -44,8 +44,13 @@ object WebSearchDiagnostics {
         val host = resolveEffectiveHost(config)
         val key = config.apiKey.trim()
 
-        if (config.requiresApiKey && key.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key"))
+        if (config.requiresApiKeyForCurrentHost() && key.isBlank()) {
+            val message = if (!config.requiresApiKey) {
+                "${config.name} 官方云服务需要填写 API Key（自建免鉴权实例请先修改 API Host）"
+            } else {
+                "请先填写 API Key"
+            }
+            return@withContext Result.failure(IllegalArgumentException(message))
         }
         if (config.requiresHost && host.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("请先填写 API Host"))
@@ -104,8 +109,13 @@ object WebSearchDiagnostics {
         val host = resolveEffectiveHost(config)
         val key = config.apiKey.trim()
 
-        if (config.requiresApiKey && key.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key"))
+        if (config.requiresApiKeyForCurrentHost() && key.isBlank()) {
+            val message = if (!config.requiresApiKey) {
+                "${config.name} 官方云服务需要填写 API Key（自建免鉴权实例请先修改 API Host）"
+            } else {
+                "请先填写 API Key"
+            }
+            return@withContext Result.failure(IllegalArgumentException(message))
         }
         if (config.requiresHost && host.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("请先填写 API Host"))
@@ -219,6 +229,42 @@ object WebSearchDiagnostics {
                     val msg = json.get("message")?.asString ?: json.get("error_msg")?.asString ?: ""
                     if (msg.isNotBlank()) "业务错误 ($errorCode): $msg" else "业务错误 (error_code=$errorCode)"
                 } else null
+            }
+        }
+        "firecrawl" -> {
+            // 探针只做最小请求，不带 scrapeOptions，避免抓取整页 Markdown 增加延迟和消耗抓取额度
+            val body = gson.toJson(mapOf("query" to "test", "limit" to 1))
+            val req = jsonPostRequest("$host/v2/search", body) {
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer ${apiKey.trim()}")
+            }
+            req to { _, raw ->
+                val json = parseJsonObjectOrNull(raw)
+                when {
+                    json == null -> "返回非 JSON"
+                    json.isExplicitSuccessFalse() -> {
+                        json.optErrorText("error").ifBlank { "Firecrawl 返回错误" }
+                    }
+                    json.optObjectField("data")?.optArrayField("web") == null -> "响应缺少 data.web 字段"
+                    else -> null
+                }
+            }
+        }
+        "deepseek" -> {
+            val body = gson.toJson(mapOf("query" to "test", "count" to 1))
+            val req = jsonPostRequest("$host/v1/tools/search", body) {
+                addHeader("Accept", "application/json")
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer ${apiKey.trim()}")
+            }
+            req to { _, raw ->
+                val json = parseJsonObjectOrNull(raw)
+                when {
+                    json == null -> "返回非 JSON"
+                    json.get("error")?.let { !it.isJsonNull } == true -> {
+                        json.optErrorText("error").ifBlank { "DeepSeek 搜索返回错误" }
+                    }
+                    json.get("results")?.isJsonArray != true -> "响应缺少 results 字段"
+                    else -> null
+                }
             }
         }
         "searxng" -> {

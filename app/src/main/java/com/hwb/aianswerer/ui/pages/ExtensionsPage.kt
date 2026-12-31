@@ -104,7 +104,9 @@ private enum class ExtScope { ENABLED, ALL }
 private data class SearchRowModel(
     val entry: WebSearchProviderEntry,
     val enabled: Boolean,
-    val hasCredential: Boolean
+    val hasCredential: Boolean,
+    /** 自建免鉴权实例（API Key 可选且留空，已配置非官方自建 Host） */
+    val selfHostedKeyless: Boolean = false
 )
 
 private fun buildSearchRows(isPreview: Boolean): List<SearchRowModel> =
@@ -115,18 +117,18 @@ private fun buildSearchRows(isPreview: Boolean): List<SearchRowModel> =
     } else {
         WebSearchProviders.PROVIDERS.map { entry ->
             val cfg = WebSearchStorage.getUserConfig(entry.id)
-            val credOk = when {
-                entry.requiresApiKey -> cfg.apiKey.isNotBlank()
-                entry.requiresHost -> !cfg.customApiHost.isNullOrBlank()
-                else -> true
-            }
-            SearchRowModel(entry = entry, enabled = cfg.enabled, hasCredential = credOk)
+            SearchRowModel(
+                entry = entry,
+                enabled = cfg.enabled,
+                hasCredential = entry.hasValidCredentials(cfg.apiKey, cfg.customApiHost),
+                selfHostedKeyless = entry.isSelfHostedKeyless(cfg.apiKey, cfg.customApiHost)
+            )
         }
     }
 
 /**
  * 「扩展」一级页面（Tab 3 · 阶段 2 完整内嵌版）：
- * - 统一管理 10 家内置联网搜索服务（点击直入内嵌 [SearchProviderDetailPage]）
+ * - 统一管理内置联网搜索服务（点击直入内嵌 [SearchProviderDetailPage]）
  * - 统一管理外部 MCP Server（点击直入内嵌 [McpServerDetailPage]，底层走 [McpServerStorage] / [McpRegistry] 预留接口）
  */
 @Composable
@@ -343,6 +345,7 @@ fun ExtensionsPage(
                             val badgeLabel = when {
                                 row.entry.id == "exa-mcp" -> "MCP · 免 Key"
                                 row.entry.requiresApiKey -> "API"
+                                row.entry.apiKeyOptional -> "API · 自建免 Key"
                                 row.entry.requiresHost -> "LOCAL"
                                 else -> "FREE"
                             }
@@ -402,6 +405,7 @@ fun ExtensionsPage(
                                             ) {
                                                 Text(
                                                     row.entry.name,
+                                                    modifier = Modifier.weight(1f, fill = false),
                                                     style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
@@ -411,7 +415,10 @@ fun ExtensionsPage(
                                             }
                                             Text(
                                                 text = when {
-                                                    !row.hasCredential -> "点击配置 API Key / Host"
+                                                    !row.hasCredential ->
+                                                        if (row.entry.apiKeyOptional) "点击填写 API Key 或自建 Host"
+                                                        else "点击配置 API Key / Host"
+                                                    row.enabled && row.selfHostedKeyless -> "1/1 Tool · 自建免鉴权"
                                                     row.enabled -> "1/1 Tool · 已就绪"
                                                     else -> "点击进入详情配置"
                                                 },

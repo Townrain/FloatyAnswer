@@ -147,6 +147,164 @@ class QueritSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider
     }
 }
 
+/** 搜索结果摘要上限：避免超长正文撑爆模型上下文 */
+internal const val MAX_WEB_SEARCH_SNIPPET_CHARS = 1000
+
+internal fun capSearchSnippet(text: String, max: Int = MAX_WEB_SEARCH_SNIPPET_CHARS): String {
+    if (text.length <= max) return text
+    // 不在代理对中间截断，避免产生孤立的高代理项
+    var cut = max.coerceAtLeast(0)
+    if (cut > 0 && Character.isHighSurrogate(text[cut - 1])) cut -= 1
+    return text.take(cut).trimEnd() + "…"
+}
+
+/** 安全读取 JSON 字符串字段：缺失、JsonNull 或非基本类型一律返回空串 */
+internal fun com.google.gson.JsonObject.optStringField(key: String): String {
+    val el = get(key) ?: return ""
+    return if (el.isJsonPrimitive) el.asString else ""
+}
+
+/** 安全读取 JSON 对象字段：缺失、JsonNull 或类型不符一律返回 null（避免 Gson unchecked checkcast 抛 ClassCastException） */
+internal fun com.google.gson.JsonObject.optObjectField(key: String): com.google.gson.JsonObject? =
+    get(key)?.takeIf { it.isJsonObject }?.asJsonObject
+
+/** 安全读取 JSON 数组字段：缺失、JsonNull 或类型不符一律返回 null */
+internal fun com.google.gson.JsonObject.optArrayField(key: String): com.google.gson.JsonArray? =
+    get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+
+/**
+ * 读取错误字段的可读文案：字符串直接返回；对象优先取 message，缺失或非字符串时回退原始 JSON 文本；
+ * 数组等其他类型同样回退原始 JSON 文本；字段缺失、JsonNull 或空对象/空数组返回空串。
+ */
+internal fun com.google.gson.JsonObject.optErrorText(key: String = "error"): String {
+    val el = get(key) ?: return ""
+    if (el.isJsonNull) return ""
+    if (el.isJsonPrimitive) return el.asString
+    if (el.isJsonObject) {
+        el.asJsonObject.optStringField("message").takeIf { it.isNotBlank() }?.let { return it }
+        if (el.asJsonObject.size() == 0) return ""
+    }
+    if (el.isJsonArray && el.asJsonArray.size() == 0) return ""
+    return el.toString()
+}
+
+/** Firecrawl 业务失败判定：仅当 success 字段明确为布尔 false 时视为失败，忽略非布尔值 */
+internal fun com.google.gson.JsonObject.isExplicitSuccessFalse(): Boolean {
+    val el = get("success") ?: return false
+    return el.isJsonPrimitive && el.asJsonPrimitive.isBoolean && !el.asBoolean
+}
+
+/** 按 Unicode 码点截断，避免把代理对拆成半个字符 */
+internal fun truncateToCodePoints(text: String, maxCodePoints: Int): String {
+    if (maxCodePoints <= 0 || text.isEmpty()) return ""
+    val count = text.codePointCount(0, text.length)
+    if (count <= maxCodePoints) return text
+    return text.substring(0, text.offsetByCodePoints(0, maxCodePoints))
+}
+
+/**
+ * Firecrawl 搜索：POST {host}/v2/search，返回 data.web[]（title / url / description 或 markdown）。
+ * 默认不附带 scrapeOptions，避免逐页渲染整页 Markdown 拖慢悬浮窗答题、额外消耗抓取额度与引入导航栏噪音。
+ */
+class FirecrawlSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider(config) {
+    override suspend fun search(query: String, maxResults: Int): List<WebSearchResult> {
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) return emptyList()
+        if (config.requiresApiKeyForCurrentHost() && apiKey.isBlank()) {
+            AppLog.w("Firecrawl", "search skipped: API key required for official Firecrawl endpoint")
+            return emptyList()
+        }
+        val limit = maxResults.coerceIn(1, MAX_RESULTS)
+        val body = gson.toJson(
+            mapOf(
+                "query" to truncateToCodePoints(trimmedQuery, MAX_QUERY_CHARS),
+                "limit" to limit
+            )
+        )
+        val headers = mutableListOf<Pair<String, String>>()
+        if (apiKey.isNotBlank()) headers.add("Authorization" to "Bearer ${apiKey.trim()}")
+        headers.add("Content-Type" to "application/json")
+        val json = httpPostJson("$apiHost/v2/search", body, *headers.toTypedArray()) ?: return emptyList()
+        if (json.isExplicitSuccessFalse()) {
+            AppLog.w("Firecrawl", "search failed: ${json.optErrorText("error").ifBlank { "Firecrawl 返回错误" }}")
+            return emptyList()
+        }
+        val arr = json.optObjectField("data")?.optArrayField("web") ?: return emptyList()
+        return arr.asSequence()
+            .mapNotNull { r ->
+                if (!r.isJsonObject) return@mapNotNull null
+                val o = r.asJsonObject
+                val title = o.optStringField("title").trim()
+                val description = o.optStringField("description").trim()
+                val markdown = o.optStringField("markdown").trim()
+                WebSearchResult(
+                    title = title,
+                    url = o.optStringField("url").trim(),
+                    snippet = capSearchSnippet(description.ifEmpty { markdown })
+                )
+            }
+            .take(limit)
+            .toList()
+    }
+
+    companion object {
+        /** Firecrawl /v2/search 的查询字符上限与 limit 上限 */
+        const val MAX_QUERY_CHARS = 500
+        const val MAX_RESULTS = 100
+    }
+}
+
+/** DeepSeek 官方搜索：POST {host}/v1/tools/search，返回 results[]（title / url / content / summary / snippet） */
+class DeepSeekSearchProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider(config) {
+    override suspend fun search(query: String, maxResults: Int): List<WebSearchResult> {
+        if (apiKey.isBlank()) return emptyList()
+        val trimmedQuery = query.trim()
+        if (trimmedQuery.isEmpty()) return emptyList()
+        val limit = maxResults.coerceIn(1, MAX_RESULTS)
+        val body = gson.toJson(
+            mapOf(
+                "query" to truncateToCodePoints(trimmedQuery, MAX_QUERY_CHARS),
+                "count" to limit
+            )
+        )
+        val json = httpPostJson(
+            "$apiHost/v1/tools/search",
+            body,
+            "Authorization" to "Bearer ${apiKey.trim()}",
+            "Accept" to "application/json",
+            "Content-Type" to "application/json"
+        ) ?: return emptyList()
+        val error = json.get("error")
+        if (error != null && !error.isJsonNull) {
+            AppLog.w("DeepSeekSearch", "search failed: ${json.optErrorText("error").ifBlank { "DeepSeek 搜索返回错误" }}")
+            return emptyList()
+        }
+        val arr = json.optArrayField("results") ?: return emptyList()
+        return arr.asSequence()
+            .mapNotNull { r ->
+                if (!r.isJsonObject) return@mapNotNull null
+                val o = r.asJsonObject
+                // summary 是面向模型的长摘要，snippet 是短摘要；优先 content → summary → snippet
+                val snippet = o.optStringField("content").trim()
+                    .ifEmpty { o.optStringField("summary").trim() }
+                    .ifEmpty { o.optStringField("snippet").trim() }
+                WebSearchResult(
+                    title = o.optStringField("title").trim(),
+                    url = o.optStringField("url").trim(),
+                    snippet = capSearchSnippet(snippet)
+                )
+            }
+            .take(limit)
+            .toList()
+    }
+
+    companion object {
+        /** DeepSeek Search API 单次查询长度与结果数上限 */
+        const val MAX_QUERY_CHARS = 128
+        const val MAX_RESULTS = 50
+    }
+}
+
 class SearXNGSProvider(config: LocalWebSearchConfig) : BaseWebSearchProvider(config) {
     override suspend fun search(query: String, maxResults: Int): List<WebSearchResult> {
         val url = "$apiHost/search?q=${java.net.URLEncoder.encode(query, "UTF-8")}&format=json&language=auto"
