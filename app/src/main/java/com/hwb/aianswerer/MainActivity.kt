@@ -20,7 +20,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.focusable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -99,12 +99,14 @@ private fun DetailFocusPane(page: MainSubpage?, content: @Composable () -> Unit)
             focusRequester.requestFocus()
         }
     }
+    // 注意：这里不能对 focusGroup 调 requestFocus，否则焦点会落进组内第一个可获得焦点的
+    // 子控件（配置页即输入框），导致一进详情页就弹出键盘。让焦点留在详情容器本身即可。
     Box(
         Modifier.fillMaxSize()
             .isolateTabPageWhenInactive(page == null)
             .semantics { paneTitle = title }
             .focusRequester(focusRequester)
-            .focusGroup()
+            .focusable()
     ) { content() }
 }
 
