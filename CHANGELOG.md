@@ -2,6 +2,22 @@
 
 All notable changes to FloatyAnswer will be documented in this file.
 
+## [1.9.4] - 2027-01-01
+
+### Fixed & Hardened
+- **Math & Code Semantic Symbol Guard**: `TextNormalizer` and `BankMatcher` now compare mathematical/programming operator and semantic Unicode signatures across stems and choice options so questions differing by operators or grouping (`x < 5` vs `x > 5`, `x*(y+z)` vs `x*y+z`, `x // 2` vs `x / 2`, `!flag` vs `flag`, `θ` vs `α`) never false-short-circuit Tier 1 and cleanly route to verification; searchable text remains isolated from signature metadata for Levenshtein scoring, polarity/number checks, and minimum-length guards, while spaceless Chinese blank brackets (`（）`/`【】`/CJK `()`) and typographic curly vs straight quotes still match cleanly without breaking code literals (`foo()`, `()`, `[]`)
+- **Local Bank DB v2 Migration & Safe Blank Deduplication**: upgraded `BankDatabaseHelper` to v2 to rebuild symbol- and blank-alias-aware `content_hash` values and refresh FTS tokens when needed; blank synonym merging now requires per-blank answer overlap so distinct blank questions with disjoint answers are never silently merged
+- **CSV/TSV Blank-Answer Column & Blank Type Inference**: `DelimitedTableImporter` now reads dedicated `blankAnswersField` columns (supporting strict Shiroha JSON arrays and semicolon/pipe plain syntax, skipping malformed JSON rows with preview warnings); `QuestionType.fromRaw` infers `BLANK` when `type` is omitted and `blankAnswers` is present; `BankImportPage` adds manual blank-answers column mapping, supports clearing `answerField` in favor of `blankAnswersField`, keeps the mapping editor open while adjusting fields, and preserves real error/warning details
+- **Bounded 20 MiB Import Guard**: added a 20 MiB stream limit across JSON, TXT, and CSV/TSV imports to prevent unbounded memory spikes on oversized files
+- **Accurate Offline Multi-Question Error Reporting**: both sequential and parallel paths in `AnswerFetcher` now track `OfflineMiss` counts and reasons separately, reporting clear local-bank miss errors and partial-miss summaries while keeping the existing pure-cloud partial-failure toast contract
+
+### Localization & Testing
+- **End-to-End Local Bank Localization (ZH / EN)**: localized local bank UI across Extensions, Import, Bank Detail, Home summary, and floating overlay source badges / save-to-bank / main-model retry actions with 100% key parity between `values/strings.xml` and `values-en/strings.xml`
+- **Database Migration & Compose UI Tests**: added `BankDatabaseMigrationTest` covering v1-to-v2 rehashing and overlapping vs disjoint blank behavior, plus `LocalBankPagesComposeTest` covering manual field-mapping import commit, in-bank search, pagination (`Load more`), JSON export, and question/bank deletion
+
+### Quality
+- Full unit suite: 1,404 tests across 108 suites (1,304 passed, 100 skipped, 0 failures); verified `:app:lintDebug` (0 errors), `:app:compileDebugAndroidTestKotlin`, and signed `:app:assembleRelease`
+
 ## [1.9.3] - 2027-01-01
 
 ### Added
