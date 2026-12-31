@@ -207,6 +207,91 @@ class ConnectivityDiagnosticsTest {
     }
 
     @Test
+    fun `firecrawl probe sends v2 search with optional bearer key and surfaces success=false error`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
+
+        val ok = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "fc-key")
+        )
+        assertTrue("expected firecrawl success but got $ok", ok.isSuccess)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/v2/search", req.path)
+        assertEquals("Bearer fc-key", req.getHeader("Authorization"))
+        val body = req.body.readUtf8()
+        assertTrue(body.contains("scrapeOptions"))
+        assertTrue(body.contains("markdown"))
+
+        // Optional key: probe still allowed without any key and sends no Authorization header
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
+        val noKey = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "  ")
+        )
+        assertTrue("expected firecrawl success without key but got $noKey", noKey.isSuccess)
+        assertNull(server.takeRequest().getHeader("Authorization"))
+
+        // Business error with HTTP 200
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":false,"error":"Unauthorized: invalid token"}"""))
+        val fail = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "bad-key")
+        )
+        assertTrue("expected failure on success=false", fail.isFailure)
+        assertTrue(fail.exceptionOrNull()?.message.orEmpty().contains("invalid token"))
+    }
+
+    @Test
+    fun `deepseek probe sends tools search request and validates results field`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
+
+        val ok = WebSearchDiagnostics.testConnectivity(searchConfig(id = "deepseek", apiKey = "ds-key"))
+        assertTrue("expected deepseek success but got $ok", ok.isSuccess)
+        val req = server.takeRequest()
+        assertEquals("POST", req.method)
+        assertEquals("/v1/tools/search", req.path)
+        assertEquals("Bearer ds-key", req.getHeader("Authorization"))
+        assertEquals("application/json", req.getHeader("Accept"))
+        val body = req.body.readUtf8()
+        assertTrue(body.contains("query"))
+        assertTrue(body.contains("count"))
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"not_results":[]}"""))
+        val missingResults = WebSearchDiagnostics.testConnectivity(searchConfig(id = "deepseek", apiKey = "ds-key"))
+        assertTrue("missing results field should fail", missingResults.isFailure)
+
+        val missingKey = WebSearchDiagnostics.testConnectivity(searchConfig(id = "deepseek", apiKey = "  "))
+        assertTrue("deepseek requires API key", missingKey.isFailure)
+    }
+
+    @Test
+    fun `firecrawl and deepseek probes tolerate non-boolean success and non-string error payloads`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":"ok","data":{"web":[]}}"""))
+        val nonBool = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "")
+        )
+        assertTrue("non-boolean success should not be treated as failure, got $nonBool", nonBool.isSuccess)
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":false,"error":{"code":"unauthorized"}}"""))
+        val objectError = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "k")
+        )
+        assertTrue(objectError.isFailure)
+        assertEquals("Firecrawl 返回错误", objectError.exceptionOrNull()?.message)
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"error":["bad","request"]}"""))
+        val arrayError = WebSearchDiagnostics.testConnectivity(searchConfig(id = "deepseek", apiKey = "ds-key"))
+        assertTrue(arrayError.isFailure)
+        assertEquals("DeepSeek 搜索返回错误", arrayError.exceptionOrNull()?.message)
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"error":{"message":"quota exceeded"}}"""))
+        val objectMsg = WebSearchDiagnostics.testConnectivity(searchConfig(id = "deepseek", apiKey = "ds-key"))
+        assertTrue(objectMsg.isFailure)
+        assertEquals("quota exceeded", objectMsg.exceptionOrNull()?.message)
+    }
+
+    @Test
     fun `searxng probe sends GET with Basic Auth and rejects non-JSON HTML`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
         val cfg = searchConfig(

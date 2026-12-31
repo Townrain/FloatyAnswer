@@ -221,6 +221,49 @@ object WebSearchDiagnostics {
                 } else null
             }
         }
+        "firecrawl" -> {
+            val body = gson.toJson(
+                mapOf(
+                    "query" to "test",
+                    "limit" to 1,
+                    "scrapeOptions" to mapOf("formats" to listOf("markdown"))
+                )
+            )
+            val req = jsonPostRequest("$host/v2/search", body) {
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey")
+            }
+            req to { _, raw ->
+                val json = parseJsonObjectOrNull(raw)
+                when {
+                    json == null -> "返回非 JSON"
+                    json.isExplicitFailure() -> {
+                        json.optStringField("error").takeIf { it.isNotBlank() } ?: "Firecrawl 返回错误"
+                    }
+                    else -> null
+                }
+            }
+        }
+        "deepseek" -> {
+            val body = gson.toJson(mapOf("query" to "test", "count" to 1))
+            val req = jsonPostRequest("$host/v1/tools/search", body) {
+                addHeader("Accept", "application/json")
+                if (apiKey.isNotBlank()) addHeader("Authorization", "Bearer $apiKey")
+            }
+            req to { _, raw ->
+                val json = parseJsonObjectOrNull(raw)
+                when {
+                    json == null -> "返回非 JSON"
+                    json.get("error")?.let { !it.isJsonNull } == true -> {
+                        val err = json.get("error")
+                        val msg = if (err.isJsonObject) err.asJsonObject.optStringField("message")
+                        else if (err.isJsonPrimitive) err.asString else ""
+                        msg.takeIf { it.isNotBlank() } ?: "DeepSeek 搜索返回错误"
+                    }
+                    json.get("results")?.isJsonArray != true -> "响应缺少 results 字段"
+                    else -> null
+                }
+            }
+        }
         "searxng" -> {
             val req = Request.Builder()
                 .url("$host/search?q=test&format=json&language=auto")

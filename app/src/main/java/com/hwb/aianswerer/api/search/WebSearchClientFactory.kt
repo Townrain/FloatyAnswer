@@ -9,6 +9,8 @@ object WebSearchClientFactory {
         "bocha"         -> BochaSearchProvider(config)
         "exa"           -> ExaSearchProvider(config)
         "querit"        -> QueritSearchProvider(config)
+        "firecrawl"     -> FirecrawlSearchProvider(config)
+        "deepseek"      -> DeepSeekSearchProvider(config)
         "searxng"       -> SearXNGSProvider(config)
         "local-google"  -> LocalGoogleSearchProvider(config)
         "local-bing"    -> LocalBingSearchProvider(config)

@@ -12,7 +12,9 @@ data class WebSearchProviderEntry(
     val requiresApiKey: Boolean = true,
     val requiresHost: Boolean = false,
     val supportsBasicAuth: Boolean = false,
-    val websites: WebSearchWebsites? = null
+    val websites: WebSearchWebsites? = null,
+    /** API Key 可选（如 Firecrawl：自建实例可免 Key，官方云服务仍建议填写） */
+    val apiKeyOptional: Boolean = false
 )
 
 data class WebSearchWebsites(
@@ -94,6 +96,27 @@ object WebSearchProviders {
             websites = WebSearchWebsites(
                 official = "https://querit.ai",
                 apiKey = "https://www.querit.ai/en/dashboard/api-keys"
+            )
+        ),
+        WebSearchProviderEntry(
+            id = "firecrawl",
+            name = "Firecrawl",
+            apiHost = "https://api.firecrawl.dev",
+            requiresApiKey = false,
+            apiKeyOptional = true,
+            websites = WebSearchWebsites(
+                official = "https://firecrawl.dev",
+                apiKey = "https://firecrawl.dev/app/api-keys"
+            )
+        ),
+        WebSearchProviderEntry(
+            id = "deepseek",
+            name = "DeepSeek Search",
+            apiHost = "https://api.deepseek.com",
+            requiresApiKey = true,
+            websites = WebSearchWebsites(
+                official = "https://api-docs.deepseek.com/guides/search",
+                apiKey = "https://platform.deepseek.com/api_keys"
             )
         ),
         WebSearchProviderEntry(

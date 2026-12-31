@@ -175,12 +175,40 @@ class WebSearchDataTest {
         assertTrue(ids.contains("bocha"))
         assertTrue(ids.contains("exa"))
         assertTrue(ids.contains("querit"))
+        assertTrue(ids.contains("firecrawl"))
+        assertTrue(ids.contains("deepseek"))
         assertTrue(ids.contains("searxng"))
         assertTrue(ids.contains("exa-mcp"))
         assertTrue(ids.contains("local-google"))
         assertTrue(ids.contains("local-bing"))
         assertTrue(ids.contains("local-baidu"))
-        assertEquals(10, ids.size)
+        assertEquals(12, ids.size)
+    }
+
+    @Test
+    fun `WebSearchProviders_PROVIDERS - firecrawl配置正确`() {
+        val firecrawl = WebSearchProviders.PROVIDERS.find { it.id == "firecrawl" }
+        assertNotNull(firecrawl)
+        assertEquals("Firecrawl", firecrawl!!.name)
+        assertEquals("https://api.firecrawl.dev", firecrawl.apiHost)
+        assertFalse(firecrawl.requiresApiKey)
+        assertTrue(firecrawl.apiKeyOptional)
+        assertFalse(firecrawl.requiresHost)
+        assertEquals("https://firecrawl.dev", firecrawl.websites?.official)
+        assertEquals("https://firecrawl.dev/app/api-keys", firecrawl.websites?.apiKey)
+    }
+
+    @Test
+    fun `WebSearchProviders_PROVIDERS - deepseek配置正确`() {
+        val deepseek = WebSearchProviders.PROVIDERS.find { it.id == "deepseek" }
+        assertNotNull(deepseek)
+        assertEquals("DeepSeek Search", deepseek!!.name)
+        assertEquals("https://api.deepseek.com", deepseek.apiHost)
+        assertTrue(deepseek.requiresApiKey)
+        assertFalse(deepseek.apiKeyOptional)
+        assertFalse(deepseek.requiresHost)
+        assertEquals("https://api-docs.deepseek.com/guides/search", deepseek.websites?.official)
+        assertEquals("https://platform.deepseek.com/api_keys", deepseek.websites?.apiKey)
     }
 
     @Test
