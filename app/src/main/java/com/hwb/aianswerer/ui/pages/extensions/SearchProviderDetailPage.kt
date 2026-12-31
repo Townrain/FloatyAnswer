@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -89,14 +90,11 @@ fun SearchProviderDetailPage(
     }
     var testState by remember(searchProviderId) { mutableStateOf<TestState?>(null) }
     var concurrencyTestState by remember(searchProviderId) { mutableStateOf<TestState?>(null) }
-    // 记录测试发起时是否走免 Key 模式，避免测试后改动 Key 输入框导致旧结果标注错位
-    var testUsedKeyless by remember(searchProviderId) { mutableStateOf(false) }
-    var concurrencyUsedKeyless by remember(searchProviderId) { mutableStateOf(false) }
+    var testRequestSeq by remember(searchProviderId) { mutableIntStateOf(0) }
+    var concurrencyRequestSeq by remember(searchProviderId) { mutableIntStateOf(0) }
     val concurrencyLimit = remember(isPreview) {
         if (isPreview) 10 else AppConfig.getMaxConcurrency().coerceIn(1, WebSearchDiagnostics.MAX_CONCURRENCY_TEST_REQUESTS)
     }
-    // Key 可选且非必填的厂商（如 Firecrawl）在 Key 留空时走免 Key 模式
-    val isOptionalKey = entry.apiKeyOptional && !entry.requiresApiKey
 
     fun buildDraftConfig(): LocalWebSearchConfig {
         val trimmedCustomHost = customHost.trim().ifBlank { null }
@@ -113,7 +111,8 @@ fun SearchProviderDetailPage(
             enabled = enabled,
             customApiHost = trimmedCustomHost,
             basicAuthUsername = basicUser.trim(),
-            basicAuthPassword = basicPass
+            basicAuthPassword = basicPass,
+            apiKeyOptional = entry.apiKeyOptional
         )
     }
 
@@ -139,7 +138,7 @@ fun SearchProviderDetailPage(
     val badgeLabel = when {
         entry.id == "exa-mcp" -> "MCP · 免 Key"
         entry.requiresApiKey -> "API"
-        entry.apiKeyOptional -> "API · Key 可选"
+        entry.apiKeyOptional -> "API · 自建免 Key"
         entry.requiresHost -> "LOCAL"
         else -> "FREE"
     }
@@ -203,17 +202,17 @@ fun SearchProviderDetailPage(
                 if (entry.requiresApiKey || entry.apiKeyOptional) {
                     ModelConfigField(
                         t = t,
-                        label = if (entry.requiresApiKey) "API Key" else "API Key（可选）",
-                        hint = if (entry.requiresApiKey) "输入搜索服务 API Key..."
-                        else "输入搜索服务 API Key（免 Key 试用或自建实例可留空）...",
+                        label = if (entry.apiKeyOptional) "API Key（自建可留空）" else "API Key",
+                        hint = if (entry.apiKeyOptional) "输入官方 API Key（自建免鉴权实例可留空）..."
+                        else "输入搜索服务 API Key...",
                         value = apiKey,
                         onValueChange = { apiKey = it; hasUnsavedDraft = true },
                         isPassword = true
                     )
-                    if (isOptionalKey) {
+                    if (entry.apiKeyOptional) {
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "留空时按免 Key 模式调用官方服务：部分网络环境可直接放行，但有额度与速率限制，也可能被官方拒绝（HTTP 401/403）；填写 API Key 可获得稳定配额，自建免鉴权实例可一直留空。",
+                            "官方云服务（${entry.apiHost}）需要填写 API Key；若使用自建免鉴权实例，修改上方 API Host 后可留空。",
                             style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp, lineHeight = 15.sp)
                         )
                     }
@@ -257,13 +256,15 @@ fun SearchProviderDetailPage(
                         onClick = {
                             if (isPreview) return@V19ActionButton
                             val draftConfig = buildDraftConfig()
-                            testUsedKeyless = isOptionalKey && apiKey.isBlank()
+                            val detailTag = if (draftConfig.isSelfHostedKeyless()) "自建免鉴权模式" else null
+                            val reqSeq = ++testRequestSeq
                             testState = TestState.Testing
                             scope.launch {
-                                testState = WebSearchDiagnostics.testConnectivity(draftConfig).fold(
-                                    { ms -> TestState.Success(ms) },
+                                val nextState = WebSearchDiagnostics.testConnectivity(draftConfig).fold(
+                                    { ms -> TestState.Success(ms, detailTag = detailTag) },
                                     { e -> TestState.Error(e.message ?: e.javaClass.simpleName) }
                                 )
+                                if (reqSeq == testRequestSeq) testState = nextState
                             }
                         }
                     )
@@ -275,16 +276,18 @@ fun SearchProviderDetailPage(
                         onClick = {
                             if (isPreview) return@V19ActionButton
                             val draftConfig = buildDraftConfig()
-                            concurrencyUsedKeyless = isOptionalKey && apiKey.isBlank()
+                            val detailTag = if (draftConfig.isSelfHostedKeyless()) "自建免鉴权模式" else null
+                            val reqSeq = ++concurrencyRequestSeq
                             concurrencyTestState = TestState.Testing
                             scope.launch {
-                                concurrencyTestState = WebSearchDiagnostics.testConcurrency(
+                                val nextState = WebSearchDiagnostics.testConcurrency(
                                     config = draftConfig,
                                     concurrency = concurrencyLimit
                                 ).fold(
-                                    { ms -> TestState.Success(ms) },
+                                    { ms -> TestState.Success(ms, detailTag = detailTag) },
                                     { e -> TestState.Error(e.message ?: e.javaClass.simpleName) }
                                 )
+                                if (reqSeq == concurrencyRequestSeq) concurrencyTestState = nextState
                             }
                         }
                     )
@@ -296,18 +299,11 @@ fun SearchProviderDetailPage(
                         Text(
                             when {
                                 ts.ms <= 0 -> "✓ 内置本地搜索就绪"
-                                testUsedKeyless -> "✓ 连接正常 (${ts.ms}ms) · 未填 Key，当前为免 Key 模式"
+                                ts.detailTag != null -> "✓ 连接正常 (${ts.ms}ms) · ${ts.detailTag}"
                                 else -> "✓ 连接正常 (${ts.ms}ms)"
                             },
                             style = DW.LabelSmall.copy(color = t.ok, fontSize = 11.5.sp)
                         )
-                        if (testUsedKeyless) {
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                "官方服务允许免 Key 试用（有额度与速率限制），建议填写 API Key 以获得稳定配额。",
-                                style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp, lineHeight = 15.sp)
-                            )
-                        }
                     }
                     is TestState.Error -> {
                         Spacer(Modifier.height(6.dp))
@@ -320,7 +316,7 @@ fun SearchProviderDetailPage(
                     is TestState.Success -> {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            if (concurrencyUsedKeyless) "✓ 并发测试 ($concurrencyLimit) 通过 (${cs.ms}ms) · 免 Key 模式"
+                            if (cs.detailTag != null) "✓ 并发测试 ($concurrencyLimit) 通过 (${cs.ms}ms) · ${cs.detailTag}"
                             else "✓ 并发测试 ($concurrencyLimit) 通过 (${cs.ms}ms)",
                             style = DW.LabelSmall.copy(color = t.ok, fontSize = 11.5.sp)
                         )

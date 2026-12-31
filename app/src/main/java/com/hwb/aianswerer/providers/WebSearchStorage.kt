@@ -174,7 +174,8 @@ object WebSearchStorage {
                 enabled = userConfig.enabled,
                 customApiHost = userConfig.customApiHost,
                 basicAuthUsername = userConfig.basicAuthUsername,
-                basicAuthPassword = userConfig.basicAuthPassword
+                basicAuthPassword = userConfig.basicAuthPassword,
+                apiKeyOptional = entry.apiKeyOptional
             )
         }
     }

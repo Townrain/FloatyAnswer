@@ -355,4 +355,52 @@ class AvailabilityDiagnosticsTest {
         assertEquals(AvailabilityStatus.FAILED, timeoutItem.status)
         assertTrue("Expected timeout detail, got: ${timeoutItem.detail}", timeoutItem.detail.contains("超时"))
     }
+
+    @Test
+    fun `search availability flags official Firecrawl missing key while allowing self-hosted keyless Firecrawl`() = runBlocking {
+        val probeCalls = AtomicInteger(0)
+        val officialMissingKey = sampleSearch(
+            id = "firecrawl",
+            name = "Firecrawl",
+            apiHost = "https://api.firecrawl.dev",
+            apiKey = "",
+            requiresApiKey = false
+        ).copy(apiKeyOptional = true)
+
+        val missingItem = ExtensionAvailabilityChecker.checkSearch(
+            snapshot = baseSnapshot(
+                searchGlobalEnabled = true,
+                selectedSearchName = "Firecrawl",
+                searchProviders = listOf(officialMissingKey)
+            ),
+            llmSupportsTools = true,
+            probeSearch = {
+                probeCalls.incrementAndGet()
+                Result.success(50L)
+            }
+        )
+        assertEquals(AvailabilityStatus.MISSING, missingItem.status)
+        assertEquals("缺 Key", missingItem.badgeText)
+        assertEquals(0, probeCalls.get())
+
+        val selfHostedKeyless = officialMissingKey.copy(
+            apiHost = "http://192.168.1.20:3002",
+            customApiHost = "http://192.168.1.20:3002"
+        )
+        val okItem = ExtensionAvailabilityChecker.checkSearch(
+            snapshot = baseSnapshot(
+                searchGlobalEnabled = true,
+                selectedSearchName = "Firecrawl",
+                searchProviders = listOf(selfHostedKeyless)
+            ),
+            llmSupportsTools = true,
+            probeSearch = {
+                probeCalls.incrementAndGet()
+                Result.success(42L)
+            }
+        )
+        assertEquals(AvailabilityStatus.OK, okItem.status)
+        assertEquals("42ms", okItem.badgeText)
+        assertEquals(1, probeCalls.get())
+    }
 }

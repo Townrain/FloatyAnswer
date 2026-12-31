@@ -44,8 +44,13 @@ object WebSearchDiagnostics {
         val host = resolveEffectiveHost(config)
         val key = config.apiKey.trim()
 
-        if (config.requiresApiKey && key.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key"))
+        if (config.requiresApiKeyForCurrentHost() && key.isBlank()) {
+            val message = if (!config.requiresApiKey) {
+                "${config.name} 官方云服务需要填写 API Key（自建免鉴权实例请先修改 API Host）"
+            } else {
+                "请先填写 API Key"
+            }
+            return@withContext Result.failure(IllegalArgumentException(message))
         }
         if (config.requiresHost && host.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("请先填写 API Host"))
@@ -104,8 +109,13 @@ object WebSearchDiagnostics {
         val host = resolveEffectiveHost(config)
         val key = config.apiKey.trim()
 
-        if (config.requiresApiKey && key.isBlank()) {
-            return@withContext Result.failure(IllegalArgumentException("请先填写 API Key"))
+        if (config.requiresApiKeyForCurrentHost() && key.isBlank()) {
+            val message = if (!config.requiresApiKey) {
+                "${config.name} 官方云服务需要填写 API Key（自建免鉴权实例请先修改 API Host）"
+            } else {
+                "请先填写 API Key"
+            }
+            return@withContext Result.failure(IllegalArgumentException(message))
         }
         if (config.requiresHost && host.isBlank()) {
             return@withContext Result.failure(IllegalArgumentException("请先填写 API Host"))
@@ -231,7 +241,7 @@ object WebSearchDiagnostics {
                 val json = parseJsonObjectOrNull(raw)
                 when {
                     json == null -> "返回非 JSON"
-                    json.isExplicitFailure() -> {
+                    json.isExplicitSuccessFalse() -> {
                         json.optErrorText("error").ifBlank { "Firecrawl 返回错误" }
                     }
                     json.optObjectField("data")?.optArrayField("web") == null -> "响应缺少 data.web 字段"

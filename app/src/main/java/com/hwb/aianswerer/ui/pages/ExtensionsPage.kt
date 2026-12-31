@@ -105,33 +105,23 @@ private data class SearchRowModel(
     val entry: WebSearchProviderEntry,
     val enabled: Boolean,
     val hasCredential: Boolean,
-    /** API Key 可选但未填写：走免 Key 试用模式 */
-    val keylessMode: Boolean = false
+    /** 自建免鉴权实例（API Key 可选且留空，已配置非官方自建 Host） */
+    val selfHostedKeyless: Boolean = false
 )
 
 private fun buildSearchRows(isPreview: Boolean): List<SearchRowModel> =
     if (isPreview) {
         WebSearchProviders.PROVIDERS.mapIndexed { idx, entry ->
-            SearchRowModel(
-                entry,
-                enabled = idx == 0 || entry.id == "exa-mcp",
-                hasCredential = true,
-                keylessMode = entry.apiKeyOptional
-            )
+            SearchRowModel(entry, enabled = idx == 0 || entry.id == "exa-mcp", hasCredential = true)
         }
     } else {
         WebSearchProviders.PROVIDERS.map { entry ->
             val cfg = WebSearchStorage.getUserConfig(entry.id)
-            val credOk = when {
-                entry.requiresApiKey -> cfg.apiKey.isNotBlank()
-                entry.requiresHost -> !cfg.customApiHost.isNullOrBlank()
-                else -> true
-            }
             SearchRowModel(
                 entry = entry,
                 enabled = cfg.enabled,
-                hasCredential = credOk,
-                keylessMode = entry.apiKeyOptional && cfg.apiKey.isBlank()
+                hasCredential = entry.hasValidCredentials(cfg.apiKey, cfg.customApiHost),
+                selfHostedKeyless = entry.isSelfHostedKeyless(cfg.apiKey, cfg.customApiHost)
             )
         }
     }
@@ -355,7 +345,7 @@ fun ExtensionsPage(
                             val badgeLabel = when {
                                 row.entry.id == "exa-mcp" -> "MCP · 免 Key"
                                 row.entry.requiresApiKey -> "API"
-                                row.entry.apiKeyOptional -> "API · Key 可选"
+                                row.entry.apiKeyOptional -> "API · 自建免 Key"
                                 row.entry.requiresHost -> "LOCAL"
                                 else -> "FREE"
                             }
@@ -425,8 +415,10 @@ fun ExtensionsPage(
                                             }
                                             Text(
                                                 text = when {
-                                                    !row.hasCredential -> "点击配置 API Key / Host"
-                                                    row.enabled && row.keylessMode -> "1/1 Tool · 免 Key 模式（点此可填 Key）"
+                                                    !row.hasCredential ->
+                                                        if (row.entry.apiKeyOptional) "点击填写 API Key 或自建 Host"
+                                                        else "点击配置 API Key / Host"
+                                                    row.enabled && row.selfHostedKeyless -> "1/1 Tool · 自建免鉴权"
                                                     row.enabled -> "1/1 Tool · 已就绪"
                                                     else -> "点击进入详情配置"
                                                 },

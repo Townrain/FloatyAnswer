@@ -207,11 +207,25 @@ class ConnectivityDiagnosticsTest {
     }
 
     @Test
-    fun `firecrawl probe sends v2 search with optional bearer key and surfaces success=false error`() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
+    fun `firecrawl probe requires key on official host, supports keyless self-hosted host, and surfaces success=false error`() = runBlocking {
+        // Official Firecrawl cloud endpoint without API key must fail fast before network I/O
+        val officialMissingKey = WebSearchDiagnostics.testConnectivity(
+            searchConfig(
+                id = "firecrawl",
+                name = "Firecrawl",
+                apiHost = "https://api.firecrawl.dev",
+                requiresApiKey = false,
+                apiKey = ""
+            ).copy(apiKeyOptional = true)
+        )
+        assertTrue("official Firecrawl without key must fail", officialMissingKey.isFailure)
+        assertTrue(officialMissingKey.exceptionOrNull()?.message.orEmpty().contains("API Key"))
+        assertEquals(0, server.requestCount)
 
+        // Authenticated request sends Bearer header and omits scrapeOptions
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
         val ok = WebSearchDiagnostics.testConnectivity(
-            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "fc-key")
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "fc-key").copy(apiKeyOptional = true)
         )
         assertTrue("expected firecrawl success but got $ok", ok.isSuccess)
         val req = server.takeRequest()
@@ -222,18 +236,18 @@ class ConnectivityDiagnosticsTest {
         assertFalse("probe should not request page scraping", body.contains("scrapeOptions"))
         assertFalse(body.contains("markdown"))
 
-        // Optional key: probe still allowed without any key and sends no Authorization header
+        // Self-hosted host (MockWebServer) allows blank key and omits Authorization header
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
-        val noKey = WebSearchDiagnostics.testConnectivity(
-            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "  ")
+        val selfHostedNoKey = WebSearchDiagnostics.testConnectivity(
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "  ").copy(apiKeyOptional = true)
         )
-        assertTrue("expected firecrawl success without key but got $noKey", noKey.isSuccess)
+        assertTrue("expected self-hosted firecrawl success without key but got $selfHostedNoKey", selfHostedNoKey.isSuccess)
         assertNull(server.takeRequest().getHeader("Authorization"))
 
         // Business error with HTTP 200
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":false,"error":"Unauthorized: invalid token"}"""))
         val fail = WebSearchDiagnostics.testConnectivity(
-            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "bad-key")
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "bad-key").copy(apiKeyOptional = true)
         )
         assertTrue("expected failure on success=false", fail.isFailure)
         assertTrue(fail.exceptionOrNull()?.message.orEmpty().contains("invalid token"))
@@ -266,14 +280,14 @@ class ConnectivityDiagnosticsTest {
     fun `firecrawl and deepseek probes tolerate non-boolean success and non-string error payloads`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":"ok","data":{"web":[]}}"""))
         val nonBool = WebSearchDiagnostics.testConnectivity(
-            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "")
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "").copy(apiKeyOptional = true)
         )
         assertTrue("non-boolean success should not be treated as failure, got $nonBool", nonBool.isSuccess)
         server.takeRequest()
 
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":false,"error":{"code":"unauthorized"}}"""))
         val objectError = WebSearchDiagnostics.testConnectivity(
-            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "k")
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "k").copy(apiKeyOptional = true)
         )
         assertTrue(objectError.isFailure)
         assertEquals("""{"code":"unauthorized"}""", objectError.exceptionOrNull()?.message)
@@ -281,7 +295,7 @@ class ConnectivityDiagnosticsTest {
 
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":false,"error":{}}"""))
         val emptyObjectError = WebSearchDiagnostics.testConnectivity(
-            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "k")
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "k").copy(apiKeyOptional = true)
         )
         assertTrue(emptyObjectError.isFailure)
         assertEquals("Firecrawl 返回错误", emptyObjectError.exceptionOrNull()?.message)
@@ -310,7 +324,7 @@ class ConnectivityDiagnosticsTest {
         listOf("""{"ok":true}""", """{"success":true,"data":{}}""", """{"success":true}""").forEach { body ->
             server.enqueue(MockResponse().setResponseCode(200).setBody(body))
             val result = WebSearchDiagnostics.testConnectivity(
-                searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "")
+                searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "").copy(apiKeyOptional = true)
             )
             assertTrue("body=$body should fail probe", result.isFailure)
             assertEquals("响应缺少 data.web 字段", result.exceptionOrNull()?.message)
@@ -322,7 +336,7 @@ class ConnectivityDiagnosticsTest {
     fun `firecrawl and deepseek probes trim surrounding whitespace from api key`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
         val fc = WebSearchDiagnostics.testConnectivity(
-            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "  fc-key  ")
+            searchConfig(id = "firecrawl", requiresApiKey = false, apiKey = "  fc-key  ").copy(apiKeyOptional = true)
         )
         assertTrue("expected firecrawl success but got $fc", fc.isSuccess)
         assertEquals("Bearer fc-key", server.takeRequest().getHeader("Authorization"))

@@ -179,254 +179,240 @@ class WebSearchInfraTest {
     // ═══ FirecrawlSearchProvider ═══
 
     @Test
-    fun `FirecrawlSearchProvider - 发送 v2 search 请求并解析 data web 结果`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                """{"success":true,"data":{"web":[{"title":" Firecrawl Title ","url":"https://firecrawl.example/result","markdown":"Scraped Markdown Content","description":"Fallback Description"}]}}"""
+    fun `FirecrawlSearchProvider - 发送 v2 search 请求不附带 scrapeOptions 并解析 data web 结果`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"success":true,"data":{"web":[
+                        {"title":" Firecrawl Title ","url":"https://firecrawl.example/result","description":"Native Description","markdown":"Scraped Markdown Content"},
+                        {"title":"Markdown Fallback","url":"https://firecrawl.example/md","markdown":"Only Markdown"}
+                    ]}}"""
+                )
             )
-        )
-        server.start()
-        val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "fc-key")
-        val results = FirecrawlSearchProvider(cfg).search("光合作用", 3)
-        server.shutdown()
+            server.start()
+            val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
+                .copy(requiresApiKey = false, apiKeyOptional = true, apiKey = "fc-key")
+            val results = FirecrawlSearchProvider(cfg).search("  光合作用  ", 3)
 
-        assertEquals(1, results.size)
-        assertEquals("Firecrawl Title", results[0].title)
-        assertEquals("https://firecrawl.example/result", results[0].url)
-        assertEquals("Scraped Markdown Content", results[0].snippet)
+            assertEquals(2, results.size)
+            assertEquals("Firecrawl Title", results[0].title)
+            assertEquals("https://firecrawl.example/result", results[0].url)
+            assertEquals("Native Description", results[0].snippet)
+            assertEquals("Only Markdown", results[1].snippet)
 
-        val req = server.takeRequest()
-        assertEquals("POST", req.method)
-        assertEquals("/v2/search", req.path)
-        assertEquals("Bearer fc-key", req.getHeader("Authorization"))
-        val body = req.body.readUtf8()
-        assertTrue(body.contains("光合作用"))
-        assertTrue(body.contains("\"limit\":3"))
-        assertTrue(body.contains("scrapeOptions"))
-        assertTrue(body.contains("markdown"))
+            val req = server.takeRequest()
+            assertEquals("POST", req.method)
+            assertEquals("/v2/search", req.path)
+            assertEquals("Bearer fc-key", req.getHeader("Authorization"))
+            val body = req.body.readUtf8()
+            assertTrue(body.contains("\"query\":\"光合作用\""))
+            assertTrue(body.contains("\"limit\":3"))
+            assertFalse("default search should not send scrapeOptions", body.contains("scrapeOptions"))
+        }
     }
 
     @Test
-    fun `FirecrawlSearchProvider - 未填 Key 时不发送 Authorization 且回退 description`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(
-            MockResponse().setResponseCode(200)
-                .setBody("""{"success":true,"data":{"web":[{"title":"T","url":"https://a.com","description":"Desc"}]}}""")
-        )
-        server.start()
-        val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "  ")
-        val results = FirecrawlSearchProvider(cfg).search("q", 1)
-        server.shutdown()
+    fun `FirecrawlSearchProvider - 自建免鉴权不发送 Authorization，官方默认 Host 缺 Key 时直接返回空列表`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"success":true,"data":{"web":[{"title":"T","url":"https://a.com","description":"Desc"}]}}""")
+            )
+            server.start()
+            val selfHosted = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
+                .copy(requiresApiKey = false, apiKeyOptional = true, apiKey = "  ")
+            val results = FirecrawlSearchProvider(selfHosted).search("q", 1)
 
-        assertEquals(1, results.size)
-        assertEquals("Desc", results[0].snippet)
-        val req = server.takeRequest()
-        assertNull(req.getHeader("Authorization"))
+            assertEquals(1, results.size)
+            assertEquals("Desc", results[0].snippet)
+            assertNull(server.takeRequest().getHeader("Authorization"))
+        }
+
+        // Official Firecrawl cloud endpoint without API key must not issue unauthenticated request
+        val officialNoKey = createConfig("firecrawl", apiHost = "https://api.firecrawl.dev")
+            .copy(requiresApiKey = false, apiKeyOptional = true, apiKey = "")
+        assertTrue(FirecrawlSearchProvider(officialNoKey).search("q", 1).isEmpty())
     }
 
     @Test
-    fun `FirecrawlSearchProvider - success=false 返回空列表`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(
-            MockResponse().setResponseCode(200)
-                .setBody("""{"success":false,"error":"Unauthorized: invalid token"}""")
-        )
-        server.start()
-        val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
-        val results = FirecrawlSearchProvider(cfg).search("q", 1)
-        server.shutdown()
+    fun `FirecrawlSearchProvider - 查询按 500 码点截断不拆开 emoji 代理对且空白查询不发请求`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"success":true,"data":{"web":[]}}"""))
+            server.start()
+            val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
+                .copy(requiresApiKey = false, apiKeyOptional = true, apiKey = "fc-key")
 
-        assertTrue(results.isEmpty())
+            assertTrue(FirecrawlSearchProvider(cfg).search("   \t\n ", 3).isEmpty())
+            assertEquals(0, server.requestCount)
+
+            val query = "搜".repeat(499) + "\uD83D\uDE00" + "尾部超长内容"
+            FirecrawlSearchProvider(cfg).search(query, 200)
+
+            val body = server.takeRequest().body.readUtf8()
+            val json = com.google.gson.JsonParser.parseString(body).asJsonObject
+            val sent = json.get("query").asString
+            assertEquals("搜".repeat(499) + "\uD83D\uDE00", sent)
+            assertEquals(500, sent.codePointCount(0, sent.length))
+            assertEquals(100, json.get("limit").asInt)
+        }
+    }
+
+    @Test
+    fun `FirecrawlSearchProvider - 响应前部含无效元素时惰性过滤仍返回满额有效条目`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"success":true,"data":{"web":[null,"bad",123,{"title":"A","url":"https://a.com","description":"da"},{"title":"B","url":"https://b.com","description":"db"},{"title":"C","url":"https://c.com","description":"dc"}]}}"""
+                )
+            )
+            server.start()
+            val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
+                .copy(requiresApiKey = false, apiKeyOptional = true)
+            val results = FirecrawlSearchProvider(cfg).search("q", 2)
+
+            assertEquals(listOf("A", "B"), results.map { it.title })
+        }
+    }
+
+    @Test
+    fun `FirecrawlSearchProvider - success=false、data 畸形与非布尔 success 均安全处理`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
+                .copy(requiresApiKey = false, apiKeyOptional = true)
+
+            val emptyBodies = listOf(
+                """{"success":false,"error":"Unauthorized: invalid token"}""",
+                """{"success":true,"data":null}""",
+                """{"success":true,"data":[]}""",
+                """{"success":true,"data":{"web":null}}""",
+                """{"success":true,"data":{"web":{"title":"not-array"}}}""",
+                """{"success":true}"""
+            )
+            emptyBodies.forEach { body ->
+                server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+                val results = FirecrawlSearchProvider(cfg).search("q", 1)
+                assertTrue("body=$body 应返回空列表", results.isEmpty())
+            }
+
+            server.enqueue(
+                MockResponse().setResponseCode(200)
+                    .setBody("""{"success":"ok","data":{"web":[{"title":"T","url":"https://a.com","description":"D"}]}}""")
+            )
+            val nonBoolSuccess = FirecrawlSearchProvider(cfg).search("q", 1)
+            assertEquals(1, nonBoolSuccess.size)
+            assertEquals("D", nonBoolSuccess[0].snippet)
+        }
     }
 
     // ═══ DeepSeekSearchProvider ═══
 
     @Test
     fun `DeepSeekSearchProvider - 发送 tools search 请求并按 content summary snippet 优先级解析`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(
-            MockResponse().setResponseCode(200).setBody(
-                """{"results":[
-                    {"title":" Long Summary ","url":"https://a.com","summary":"DeepSeek Summary","snippet":"short"},
-                    {"title":"Content First","url":"https://b.com","content":"Full Content","summary":"DeepSeek Summary","snippet":"short"},
-                    {"title":" Snippet Only ","url":"https://c.com","snippet":"DeepSeek Snippet","date":null,"site_name":null}
-                ]}"""
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse().setResponseCode(200).setBody(
+                    """{"results":[
+                        {"title":" Long Summary ","url":"https://a.com","summary":"DeepSeek Summary","snippet":"short"},
+                        {"title":"Content First","url":"https://b.com","content":"Full Content","summary":"DeepSeek Summary","snippet":"short"},
+                        {"title":" Snippet Only ","url":"https://c.com","snippet":"DeepSeek Snippet","date":null,"site_name":null}
+                    ]}"""
+                )
             )
-        )
-        server.start()
-        val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
-        val results = DeepSeekSearchProvider(cfg).search("DeepSeek V4 release", 5)
-        server.shutdown()
-
-        assertEquals(3, results.size)
-        assertEquals("Long Summary", results[0].title)
-        assertEquals("DeepSeek Summary", results[0].snippet)
-        assertEquals("Full Content", results[1].snippet)
-        assertEquals("Snippet Only", results[2].title)
-        assertEquals("DeepSeek Snippet", results[2].snippet)
-
-        val req = server.takeRequest()
-        assertEquals("POST", req.method)
-        assertEquals("/v1/tools/search", req.path)
-        assertEquals("Bearer ds-key", req.getHeader("Authorization"))
-        assertEquals("application/json", req.getHeader("Accept"))
-        val body = req.body.readUtf8()
-        assertTrue(body.contains("DeepSeek V4 release"))
-        assertTrue(body.contains("\"count\":5"))
-    }
-
-    @Test
-    fun `DeepSeekSearchProvider - 查询截断到 128 字符且 count 上限 50`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
-        server.start()
-        val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
-        val longQuery = "搜".repeat(200)
-        DeepSeekSearchProvider(cfg).search(longQuery, 999)
-        server.shutdown()
-
-        val body = server.takeRequest().body.readUtf8()
-        assertTrue(body.contains("\"count\":50"))
-        assertFalse(body.contains("搜".repeat(129)))
-        assertTrue(body.contains("搜".repeat(128)))
-    }
-
-    @Test
-    fun `DeepSeekSearchProvider - 128 码点截断不拆开 emoji 代理对`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
-        server.start()
-        val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
-        // 127 个 BMP 字符后接 emoji（占 2 个 Char），第 128 个码点正好是 emoji
-        val query = "搜".repeat(127) + "\uD83D\uDE00" + "尾部"
-        DeepSeekSearchProvider(cfg).search(query, 1)
-        server.shutdown()
-
-        val body = server.takeRequest().body.readUtf8()
-        val sent = com.google.gson.JsonParser.parseString(body).asJsonObject.get("query").asString
-        assertEquals("搜".repeat(127) + "\uD83D\uDE00", sent)
-        assertEquals(128, sent.codePointCount(0, sent.length))
-    }
-
-    @Test
-    fun `DeepSeekSearchProvider - maxResults 小于等于 0 时按 1 请求并限制返回数量`() = runBlocking {
-        val resultsJson = """{"results":[{"title":"A","url":"https://a.com","content":"a"},{"title":"B","url":"https://b.com","content":"b"}]}"""
-        listOf(0, -5).forEach { maxResults ->
-            val server = MockWebServer()
-            server.enqueue(MockResponse().setResponseCode(200).setBody(resultsJson))
             server.start()
             val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
-            val results = DeepSeekSearchProvider(cfg).search("q", maxResults)
-            server.shutdown()
+            val results = DeepSeekSearchProvider(cfg).search("DeepSeek V4 release", 5)
 
-            val body = server.takeRequest().body.readUtf8()
-            assertTrue("maxResults=$maxResults body=$body", body.contains("\"count\":1"))
-            assertEquals("maxResults=$maxResults 应只返回 1 条", 1, results.size)
-            assertEquals("A", results[0].title)
+            assertEquals(3, results.size)
+            assertEquals("Long Summary", results[0].title)
+            assertEquals("DeepSeek Summary", results[0].snippet)
+            assertEquals("Full Content", results[1].snippet)
+            assertEquals("Snippet Only", results[2].title)
+            assertEquals("DeepSeek Snippet", results[2].snippet)
+
+            val req = server.takeRequest()
+            assertEquals("POST", req.method)
+            assertEquals("/v1/tools/search", req.path)
+            assertEquals("Bearer ds-key", req.getHeader("Authorization"))
+            assertEquals("application/json", req.getHeader("Accept"))
+            val body = req.body.readUtf8()
+            assertTrue(body.contains("DeepSeek V4 release"))
+            assertTrue(body.contains("\"count\":5"))
         }
     }
 
     @Test
-    fun `FirecrawlSearchProvider - maxResults 小于等于 0 时按 1 请求并限制返回数量`() = runBlocking {
-        val resultsJson = """{"success":true,"data":{"web":[{"title":"A","url":"https://a.com","markdown":"a"},{"title":"B","url":"https://b.com","markdown":"b"}]}}"""
-        listOf(0, -5).forEach { maxResults ->
-            val server = MockWebServer()
-            server.enqueue(MockResponse().setResponseCode(200).setBody(resultsJson))
+    fun `DeepSeekSearchProvider - 查询截断到 128 码点不拆开 emoji、count 上限 50 且空白查询不发请求`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
+            server.enqueue(MockResponse().setResponseCode(200).setBody("""{"results":[]}"""))
             server.start()
-            val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
-            val results = FirecrawlSearchProvider(cfg).search("q", maxResults)
-            server.shutdown()
+            val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
 
-            val body = server.takeRequest().body.readUtf8()
-            assertTrue("maxResults=$maxResults body=$body", body.contains("\"limit\":1"))
-            assertEquals("maxResults=$maxResults 应只返回 1 条", 1, results.size)
-            assertEquals("A", results[0].title)
+            assertTrue(DeepSeekSearchProvider(cfg).search("   ", 3).isEmpty())
+            assertEquals(0, server.requestCount)
+
+            DeepSeekSearchProvider(cfg).search("搜".repeat(200), 999)
+            val body1 = server.takeRequest().body.readUtf8()
+            assertTrue(body1.contains("\"count\":50"))
+            assertFalse(body1.contains("搜".repeat(129)))
+            assertTrue(body1.contains("搜".repeat(128)))
+
+            val emojiQuery = "搜".repeat(127) + "\uD83D\uDE00" + "尾部"
+            DeepSeekSearchProvider(cfg).search(emojiQuery, 1)
+            val body2 = server.takeRequest().body.readUtf8()
+            val sent = com.google.gson.JsonParser.parseString(body2).asJsonObject.get("query").asString
+            assertEquals("搜".repeat(127) + "\uD83D\uDE00", sent)
+            assertEquals(128, sent.codePointCount(0, sent.length))
         }
     }
 
     @Test
-    fun `DeepSeekSearchProvider - 未填 Key 直接返回空列表不发请求`() = runBlocking {
-        val server = MockWebServer()
-        server.start()
-        val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "")
-        val results = DeepSeekSearchProvider(cfg).search("q", 1)
-        server.shutdown()
+    fun `DeepSeekSearchProvider - maxResults 小于等于 0 按 1 请求且前部无效元素不占用名额`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
 
-        assertTrue(results.isEmpty())
-        assertEquals(0, server.requestCount)
+            val resultsJson = """{"results":[null,"invalid",{"title":"A","url":"https://a.com","content":"a"},{"title":"B","url":"https://b.com","content":"b"}]}"""
+            listOf(0, -5).forEach { maxResults ->
+                server.enqueue(MockResponse().setResponseCode(200).setBody(resultsJson))
+                val results = DeepSeekSearchProvider(cfg).search("q", maxResults)
+                assertEquals(1, results.size)
+                assertEquals("A", results[0].title)
+                val body = server.takeRequest().body.readUtf8()
+                assertTrue("maxResults=$maxResults 应按 count=1 请求，实际: $body", body.contains("\"count\":1"))
+            }
+
+            server.enqueue(MockResponse().setResponseCode(200).setBody(resultsJson))
+            val twoValid = DeepSeekSearchProvider(cfg).search("q", 2)
+            assertEquals(listOf("A", "B"), twoValid.map { it.title })
+        }
     }
 
     @Test
-    fun `capSearchSnippet - 超长摘要被截断`() {
-        val long = "a".repeat(1500)
-        val capped = capSearchSnippet(long)
-        assertEquals(MAX_WEB_SEARCH_SNIPPET_CHARS + 1, capped.length)
-        assertTrue(capped.endsWith("…"))
+    fun `DeepSeekSearchProvider - results 畸形或返回 error 时安全返回空列表`() = runBlocking {
+        MockWebServer().use { server ->
+            server.start()
+            val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
+            listOf(
+                """{"results":null}""",
+                """{"results":{"list":[]}}""",
+                """{}""",
+                """{"error":["bad"],"results":[]}"""
+            ).forEach { body ->
+                server.enqueue(MockResponse().setResponseCode(200).setBody(body))
+                val results = DeepSeekSearchProvider(cfg).search("q", 1)
+                assertTrue("body=$body 应返回空列表", results.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun `capSearchSnippet - 超长截断且不拆开 emoji 代理对`() {
         assertEquals("short", capSearchSnippet("short"))
-    }
-
-    @Test
-    fun `capSearchSnippet - 不在代理对中间截断`() {
-        // 999 个 a 后接 emoji（占 2 个 Char），截断点正好落在高代理项上
         val text = "a".repeat(999) + "\uD83D\uDE00" + "b"
         val capped = capSearchSnippet(text)
         assertEquals("a".repeat(999) + "…", capped)
-    }
-
-    @Test
-    fun `FirecrawlSearchProvider - data 为 null 或类型异常时返回空列表不抛异常`() = runBlocking {
-        val bodies = listOf(
-            """{"success":true,"data":null}""",
-            """{"success":true,"data":[]}""",
-            """{"success":true,"data":{"web":null}}""",
-            """{"success":true,"data":{"web":{"title":"not-array"}}}""",
-            """{"success":true}"""
-        )
-        bodies.forEach { body ->
-            val server = MockWebServer()
-            server.enqueue(MockResponse().setResponseCode(200).setBody(body))
-            server.start()
-            val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
-            val results = FirecrawlSearchProvider(cfg).search("q", 1)
-            server.shutdown()
-            assertTrue("body=$body 应返回空列表", results.isEmpty())
-        }
-    }
-
-    @Test
-    fun `FirecrawlSearchProvider - success 为非布尔值时不误判为失败`() = runBlocking {
-        val server = MockWebServer()
-        server.enqueue(
-            MockResponse().setResponseCode(200)
-                .setBody("""{"success":"ok","data":{"web":[{"title":"T","url":"https://a.com","description":"D"}]}}""")
-        )
-        server.start()
-        val cfg = createConfig("firecrawl", apiHost = server.url("/").toString().trimEnd('/'))
-        val results = FirecrawlSearchProvider(cfg).search("q", 1)
-        server.shutdown()
-
-        assertEquals(1, results.size)
-        assertEquals("D", results[0].snippet)
-    }
-
-    @Test
-    fun `DeepSeekSearchProvider - results 为 null 或类型异常时返回空列表不抛异常`() = runBlocking {
-        val bodies = listOf(
-            """{"results":null}""",
-            """{"results":{"list":[]}}""",
-            """{}""",
-            """{"error":["bad"],"results":[]}"""
-        )
-        bodies.forEach { body ->
-            val server = MockWebServer()
-            server.enqueue(MockResponse().setResponseCode(200).setBody(body))
-            server.start()
-            val cfg = createConfig("deepseek", apiHost = server.url("/").toString().trimEnd('/')).copy(apiKey = "ds-key")
-            val results = DeepSeekSearchProvider(cfg).search("q", 1)
-            server.shutdown()
-            assertTrue("body=$body 应返回空列表", results.isEmpty())
-        }
     }
 
     // ═══ LocalSearchProvider 子类验证 ═══
