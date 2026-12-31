@@ -84,7 +84,7 @@ private enum class SettingsSegment(val label: String, private val baseBlockCount
     OUTPUT("呈现", 2),
     FLOAT("悬浮窗", 4),
     THEME("外观", 1),
-    ADVANCED("进阶", 4);
+    ADVANCED("进阶", 5);
 
     fun effectiveBlockCount(supportsPredictiveBack: Boolean): Int =
         if (this == THEME && supportsPredictiveBack) 2 else baseBlockCount

@@ -32,6 +32,7 @@ import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19AccordionDrawer
 import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19FlushCard
+import com.hwb.aianswerer.ui.components.V19HelpHint
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
@@ -132,7 +133,14 @@ internal fun HomeModelStepCard(
             t = t,
             onToggle = { drawerOpen = !drawerOpen }
         ) {
-            Text("全局深度思考强度 (Reasoning Effort · 5 档)", style = DW.LabelSmall.copy(color = t.osv))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("全局深度思考强度 (Reasoning Effort · 5 档)", style = DW.LabelSmall.copy(color = t.osv))
+                V19HelpHint(
+                    title = "全局深度思考强度",
+                    message = "控制支持该参数的模型在回答前投入的推理程度。档位越高，复杂题目可能分析得更充分，也可能增加响应时间和用量。具体效果取决于模型厂商是否支持 Reasoning Effort。",
+                    t = t
+                )
+            }
             V19SegmentedBar(
                 options = listOf(
                     SegmentOption(AppConfig.REASONING_OFF, "关闭"),
@@ -156,7 +164,14 @@ internal fun HomeModelStepCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("全局温度 (Temperature)", style = DW.LabelSmall.copy(color = t.osv))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("全局温度 (Temperature)", style = DW.LabelSmall.copy(color = t.osv))
+                        V19HelpHint(
+                            title = "全局温度",
+                            message = "调节生成结果的随机性。较低数值通常更稳定、直接，较高数值会增加表达和候选内容的变化。答题场景一般可从较低值开始尝试。部分模型或厂商可能固定或忽略此参数。",
+                            t = t
+                        )
+                    }
                     V19MicroBadge(formattedTemp, t, tone = BadgeTone.ACCENT, mono = true)
                 }
                 Slider(
@@ -176,7 +191,14 @@ internal fun HomeModelStepCard(
                 )
             }
 
-            Text("长按悬浮球快捷面板自定义 (Window B)", style = DW.LabelSmall.copy(color = t.osv))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("长按悬浮球快捷面板自定义 (Window B)", style = DW.LabelSmall.copy(color = t.osv))
+                V19HelpHint(
+                    title = "快捷面板自定义",
+                    message = "勾选的项目会显示在答题悬浮球的快捷面板中。运行答题模式时长按悬浮球即可打开面板，快速切换视觉识别、联网搜索、深度思考等功能。至少保留一项。",
+                    t = t
+                )
+            }
             val quickItems = remember {
                 listOf(
                     AppConfig.QUICK_MODE_VLM to "VLM 视觉",

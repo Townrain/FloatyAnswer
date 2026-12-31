@@ -34,6 +34,7 @@ import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19AccordionDrawer
 import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19FlushCard
+import com.hwb.aianswerer.ui.components.V19HelpHint
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19ToggleChip
@@ -143,7 +144,14 @@ internal fun HomeCaptureStepCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("读屏降级", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("读屏降级", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                        V19HelpHint(
+                            title = "读屏降级",
+                            message = "Shizuku 读屏遇到图片、公式或无法读取的内容时，可自动改用视觉模型（VLM）识图，或改用本地 OCR 提取文字。选择哪种方式取决于右侧设置，VLM 需要已配置可用的视觉模型。",
+                            t = t
+                        )
+                    }
                     Box(Modifier.width(196.dp)) {
                         V19SegmentedBar(
                             options = listOf(
@@ -162,7 +170,14 @@ internal fun HomeCaptureStepCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("静默直截", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("静默直截", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                        V19HelpHint(
+                            title = "静默直截",
+                            message = "开启后通过 Shizuku 直接获取屏幕截图并交给视觉模型处理，跳过无障碍读屏。适合读屏内容不完整或题目主要由图片构成的页面，需要 Shizuku 授权以及可用的 VLM。",
+                            t = t
+                        )
+                    }
                     V19ToggleChip(
                         label = if (shizukuForceVision) "已开：直截（跳过读屏）" else "直截（跳过读屏）",
                         selected = shizukuForceVision,

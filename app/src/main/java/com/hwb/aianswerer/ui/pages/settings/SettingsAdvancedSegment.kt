@@ -445,6 +445,45 @@ internal fun SettingsAdvancedSegment(
                 )
             }
         }
+
+        V19Card(t = t, modifier = Modifier.tabEntrance(4).subTabEntrance(4)) {
+            CardTitleRow("常见问题与使用手册", t)
+            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                HelpFaqItem(
+                    question = "第一次使用时从哪里开始？",
+                    answer = "先在「模型」页启用并配置模型厂商与 API Key，再到首页选择 LLM。需要识图时同时选择支持图片输入的 VLM。返回首页运行可用性自检，按结果补齐权限或连接配置。",
+                    t = t
+                )
+                HelpFaqItem(
+                    question = "LLM 和 VLM 可以选同一个模型吗？",
+                    answer = "可以。若该模型同时支持文字和图片输入，在「当前生效路由」里将两项设为同一厂商、同一模型即可直接调用。若模型不支持图片输入，视觉请求仍无法使用。",
+                    t = t
+                )
+                HelpFaqItem(
+                    question = "什么时候应该启用联网搜索？",
+                    answer = "问题涉及近期新闻、最新规定、产品版本等时可以启用。需先添加并启用搜索源，且当前 LLM 支持工具调用。检索到的信息也建议核对来源。",
+                    t = t
+                )
+                HelpFaqItem(
+                    question = "可用性检测失败后怎么处理？",
+                    answer = "先查看失败项和提示，检查相关权限、默认模型或搜索源是否已配置。修正后重新测试。LLM/VLM/搜索的单项连通测试也可在本页的「全局链路诊断」中运行。",
+                    t = t
+                )
+                HelpFaqItem(
+                    question = "并发、提示词和日志分别影响什么？",
+                    answer = "多题并发可缩短批量处理时间，但并发过高可能触发厂商限流。自定义提示词会补充 LLM 或 VLM 的任务要求，留空使用内置模板。排查问题时可临时启用调试日志并导出日志 ZIP，分享前请检查其中是否含有敏感内容。",
+                    t = t
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HelpFaqItem(question: String, answer: String, t: Th) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(question, style = DW.BodySmall.copy(color = t.ob, fontWeight = FontWeight.SemiBold, fontSize = 12.sp))
+        Text(answer, style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp, lineHeight = 16.sp))
     }
 }
 

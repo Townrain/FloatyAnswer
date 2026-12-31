@@ -28,6 +28,7 @@ import com.hwb.aianswerer.api.diagnostics.AvailabilityStatus
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19HelpHint
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19StatusDot
 import com.hwb.aianswerer.ui.components.V19WarnBanner
@@ -76,6 +77,11 @@ internal fun HomeAvailabilityCheckCard(
                             fontWeight = FontWeight.Bold
                         ),
                         maxLines = 1
+                    )
+                    V19HelpHint(
+                        title = "可用性检测",
+                        message = "一键并行检查运行权限、当前 LLM、视觉 VLM、默认搜索源和已启用扩展的可用状态。检测结果可帮助区分配置缺失与连接异常，并提供对应的修复入口。修改模型或扩展配置后可以重新测试刷新结果。",
+                        t = t
                     )
                     val (badgeText, badgeTone) = when {
                         isTesting -> "检测中" to BadgeTone.ACCENT

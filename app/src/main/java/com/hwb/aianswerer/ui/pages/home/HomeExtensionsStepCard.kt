@@ -29,6 +29,7 @@ import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19AccordionDrawer
 import com.hwb.aianswerer.ui.components.V19EqualHeightRow
 import com.hwb.aianswerer.ui.components.V19FlushCard
+import com.hwb.aianswerer.ui.components.V19HelpHint
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
@@ -143,7 +144,14 @@ internal fun HomeExtensionsStepCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("启用联网搜索 (Web Search)", style = DW.BodySmall.copy(color = t.ob, fontSize = 12.sp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("启用联网搜索 (Web Search)", style = DW.BodySmall.copy(color = t.ob, fontSize = 12.sp))
+                    V19HelpHint(
+                        title = "启用联网搜索",
+                        message = "允许支持工具调用的 LLM 在需要时查询已配置的搜索源，补充近期信息并帮助核对时效性内容。它适合新闻、最新政策或版本信息等问题，通常能减少仅凭模型旧知识作答的情况。搜索需要已启用的搜索源和支持 Tools 的模型，响应可能稍慢，检索结果仍需结合来源判断。",
+                        t = t
+                    )
+                }
                 V19Switch(
                     checked = searchGlobalEnabled,
                     t = t,

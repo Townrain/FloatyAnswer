@@ -68,6 +68,7 @@ import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.dismissSearchOutside
 import com.hwb.aianswerer.ui.components.V19Card
 import com.hwb.aianswerer.ui.components.V19EqualHeightRow
+import com.hwb.aianswerer.ui.components.V19HelpHint
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SelectionTile
@@ -357,6 +358,11 @@ fun ModelsTabPage(
                                 Text(
                                     "当前生效路由",
                                     style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                )
+                                V19HelpHint(
+                                    title = "当前生效路由",
+                                    message = "这里显示实际用于主推理（LLM）和视觉识别（VLM）的模型。若 LLM 与 VLM 选择的是同一厂商下的同一个模型，且该模型支持图像输入，应用可直接用它处理文字和图片，无需另外配置独立的 VLM。是否支持图片输入仍以厂商和模型能力为准。",
+                                    t = t
                                 )
                                 if (sameDirect) V19MicroBadge(stringResource(R.string.home_same_model_answer), t, tone = BadgeTone.OK)
                             }
