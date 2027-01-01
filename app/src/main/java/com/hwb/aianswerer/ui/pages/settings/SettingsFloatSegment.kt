@@ -233,9 +233,15 @@ internal fun SettingsFloatSegment(
                 value = floatButtonSize,
                 range = 32f..80f,
                 t = t,
+                // 拖动期间只实时更新本地预览，避免每个指针事件都触发窗口几何更新。
+                // 松手与点击轨道都在此提交最终尺寸并刷新运行中的悬浮窗。
+                onValueChangeFinished = {
+                    writeFloatConfig {
+                        AppConfig.saveFloatButtonSize(floatButtonSize.roundToInt())
+                    }
+                },
                 onValueChange = {
                     floatButtonSize = it
-                    writeFloatConfig { AppConfig.saveFloatButtonSize(it.roundToInt()) }
                 }
             )
             Sep(t)

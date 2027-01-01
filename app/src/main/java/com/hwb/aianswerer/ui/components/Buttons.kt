@@ -74,8 +74,8 @@ fun AnimatedButton(
     val elevation by animateFloatAsState(
         targetValue = when {
             variant == ButtonVariant.Tonal -> 0f
-            pressed -> 2f
-            else -> 8f
+            pressed -> 3f
+            else -> 10f
         },
         animationSpec = spring(dampingRatio = 0.40f, stiffness = 400f),
         label = "btn_elevation"
@@ -119,7 +119,12 @@ fun AnimatedButton(
                     ButtonVariant.Glass -> if (isDark)
                         Modifier.glassSurfaceDark(shape = shape, cornerRadius = BtnRadius, shadowElevation = shadowPx)
                     else
-                        Modifier.glassSurface(shape = shape, cornerRadius = BtnRadius, shadowElevation = shadowPx)
+                        Modifier.glassSurface(
+                            shape = shape,
+                            cornerRadius = BtnRadius,
+                            shadowElevation = shadowPx,
+                            shadowColor = ButtonShadowColor
+                        )
                     ButtonVariant.Tonal -> Modifier
                         .background(
                             if (isDark) t.p.copy(alpha = 0.15f)

@@ -60,13 +60,14 @@ fun Modifier.glassSurface(
     alpha: Float = GlassWhite.alpha,
     shape: Shape = androidx.compose.foundation.shape.RoundedCornerShape(DefaultGlassRadius),
     cornerRadius: Dp = DefaultGlassRadius,
-    shadowElevation: Float = 0f
+    shadowElevation: Float = 0f,
+    shadowColor: Color = Color.Black.copy(alpha = ShadowSubtleAlpha)
 ): Modifier = this
     .drawWithCache {
         val corner = CornerRadius(cornerRadius.toPx())
         onDrawBehind {
             if (shadowElevation > 0f) {
-                drawGlassShadow(this, corner, shadowElevation, Color.Black.copy(alpha = ShadowSubtleAlpha))
+                drawGlassShadow(this, corner, shadowElevation, shadowColor)
             }
         }
     }

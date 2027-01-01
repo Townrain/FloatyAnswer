@@ -35,10 +35,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -356,15 +354,10 @@ fun WindowCContent(
 ) {
     val t = sandboxTheme()
     val showCard = showAnswer || statusMessage != null
-    // 与 D 窗同构：滚动容器按内容自然高度测量（不受父约束/窗口高度影响），
-    // 避免 Box 被窗口高度撑满到上限导致窗口无法收缩（透明区拦截触摸）
-    val scrollState = rememberScrollState()
-
     Box(
         Modifier
             .width(cardWidthDp)
             .heightIn(max = maxHeightDp)
-            .verticalScroll(scrollState)
             .graphicsLayer { alpha = cardAlpha }
             .onGloballyPositioned { coords ->
                 onMeasuredHeight(coords.size.height.toFloat())
@@ -469,8 +462,6 @@ fun WindowDContent(
     maxHeightDp: Dp = FWDims.cardMaxHeight
 ) {
     val t = sandboxTheme()
-    val scrollState = rememberScrollState()
-
     // M11: 处理中（partial 展示）也允许显示答案卡，配合状态消息 x/N 显示进度
     val displayAnswers = when {
         paginatedAnswers.isNotEmpty() -> paginatedAnswers
@@ -482,7 +473,6 @@ fun WindowDContent(
         Modifier
             .width(cardWidthDp)
             .heightIn(max = maxHeightDp)
-            .verticalScroll(scrollState)
             .graphicsLayer { alpha = cardAlpha }
             .onGloballyPositioned { coords ->
                 onMeasuredHeight(coords.size.height.toFloat())
@@ -519,7 +509,8 @@ fun WindowDContent(
                 onSaveToLocalBank = onSaveToLocalBank,
                 onRetryWithMainModel = onRetryWithMainModel,
                 isRetryingWithMainModel = isRetryingWithMainModel,
-                retryError = retryError
+                retryError = retryError,
+                maxHeightDp = maxHeightDp
             )
         }
     }

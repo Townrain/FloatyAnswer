@@ -77,7 +77,14 @@ fun PremiumDialog(
                         interactionSource = remember { MutableInteractionSource() }
                     ) { /* consume click */ }
             ) {
-                Column(modifier = Modifier.padding(Spacing.xl)) {
+                Column(
+                    modifier = Modifier.padding(
+                        start = Spacing.xxl,
+                        top = Spacing.xxl,
+                        end = Spacing.xxl,
+                        bottom = Spacing.xxxl
+                    )
+                ) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleLarge,
@@ -98,7 +105,9 @@ fun PremiumDialog(
                     }
                     Spacer(Modifier.height(Spacing.xl))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        // Keep a small clear zone around both button shadows inside
+                        // the rounded dialog clip, including at the left and right edges.
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.xs),
                         horizontalArrangement = Arrangement.spacedBy(Spacing.md)
                     ) {
                         if (dismissText != null) {

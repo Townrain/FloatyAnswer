@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -348,27 +349,39 @@ fun ModelsTabPage(
                     V19Card(t = t, modifier = Modifier.tabEntrance(1)) {
                         Row(
                             Modifier.fillMaxWidth().padding(bottom = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Text(
-                                    "当前生效路由",
-                                    style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                )
-                                V19HelpHint(
-                                    title = "当前生效路由",
-                                    message = "这里显示实际用于主推理（LLM）和视觉识别（VLM）的模型。若 LLM 与 VLM 选择的是同一厂商下的同一个模型，且该模型支持图像输入，应用可直接用它处理文字和图片，无需另外配置独立的 VLM。是否支持图片输入仍以厂商和模型能力为准。",
-                                    t = t
-                                )
-                                if (sameDirect) V19MicroBadge(stringResource(R.string.home_same_model_answer), t, tone = BadgeTone.OK)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "当前生效路由",
+                                        style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    )
+                                    V19HelpHint(
+                                        title = "当前生效路由",
+                                        message = "这里显示实际用于主推理（LLM）和视觉识别（VLM）的模型。若 LLM 与 VLM 选择的是同一厂商下的同一个模型，且该模型支持图像输入，应用可直接用它处理文字和图片，无需另外配置独立的 VLM。是否支持图片输入仍以厂商和模型能力为准。",
+                                        t = t
+                                    )
+                                }
+                                if (sameDirect) {
+                                    V19MicroBadge(
+                                        stringResource(R.string.home_same_model_answer),
+                                        t,
+                                        tone = BadgeTone.OK
+                                    )
+                                }
                             }
                             val isSyncing = catalogSync is CatalogSyncState.Checking
                             Row(
                                 Modifier
+                                    .widthIn(min = 96.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(t.subtleSurface())
                                     .border(1.dp, t.hairlineBorder(), RoundedCornerShape(10.dp))
@@ -399,9 +412,19 @@ fun ModelsTabPage(
                             ) {
                                 if (isSyncing) {
                                     CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.5.dp, color = t.p)
-                                    Text("同步中", style = DW.LabelSmall.copy(color = t.p, fontSize = 11.sp))
+                                    Text(
+                                        "同步中",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        style = DW.LabelSmall.copy(color = t.p, fontSize = 11.sp)
+                                    )
                                 } else {
-                                    Text("↻ 同步目录", style = DW.LabelSmall.copy(color = t.ob, fontSize = 11.sp, fontWeight = FontWeight.SemiBold))
+                                    Text(
+                                        "↻ 同步目录",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        style = DW.LabelSmall.copy(color = t.ob, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    )
                                 }
                             }
                         }

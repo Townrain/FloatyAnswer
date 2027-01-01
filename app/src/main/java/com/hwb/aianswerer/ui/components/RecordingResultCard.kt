@@ -122,7 +122,8 @@ internal fun RecordingResultCard(
     onSaveToLocalBank: ((Int) -> Unit)? = null,
     onRetryWithMainModel: (() -> Unit)? = null,
     isRetryingWithMainModel: Boolean = false,
-    retryError: String? = null
+    retryError: String? = null,
+    maxHeightDp: androidx.compose.ui.unit.Dp = FWDims.cardMaxHeight
 ) {
     com.hwb.aianswerer.utils.AppLog.d("RRC", "RecordingResultCard: answers.size=${answers.size}")
     val cardR = FWDims.cardCornerRadius
@@ -171,6 +172,7 @@ internal fun RecordingResultCard(
             .clip(cardShape)
             .background(t.floatingPanelBrush())
             .border(if (t.isLiquidGlass) 1.dp else 0.75.dp, t.floatingPanelBorder(), cardShape)
+            .heightIn(max = maxHeightDp)
     ) {
         Column {
             // Header: title + copy all + page nav + close
@@ -205,7 +207,13 @@ internal fun RecordingResultCard(
             }
 
             // Full expanded content: paginated questions with detail
-            Column(Modifier.padding(horizontal = FWDims.cardPaddingH).padding(bottom = 8.dp)) {
+            Column(
+                Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = FWDims.cardPaddingH)
+                    .padding(bottom = 8.dp)
+            ) {
                 pageAnswers.forEachIndexed { localIdx, (num, fullText) ->
                     val slotNum = curPage * itemsPerPage + localIdx + 1
                     val sections = remember(fullText) { parseSections(fullText) }
@@ -430,7 +438,10 @@ internal fun RecordingResultCard(
                     }
                 }
 
-                // ── 追问触发按钮 / 改用主模型重答 / 内联输入框 ──
+            }
+
+            // ── 追问触发按钮 / 改用主模型重答 / 内联输入框 ──
+            Box(Modifier.fillMaxWidth().padding(horizontal = FWDims.cardPaddingH).padding(bottom = 8.dp)) {
                 if ((onSubmitFollowUp != null || onRetryWithMainModel != null || isRetryingWithMainModel || !retryError.isNullOrBlank()) && !isProcessing) {
                     Spacer(Modifier.height(8.dp))
                     if (!retryError.isNullOrBlank() && !isRetryingWithMainModel) {
