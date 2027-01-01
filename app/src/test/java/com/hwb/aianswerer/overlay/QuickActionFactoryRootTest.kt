@@ -110,4 +110,34 @@ class QuickActionFactoryRootTest {
         assertFalse(settings.visionEnabled.value)
         verify(exactly = 0) { AppConfig.saveVisionEnabled(any()) }
     }
+
+    @Test
+    fun `QuickActionFactory uses distinct icons for VLM and Shizuku direct shot`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val settings = fakeSettings()
+        settings.shizukuMode.value = true
+        settings.quickModes.value = AppConfig.DEFAULT_QUICK_MODES
+        val isRec = mutableStateOf(false)
+        val viewModel = mockk<FloatingWindowViewModel>(relaxed = true) {
+            every { isRecording } returns isRec
+        }
+        val factory = QuickActionFactory(
+            context = ctx,
+            settings = settings,
+            viewModel = viewModel,
+            recorder = mockk<RecordingCoordinator>(relaxed = true),
+            imageCollector = mockk<ImageCollector>(relaxed = true),
+            isMediaProjectionReady = { false },
+            isShizukuReady = { true },
+            isRootCaptureReady = { false }
+        )
+
+        val actions = factory.buildQuickActions()
+        val uniqueIcons = actions.map { it.icon }.toSet()
+        org.junit.Assert.assertEquals(
+            "长按快捷栏中每个功能按钮应使用不同图标（VLM 视觉与 Shizuku 直截不得重复）",
+            actions.size,
+            uniqueIcons.size
+        )
+    }
 }

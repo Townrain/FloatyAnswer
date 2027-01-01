@@ -23,6 +23,12 @@ FloatyAnswer 是一个本地可控的 Android 悬浮窗答题与复习工具（A
 
 所有 API Key 使用 Android `EncryptedSharedPreferences` 加密保存在本地，不经过任何中转服务器。
 
+<p align="center">
+  <img alt="FloatyAnswer 界面一览：模型管理、首页三通道配置与悬浮快捷面板" src="docs/showcase-hero.webp" width="100%" />
+  <br />
+  <sub>左：模型厂商库与路由配置 · 中：默认 / Shizuku / Root 三采集通道 · 右：边缘悬浮球与 6 项长按快捷面板</sub>
+</p>
+
 ## 主要功能
 
 <picture>
@@ -69,6 +75,12 @@ FloatyAnswer 是一个本地可控的 Android 悬浮窗答题与复习工具（A
 Root 模式遵守平台对 `FLAG_SECURE` 内容的保护。不同 Android 版本和厂商对悬浮层的处理不同，截图中仍可能出现悬浮窗及其他未受保护的内容。启用云端 VLM 后，识别范围内的画面可能发给所选服务。请避开密码、支付等敏感界面。
 
 切换采集通道或识别区域时，会取消尚未交付的截图并清除旧选区。退出 Root 通道会关闭本次截屏会话。再次使用 Root 时，请先停止当前答题模式，选择 Root 后重新启动。系统授权由设备上的 Root 管理器控制。
+
+<p align="center">
+  <img alt="FloatyAnswer 悬浮窗快捷面板与防截屏隐身设置" src="docs/showcase-overlay.webp" width="100%" />
+  <br />
+  <sub>左：悬浮球（Window A）与长按快捷面板（Window B：Shizuku 直截 / 录制 / 多图 / 思考 / 联网 / 视觉 VLM） · 右：防截屏隐身保护、自动复制与输出设置</sub>
+</p>
 
 ## 技术栈与本地构建
 
@@ -163,4 +175,5 @@ flowchart TB
 
 - 更新记录：[变更日志.md](变更日志.md) · [CHANGELOG.md](CHANGELOG.md)
 - 贡献与安全：[CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
+- 第三方声明与致谢：[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（Root 静默截屏实现参考了 [AnsIt](https://github.com/AntiOblivionis/AnsIt) 的系统显示捕获方案，遵循 MIT 协议）
 - 开源协议：[GNU Affero General Public License v3.0](LICENSE)

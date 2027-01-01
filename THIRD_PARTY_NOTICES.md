@@ -73,10 +73,23 @@ viewport padding and path simplification, tinted dynamically at render time by t
 - Author: AntiOblivionis
 - License: MIT License (see [LICENSES/LICENSE-AnsIt.txt](LICENSES/LICENSE-AnsIt.txt))
 
-The following file adapts the Root display-capture approach from AnsIt:
+The following file adapts the Root `app_process` display-capture approach (physical display
+resolution across Android 12–16 and `ScreenCapture` / `SurfaceControl` reflection) from AnsIt:
 
 - `app/src/main/java/com/hwb/aianswerer/capture/root/RootCaptureMain.java` — Root `app_process`
-  display capture behind a private, UID-checked socket.
+  display capture endpoint behind a per-session random abstract socket with peer-UID verification.
 
-It integrates with FloatyAnswer's existing floating pill and OCR / VLM pipeline. The reference's
-SystemUI Xposed trigger, root-rendered answer UI, and Root-detection concealment are not included.
+Changes from upstream: integrates with FloatyAnswer's existing floating pill and OCR / VLM
+pipeline while keeping all network requests, API keys, and UI inside the regular app process.
+AnsIt's `FLAG_SECURE` capture bypass, SystemUI LSPosed/Xposed trigger, URI trigger, and
+root-rendered `SurfaceControl` answer overlay are intentionally not included.
+
+## Shizuku monochrome icon
+
+- Source: https://github.com/RikkaApps/Shizuku (`manager/src/main/res/drawable/ic_system_icon.xml`)
+- Author: RikkaApps
+- License: Apache License 2.0 (see [LICENSES/LICENSE-AndroidLiquidGlass.txt](LICENSES/LICENSE-AndroidLiquidGlass.txt))
+
+`IcDirectShot` in `app/src/main/java/com/hwb/aianswerer/ui/components/FloatingComponents.kt`
+uses Shizuku's monochrome hexagon-silhouette vector path (tinted dynamically by theme) for the
+Shizuku direct-capture quick toggle in the floating quick panel.

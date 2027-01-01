@@ -23,6 +23,12 @@ FloatyAnswer is a local-first Android overlay assistant (Android 10+) for practi
 
 All API keys are stored locally using `EncryptedSharedPreferences`. Requests go directly from your device to the providers you configure.
 
+<p align="center">
+  <img alt="FloatyAnswer Showcase: Model Providers, Capture Channels, and Floating Quick Panel" src="docs/showcase-hero.webp" width="100%" />
+  <br />
+  <sub>Left: 69 model providers &amp; routing · Center: Default / Shizuku / Root capture channels · Right: Edge-docked pill &amp; 6-action quick panel</sub>
+</p>
+
 ## Key Capabilities
 
 <picture>
@@ -63,6 +69,12 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
    - Or, if [Shizuku](https://shizuku.rikka.app/) is active on your device, switch to **Shizuku Mode**, grant permission, and choose **Fallback VLM** or **Fallback OCR**.
    - On Android 12+ devices with Root, select **Root**. Grant access in your Root manager when starting answer mode; MediaProjection consent is not used, and you can tap the floating pill to capture silently.
 3. **Start**: tap **Start Answer Mode**, grant overlay permission (plus screen-capture consent in Default Screenshot Mode), switch to your question page, and tap the pill.
+
+<p align="center">
+  <img alt="FloatyAnswer Floating Quick Panel and Anti-Screenshot Stealth Settings" src="docs/showcase-overlay.webp" width="100%" />
+  <br />
+  <sub>Left: Floating pill (Window A) &amp; long-press quick panel (Window B: Shizuku direct capture / Record / Multi-image / Reasoning / Search / VLM) · Right: Anti-screenshot stealth protection, auto-copy, and display settings</sub>
+</p>
 
 ## Practical Boundaries
 
@@ -166,4 +178,5 @@ flowchart TB
 
 - Changelog: [CHANGELOG.md](CHANGELOG.md) · [变更日志.md](变更日志.md)
 - Contributing & Security: [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md)
+- Third-Party Notices: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (Root silent display capture adapts the `app_process` capture approach from [AnsIt](https://github.com/AntiOblivionis/AnsIt), MIT License)
 - License: [GNU Affero General Public License v3.0](LICENSE)

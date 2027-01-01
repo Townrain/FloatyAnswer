@@ -12,6 +12,7 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.IcBulb
+import com.hwb.aianswerer.ui.components.IcDirectShot
 import com.hwb.aianswerer.ui.components.IcGlobe
 import com.hwb.aianswerer.ui.components.IcImage
 import com.hwb.aianswerer.ui.components.IcRecord
@@ -69,7 +70,7 @@ internal class QuickActionFactory(
         if (settings.shizukuMode.value) {
             allActions.add(
                 AppConfig.QUICK_MODE_FORCE_SHOT to QuickAction(
-                    icon = IcVision,
+                    icon = IcDirectShot,
                     label = context.getString(R.string.float_quick_force_shot),
                     enabled = settings.shizukuForceVision.value,
                     onClick = { toggleShizukuForceShot() }

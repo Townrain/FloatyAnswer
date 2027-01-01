@@ -15,7 +15,13 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/** Small app_process endpoint used by the optional Root capture backend. */
+/**
+ * Small app_process endpoint used by the optional Root capture backend.
+ *
+ * <p>Display-capture reflection across Android 12-16 is adapted from AnsIt
+ * (https://github.com/AntiOblivionis/AnsIt, Copyright (c) 2026 AntiOblivionis, MIT License).
+ * See THIRD_PARTY_NOTICES.md and LICENSES/LICENSE-AnsIt.txt for details.
+ */
 public final class RootCaptureMain {
     private static final long ACCEPT_TIMEOUT_MS = 10_000L;
     private static final int MAX_ERROR_MESSAGE_LEN = 160;

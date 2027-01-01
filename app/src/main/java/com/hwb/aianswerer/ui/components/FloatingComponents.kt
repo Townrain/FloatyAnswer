@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -202,5 +203,28 @@ internal val IcImage: ImageVector by lazy {
             lineToRelative(3.5f, -4.5f)
             close()
         }
+    }.build()
+}
+
+/**
+ * Shizuku 官方单色矢量图标（六边形轮廓 + 角色剪影，来源 RikkaApps/Shizuku，Apache 2.0）。
+ * 用于: Shizuku「直截」（跳过读屏直接静默截屏）快捷开关，与 VLM 眼睛图标明确区分。
+ */
+internal val IcDirectShot: ImageVector by lazy {
+    ImageVector.Builder("IcDirectShot", 24.dp, 24.dp, 24f, 24f).apply {
+        addPath(
+            pathData = addPathNodes("M17,3.34l-10,0l-5,8.66l5,8.66l10,0l5,-8.66l-5,-8.66z"),
+            fill = SolidColor(Color(0xFF3F51B5)),
+            fillAlpha = 0.36f
+        )
+        addPath(
+            pathData = addPathNodes(
+                "M16.67,12.53a8.88,8.88 0,0 0,-3.38 0S11,10.93 9.91,11.13A5.75,5.75 0,0 0,7.4 8.44" +
+                    "a4.85,4.85 0,0 0,-1.89 2.9,5.62 5.62,0,0,0 -2.76,1.93L7,20.66h7.87" +
+                    "a7.85,7.85 0,0 0,0.81 -4.81A3.86,3.86 0,0 0,16.67 12.53Z"
+            ),
+            fill = SolidColor(Color(0xFF3F51B5)),
+            fillAlpha = 1.0f
+        )
     }.build()
 }
