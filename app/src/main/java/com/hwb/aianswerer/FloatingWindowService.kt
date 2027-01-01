@@ -24,6 +24,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryOwner
 import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
+import com.hwb.aianswerer.capture.root.RootCaptureBackend
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.overlay.ComposeOverlayHost
@@ -113,6 +114,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         const val ACTION_STOP = "com.hwb.aianswerer.ACTION_STOP"
         const val EXTRA_IMAGE_PATH = "image_path"
         const val EXTRA_PAGE_TICKET = "page_ticket"
+        const val EXTRA_CAPTURE_SESSION = "capture_session"
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -122,6 +124,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     private var screenCaptureManager: ScreenCaptureManager? = null
     private var shizukuCaptureBackend: ShizukuCaptureBackend? = null
+    private var rootCaptureBackend: RootCaptureBackend? = null
     private val textRecognitionManager = TextRecognitionManager.getInstance()
     private val pipeline = CapturePipeline(textRecognitionManager)
 
@@ -159,6 +162,12 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                             AppLog.w("FW", "Rejected invalid crop image path")
                             return
                         }
+                        refreshCaptureSettings()
+                        if (intent.getStringExtra(EXTRA_CAPTURE_SESSION) != viewModel.captureSessionId) {
+                            ImageCropUtil.deleteTempFile(imagePath)
+                            return
+                        }
+                        if (!captureHandler.takePendingCrop(imagePath)) return
                         val cropRect = CropRect(PointF(tlX, tlY), PointF(brX, brY))
                         when (viewModel.cropMode) {
                             AppConfig.CROP_MODE_ONCE -> viewModel.savedCropRect = cropRect
@@ -178,9 +187,17 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     if (::windowPositioner.isInitialized) {
                         windowPositioner.updateWindowAPosition()
                     }
-                    viewModel.refreshSettingsFromApp()
+                    refreshCaptureSettings()
                 }
             }
+        }
+    }
+
+    private fun refreshCaptureSettings() {
+        viewModel.refreshSettingsFromApp()
+        if (!AppConfig.isRootCaptureModeEnabled() && rootCaptureBackend != null) {
+            rootCaptureBackend?.releaseAll()
+            rootCaptureBackend = null
         }
     }
 
@@ -203,6 +220,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             if (!windowState.destroyed) isScreenCaptureAuthorized = ready
         }
         shizukuCaptureBackend = ShizukuCaptureBackend()
+        if (AppConfig.isRootCaptureModeEnabled()) rootCaptureBackend = RootCaptureBackend(this)
         windowMgr = FloatingWindowManager(this)
         settings = SettingsService()
 
@@ -222,8 +240,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             override fun copyToClipboard(text: String): Boolean = ClipboardUtil.copyToClipboard(this@FloatingWindowService, text)
             override fun isLeftSide(): Boolean = viewModel.floatOffsetX.floatValue < windowPositioner.currentBounds().centerX
             override fun getDensity() = resources.displayMetrics.density
-            override fun setFlagSecure(enabled: Boolean) { windowMgr.setAllStealthProtection(enabled) }
-            override fun setWindowAlpha(alpha: Float) { windowMgr.setAllAlpha(alpha) }
+            override fun setFlagSecure(enabled: Boolean) { windowMgr.setCaptureStealthProtection(enabled) }
+            override fun setWindowAlpha(alpha: Float) { windowMgr.setCaptureAlpha(alpha) }
+            override fun onCaptureSessionChanged() { captureHandler.cancelPendingCaptures() }
             override fun animateWindowX(targetX: Float, animated: Boolean) { windowPositioner.animateWindowX(targetX, animated) }
             override fun setHasContent(has: Boolean) { viewModel.hasContent = has }
             override fun onRecordingBitmap(bitmap: Bitmap) { recorder.processBitmap(bitmap) }
@@ -248,7 +267,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             callbacks = viewModel.captureCallbacks,
             context = this,
             shizukuCaptureBackend = shizukuCaptureBackend,
-            shizukuScreenReader = shizukuCaptureBackend
+            shizukuScreenReader = shizukuCaptureBackend,
+            rootCaptureBackendProvider = { rootCaptureBackend }
         )
 
         dismissZone = OverlayDismissZoneController(
@@ -267,7 +287,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             recorder = recorder,
             imageCollector = imageCollector,
             isMediaProjectionReady = { screenCaptureManager?.isReady == true },
-            isShizukuReady = { shizukuCaptureBackend?.isReady == true }
+            isShizukuReady = { shizukuCaptureBackend?.isReady == true },
+            isRootCaptureReady = { rootCaptureBackend?.isReady == true }
         )
 
         windowPositioner = OverlayWindowPositioner(
@@ -293,7 +314,10 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             dismissZone = dismissZone,
             quickActionFactory = quickActionFactory,
             scope = serviceScope,
-            onCaptureClick = { captureHandler.handleCapture() },
+            onCaptureClick = {
+                refreshCaptureSettings()
+                captureHandler.handleCapture()
+            },
             onCloseAnswer = { closeAnswer() },
             onCloseStatus = { closeStatus() },
             onUpdateNotification = { isStealth -> updateNotification(isStealth) }
@@ -327,6 +351,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            captureHandler.cancelPendingCaptures()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -398,6 +423,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         }
         recorder.cancel()
         imageCollector.cancel()
+        viewModel.invalidateCaptureSession()
         viewModel.isImageCollecting.value = false
         viewModel.isProcessingImages.value = false
         resetAnswerUiFields()
@@ -434,6 +460,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         isRunning = false
         isScreenCaptureAuthorized = false
         try {
+            if (::captureHandler.isInitialized) captureHandler.cancelPendingCaptures()
             if (::recorder.isInitialized) recorder.cancel()
             if (::imageCollector.isInitialized) imageCollector.cancel()
             if (::viewModel.isInitialized) {
@@ -462,6 +489,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         } catch (e: Exception) {
             AppLog.e("FWS", "onDestroy cleanup failed", e)
         } finally {
+            rootCaptureBackend?.releaseAll()
             overlayHost.onDestroy()
             super.onDestroy()
         }

@@ -189,23 +189,24 @@ class ImageCollector(
 
     /** 处理裁剪后的录图截图（ImageCropActivity 结果 — 与录制 handleCroppedImage 同级） */
     fun handleCroppedImage(imagePath: String, cropRect: CropRect, pageTicket: Long = 0L) {
-        scope.launch {
+        val session = sessionGeneration.get()
+        val version = AppConfig.captureSettingsVersion
+        val job = scope.launch {
             try {
-                val bitmap = ImageCropUtil.loadBitmapFromFile(imagePath)
-                try {
-                    val croppedBitmap = ImageCropUtil.cropBitmap(bitmap, cropRect)
-                    processBitmap(croppedBitmap, pageTicket)
-                } finally {
-                    bitmap.recycle()
+                if (!isActive || session != sessionGeneration.get() || version != AppConfig.captureSettingsVersion) return@launch
+                val cropped = ImageCropUtil.loadCroppedBitmap(imagePath, cropRect)
+                if (!isActive || session != sessionGeneration.get() || version != AppConfig.captureSettingsVersion) {
+                    cropped.recycle()
+                    return@launch
                 }
+                processBitmap(cropped, pageTicket)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 callbacks.onError("裁剪失败: ${e.message ?: ""}")
-            } finally {
-                ImageCropUtil.deleteTempFile(imagePath)
             }
         }
+        job.invokeOnCompletion { ImageCropUtil.deleteTempFile(imagePath) }
     }
 
     /** 收集一段已识别的文本（去重 + 按截图序号存储，合并时按序号排序保证材料顺序） */

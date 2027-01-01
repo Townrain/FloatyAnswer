@@ -10,6 +10,7 @@ import com.hwb.aianswerer.capture.ShizukuScreenReadResult
 import com.hwb.aianswerer.capture.ShizukuScreenReader
 import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.models.FloatingStatus
@@ -22,6 +23,8 @@ import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
@@ -33,6 +36,7 @@ class CaptureHandlerShizukuTest {
         every { packageName } returns "com.hwb.aianswerer"
         every { getString(any(), *anyVararg()) } returns "mock"
         every { getString(any()) } returns "mock"
+        every { getString(R.string.root_capture_unavailable) } returns "Root 截屏不可用"
         every { cacheDir } returns File("/tmp/mock_cache")
     }
     private val testScheduler = TestCoroutineScheduler()
@@ -58,7 +62,7 @@ class CaptureHandlerShizukuTest {
         cb = mockk(relaxed = true)
         bitmap = mockk(relaxed = true)
 
-        every { AppConfig.isShizukuModeEnabled() } returns true
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.SHIZUKU
         every { AppConfig.isShizukuForceVisionEnabled() } returns false
         every { AppConfig.isAccessibilityCaptureMode() } returns false
         every { AppConfig.isVisionEnabled() } returns true
@@ -112,6 +116,188 @@ class CaptureHandlerShizukuTest {
         coVerify(exactly = 0) { shizukuBackend.captureScreen() }
         coVerify(exactly = 0) { mediaBackend.captureScreen() }
         verify { cb.onTextRecognized("1. 下列哪个是地球的卫星？A. 月球 B. 太阳", null) }
+    }
+
+    @Test
+    fun `Root mode uses the root capture backend and keeps the MediaProjection backend idle`() = runBlocking {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        every { AppConfig.isAccessibilityCaptureMode() } returns false
+        every { AppConfig.isVisionEnabled() } returns false
+        every { cb.isVisionEnabled() } returns false
+        val rootBackend = mockk<ScreenCaptureBackend>(relaxed = true)
+        every { rootBackend.isReady } returns true
+        coEvery { rootBackend.captureScreen() } returns bitmap
+        coEvery { pipeline.recognizeOcr(any()) } returns Result.success("Root 截图题目")
+
+        CaptureHandler(
+            screenCaptureManager = mediaBackend,
+            pipeline = pipeline,
+            recorder = recorder,
+            serviceScope = scope,
+            callbacks = cb,
+            context = context,
+            shizukuCaptureBackend = shizukuBackend,
+            shizukuScreenReader = shizukuReader,
+            rootCaptureBackend = rootBackend
+        ).handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { rootBackend.captureScreen() }
+        coVerify(exactly = 0) { mediaBackend.captureScreen() }
+        coVerify(exactly = 0) { shizukuBackend.captureScreen() }
+        verify { cb.onTextRecognized("Root 截图题目", null) }
+    }
+
+    @Test
+    fun `Root mode warms up RootCaptureBackend before dropping stealth protection`() = runBlocking {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        every { AppConfig.isAccessibilityCaptureMode() } returns false
+        every { AppConfig.isVisionEnabled() } returns false
+        every { cb.isVisionEnabled() } returns false
+        every { cb.isStealthModeEnabled() } returns true
+        val rootBackend = mockk<com.hwb.aianswerer.capture.root.RootCaptureBackend>(relaxed = true)
+        every { rootBackend.isReady } returns true
+        coEvery { rootBackend.prepareServer() } just Runs
+        coEvery { rootBackend.captureScreen() } returns bitmap
+        coEvery { pipeline.recognizeOcr(any()) } returns Result.success("Root 隐身题目")
+
+        CaptureHandler(
+            screenCaptureManager = mediaBackend,
+            pipeline = pipeline,
+            recorder = recorder,
+            serviceScope = scope,
+            callbacks = cb,
+            context = context,
+            shizukuCaptureBackend = shizukuBackend,
+            shizukuScreenReader = shizukuReader,
+            rootCaptureBackend = rootBackend
+        ).handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        coVerifyOrder {
+            rootBackend.prepareServer()
+            cb.setWindowAlpha(0f)
+            cb.setFlagSecure(false)
+            rootBackend.captureScreen()
+            cb.setFlagSecure(true)
+        }
+    }
+
+    @Test
+    fun `Root recording mode reports concrete error without retry or accessibility fallback`() = runBlocking {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        every { AppConfig.isAccessibilityCaptureMode() } returns true
+        every { cb.isRecording() } returns true
+        val rootBackend = mockk<ScreenCaptureBackend>(relaxed = true)
+        every { rootBackend.isReady } returns true
+        coEvery { rootBackend.captureScreen() } throws
+            com.hwb.aianswerer.capture.root.RootCaptureBackend.ProtectedScreenException("受 FLAG_SECURE 保护")
+
+        CaptureHandler(
+            screenCaptureManager = mediaBackend,
+            pipeline = pipeline,
+            recorder = recorder,
+            serviceScope = scope,
+            callbacks = cb,
+            context = context,
+            shizukuCaptureBackend = shizukuBackend,
+            shizukuScreenReader = shizukuReader,
+            rootCaptureBackend = rootBackend
+        ).handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 1) { rootBackend.captureScreen() }
+        verify { cb.showError("受 FLAG_SECURE 保护") }
+        verify(exactly = 0) { recorder.processText(any()) }
+    }
+
+    @Test
+    fun `Root image collecting mode fails fast when backend is not ready`() = runBlocking {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        every { cb.isImageCollecting() } returns true
+        val rootBackend = mockk<ScreenCaptureBackend>(relaxed = true)
+        every { rootBackend.isReady } returns false
+
+        CaptureHandler(
+            screenCaptureManager = mediaBackend,
+            pipeline = pipeline,
+            recorder = recorder,
+            serviceScope = scope,
+            callbacks = cb,
+            context = context,
+            shizukuCaptureBackend = shizukuBackend,
+            shizukuScreenReader = shizukuReader,
+            rootCaptureBackend = rootBackend
+        ).handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        coVerify(exactly = 0) { rootBackend.captureScreen() }
+        verify(exactly = 1) { cb.showError(match { it.contains("Root") }) }
+    }
+
+    @Test
+    fun `Root normal mode reports concrete localized error without hardcoded prefix`() = runBlocking {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        every { AppConfig.isAccessibilityCaptureMode() } returns false
+        val rootBackend = mockk<ScreenCaptureBackend>(relaxed = true)
+        every { rootBackend.isReady } returns true
+        coEvery { rootBackend.captureScreen() } throws
+            com.hwb.aianswerer.capture.root.RootCaptureBackend.ProtectedScreenException(
+                "Current page is protected by FLAG_SECURE"
+            )
+
+        CaptureHandler(
+            screenCaptureManager = mediaBackend,
+            pipeline = pipeline,
+            recorder = recorder,
+            serviceScope = scope,
+            callbacks = cb,
+            context = context,
+            shizukuCaptureBackend = shizukuBackend,
+            shizukuScreenReader = shizukuReader,
+            rootCaptureBackend = rootBackend
+        ).handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        verify(exactly = 1) { cb.showError("Current page is protected by FLAG_SECURE") }
+    }
+
+    @Test
+    fun `normal mode with each-crop allows cancelling slow Root capture before crop page opens`() = runBlocking {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        every { AppConfig.isAccessibilityCaptureMode() } returns false
+        every { cb.getCropMode() } returns AppConfig.CROP_MODE_EACH
+        var currentJob: kotlinx.coroutines.Job? = null
+        every { cb.getCurrentFetchJob() } answers { currentJob }
+        every { cb.setCurrentFetchJob(any()) } answers { currentJob = firstArg() }
+
+        val rootBackend = mockk<com.hwb.aianswerer.capture.root.RootCaptureBackend>(relaxed = true)
+        every { rootBackend.isReady } returns true
+        coEvery { rootBackend.prepareServer() } coAnswers { kotlinx.coroutines.awaitCancellation() }
+
+        val handler = CaptureHandler(
+            screenCaptureManager = mediaBackend,
+            pipeline = pipeline,
+            recorder = recorder,
+            serviceScope = scope,
+            callbacks = cb,
+            context = context,
+            shizukuCaptureBackend = shizukuBackend,
+            shizukuScreenReader = shizukuReader,
+            rootCaptureBackendProvider = { rootBackend }
+        )
+
+        handler.handleCapture()
+        testScheduler.advanceTimeBy(100)
+        assertTrue(currentJob?.isActive == true)
+
+        // 裁剪页尚未弹出时再次点击应取消当前耗时捕获，而不是误报"请先确认或取消当前裁剪"
+        handler.handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        assertNull(currentJob)
+        verify(exactly = 0) { cb.showToast(any()) }
+        coVerify(exactly = 0) { rootBackend.captureScreen() }
     }
 
     @Test

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.PointF
 import com.hwb.aianswerer.api.vision.VisionFilterResult
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.utils.ImageCropUtil
@@ -50,6 +51,7 @@ class CaptureHandlerTest {
         bitmap = mockk(relaxed = true)
 
         every { AppConfig.getMaxConcurrency() } returns 10
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.STANDARD
         every { AppConfig.isAccessibilityCaptureMode() } returns false
         every { AppConfig.isVisionEnabled() } returns false
         every { AppConfig.isStealthModeEnabled() } returns false
@@ -58,7 +60,9 @@ class CaptureHandlerTest {
         every { cb.getCropMode() } returns AppConfig.CROP_MODE_FULL
         every { cb.getFloatButtonSizeDp() } returns 40
         every { cb.getDensity() } returns 2.0f
-        every { cb.getCurrentFetchJob() } returns null
+        var currentJob: Job? = null
+        every { cb.getCurrentFetchJob() } answers { currentJob }
+        every { cb.setCurrentFetchJob(any()) } answers { currentJob = firstArg() }
         every { cb.isStealthModeEnabled() } returns false
         every { cb.getCurrentWindowHeightPx() } returns 0f
         every { cb.isVisionEnabled() } returns false
@@ -452,6 +456,116 @@ class CaptureHandlerTest {
     // ─────────────────────────────────────────────────────────────────
     // Timeout & Cancellation
     // ─────────────────────────────────────────────────────────────────
+
+    @Test
+    fun `cancelling a capture restores the latest protection and stops delivery`() {
+        var stealth = false
+        every { cb.isStealthModeEnabled() } answers { stealth }
+        coEvery { scm.captureScreen() } coAnswers { awaitCancellation() }
+        val handler = handler()
+        handler.handleCapture()
+        testScheduler.advanceTimeBy(150)
+        coVerify(exactly = 1) { scm.captureScreen() }
+        stealth = true
+        handler.cancelPendingCaptures()
+        testScheduler.advanceUntilIdle()
+        verifyOrder {
+            cb.setWindowAlpha(0f)
+            cb.setFlagSecure(false)
+            cb.setFlagSecure(true)
+            cb.setWindowAlpha(Constants.STEALTH_ALPHA)
+            cb.setCaptureInProgress(false)
+        }
+        coVerify(exactly = 0) { pipeline.recognizeOcr(any()) }
+    }
+
+    @Test
+    fun `invalidating a crop cancels recognition cleans up and allows an immediate retry`() {
+        val path = "/tmp/crop.jpg"
+        val loaded = mockk<Bitmap>(relaxed = true)
+        every { ImageCropUtil.loadBitmapFromFile(path) } returns loaded
+        every { ImageCropUtil.cropBitmap(loaded, any()) } returns bitmap
+        every { ImageCropUtil.deleteTempFile(path) } just Runs
+        coEvery { pipeline.recognizeOcr(bitmap) } coAnswers {
+            // Some providers return a wrapped result even after coroutine cancellation.
+            try {
+                awaitCancellation()
+            } catch (_: CancellationException) {
+                Result.success("old text")
+            }
+        }
+        val handler = handler()
+        handler.handleCroppedImage(path, cropRect(0f, 0f, 100f, 100f))
+        assertTrue(cb.getCurrentFetchJob()?.isActive == true)
+        every { cb.captureSessionId() } returns "new session"
+        handler.cancelPendingCaptures()
+        assertNull(cb.getCurrentFetchJob())
+        verifyOrder {
+            cb.setStatus(FloatingStatus.Recognizing)
+            cb.setStatus(FloatingStatus.Idle)
+            cb.setStatusMessage(null)
+        }
+        verify(exactly = 1) { ImageCropUtil.deleteTempFile(path) }
+        verify { loaded.recycle() }
+        verify { bitmap.recycle() }
+        verify(exactly = 0) { cb.onTextRecognized("old text", any()) }
+
+        val next = mockk<Bitmap>(relaxed = true)
+        coEvery { scm.captureScreen() } returns next
+        coEvery { pipeline.recognizeOcr(next) } returns Result.success("new text")
+        handler.handleCapture()
+        testScheduler.advanceUntilIdle()
+        verify { cb.onTextRecognized("new text", null) }
+        assertNull(cb.getCurrentFetchJob())
+    }
+
+    @Test
+    fun `outdated VLM failure cannot start fallback OCR`() {
+        every { AppConfig.isVisionEnabled() } returns true
+        coEvery { scm.captureScreen() } returns bitmap
+        coEvery { pipeline.recognizeVlm(bitmap) } coAnswers {
+            every { cb.captureSessionId() } returns "new session"
+            Result.failure(IllegalStateException("old failure"))
+        }
+        handler().handleCapture()
+        testScheduler.advanceUntilIdle()
+        coVerify(exactly = 0) { pipeline.recognizeOcr(any()) }
+        verify(exactly = 0) { cb.showError(any()) }
+        verify { bitmap.recycle() }
+        assertNull(cb.getCurrentFetchJob())
+    }
+
+    @Test
+    fun `changing crop during an in-flight frame discards the full bitmap`() {
+        var crop = AppConfig.CROP_MODE_FULL
+        every { cb.getCropMode() } answers { crop }
+        coEvery { scm.captureScreen() } coAnswers {
+            crop = AppConfig.CROP_MODE_EACH
+            bitmap
+        }
+        handler().handleCapture()
+        testScheduler.advanceUntilIdle()
+        verify { bitmap.recycle() }
+        coVerify(exactly = 0) { pipeline.recognizeOcr(any()) }
+        coVerify(exactly = 0) { pipeline.recognizeVlm(any()) }
+    }
+
+    @Test
+    fun `timeout restores windows and permits another capture`() {
+        every { cb.isStealthModeEnabled() } returns true
+        coEvery { scm.captureScreen() } coAnswers { awaitCancellation() }
+        val handler = handler()
+        handler.handleCapture()
+        testScheduler.advanceUntilIdle()
+        verify { cb.showToast("截图超时，请重试") }
+        verify { cb.setFlagSecure(true) }
+        verify { cb.setWindowAlpha(Constants.STEALTH_ALPHA) }
+        coEvery { scm.captureScreen() } returns bitmap
+        coEvery { pipeline.recognizeOcr(bitmap) } returns Result.success("test")
+        handler.handleCapture()
+        testScheduler.advanceUntilIdle()
+        verify { cb.onTextRecognized("test", null) }
+    }
 
     @Test
     fun `handleCapture generic exception shows error message`() = runBlocking {

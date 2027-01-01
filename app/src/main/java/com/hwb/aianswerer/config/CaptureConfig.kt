@@ -1,5 +1,9 @@
 package com.hwb.aianswerer.config
 
+internal enum class CaptureChannel(val key: String) {
+    STANDARD("standard"), SHIZUKU("shizuku"), ROOT("root")
+}
+
 /**
  * Screenshot / Capture / 截图采集 配置
  */
@@ -105,23 +109,37 @@ internal object CaptureConfig {
         return getCaptureMode() == ConfigStorage.CAPTURE_MODE_ACCESSIBILITY
     }
 
-    // ========== Shizuku 增强模式相关 ==========
-
-    /**
-     * 保存 Shizuku 模式开关（false=默认模式，true=Shizuku 模式）
-     */
-    fun saveShizukuMode(enabled: Boolean) {
-        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_SHIZUKU_MODE, enabled)
-    }
-
-    /**
-     * 是否处于 Shizuku 模式
-     */
-    fun isShizukuModeEnabled(): Boolean = try {
-        ConfigStorage.requireMmkv().decodeBool(ConfigStorage.KEY_SHIZUKU_MODE, false)
+    // 新配置只有一个值。旧开关冲突时沿用原采集路径的 Shizuku 优先级，不自动请求 Root。
+    fun getCaptureChannel(): CaptureChannel = try {
+        val storage = ConfigStorage.requireMmkv()
+        val key = storage.decodeString(ConfigStorage.KEY_CAPTURE_CHANNEL, null)
+        when {
+            key != null -> CaptureChannel.entries.firstOrNull { it.key == key } ?: CaptureChannel.STANDARD
+            storage.decodeBool(ConfigStorage.KEY_SHIZUKU_MODE, false) -> CaptureChannel.SHIZUKU
+            storage.decodeBool(ConfigStorage.KEY_ROOT_CAPTURE_MODE, false) -> CaptureChannel.ROOT
+            else -> CaptureChannel.STANDARD
+        }
     } catch (_: IllegalStateException) {
-        false
+        CaptureChannel.STANDARD
     }
+
+    fun saveCaptureChannel(channel: CaptureChannel) {
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_CAPTURE_CHANNEL, channel.key)
+    }
+
+    fun saveShizukuMode(enabled: Boolean) {
+        if (enabled) saveCaptureChannel(CaptureChannel.SHIZUKU)
+        else if (isShizukuModeEnabled()) saveCaptureChannel(CaptureChannel.STANDARD)
+    }
+
+    fun isShizukuModeEnabled() = getCaptureChannel() == CaptureChannel.SHIZUKU
+
+    fun saveRootCaptureMode(enabled: Boolean) {
+        if (enabled) saveCaptureChannel(CaptureChannel.ROOT)
+        else if (isRootCaptureModeEnabled()) saveCaptureChannel(CaptureChannel.STANDARD)
+    }
+
+    fun isRootCaptureModeEnabled() = getCaptureChannel() == CaptureChannel.ROOT
 
     /**
      * Shizuku 模式下是否跳过读屏直接静默截屏（兜底行内小公式/Canvas 题）

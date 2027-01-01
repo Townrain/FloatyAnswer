@@ -24,6 +24,8 @@
     <string name="home_capture_accessibility">Screen reading</string>
     <string name="home_capture_screenshot_vlm">Screenshot (VLM)</string>
     <string name="home_capture_screenshot_ocr">Screenshot (OCR)</string>
+    <string name="home_capture_root_vlm">Root silent capture (VLM)</string>
+    <string name="home_capture_root_ocr">Root silent capture (OCR)</string>
     <string name="home_same_model_answer">Single-model answer</string>
     <string name="models_vision_unavailable">Unavailable</string>
     <string name="models_vision_disabled">Off</string>
@@ -153,6 +155,7 @@
     <string name="crop_instruction">Drag corners to adjust recognition area</string>
     <string name="crop_confirm">Confirm</string>
     <string name="crop_cancel">Cancel</string>
+    <string name="crop_pending">Confirm or cancel the current crop first</string>
     <string name="crop_reset">Reset</string>
 
     <!-- AI System Prompt -->
@@ -455,4 +458,30 @@ Try: check API config, restart app, or export logs</string>
     <string name="bank_overlay_retrying_main_model">Retrying with main model…</string>
     <string name="bank_overlay_retry_failed">Main model retry failed: %1$s</string>
     <string name="bank_import_answer_field_optional_alt">Answer field (optional while blank answers is selected)</string>
+
+    <!-- Root silent capture -->
+    <string name="root_requires_android_12">Root silent capture requires Android 12 or higher</string>
+    <string name="root_auth_in_progress">Waiting for Root permission. Please confirm in your Root manager…</string>
+    <string name="root_auth_denied">Root permission was not granted. Allow FloatyAnswer in your Root manager and try again</string>
+    <string name="root_capture_unavailable">Root capture is unavailable. Return to Home and re-authorize Root</string>
+    <string name="root_capture_released">Root capture service has stopped</string>
+    <string name="root_capture_not_authorized">Root is not authorized. Return to Home and restart Answer Mode</string>
+    <string name="root_capture_launch_failed">Failed to start the Root capture service</string>
+    <string name="root_capture_not_ready">Root capture service did not become ready. Check your Root manager grant</string>
+    <string name="root_capture_disconnected">Root capture service disconnected</string>
+    <string name="root_capture_failed_reason">Root capture failed: %1$s</string>
+    <string name="root_capture_invalid_frame">Root capture returned an invalid image</string>
+    <string name="root_capture_decode_failed">Could not decode the Root capture image</string>
+    <string name="root_capture_protected_screen">This screen is protected by FLAG_SECURE; Root capture returned a blank frame</string>
+    <string name="root_switch_requires_stop">Stop the current session first before switching to Root mode</string>
+    <string name="root_vlm_requires_reauth">Root is not authorized. Stop Answer Mode and restart in Root mode</string>
+    <string name="home_root_badge_ready">Root ready</string>
+    <string name="home_root_badge_pending">Root silent capture</string>
+    <string name="home_root_mode_desc">Root capture works without MediaProjection consent and respects FLAG_SECURE protection. Some devices may include overlays. Cloud vision models receive the selected screen area. Avoid capturing passwords or payment screens.</string>
+    <string name="home_root_vlm_chip_on">On: Send Root frame to VLM</string>
+    <string name="home_root_vlm_chip_off">Send Root frame to VLM</string>
+    <string name="home_root_crop_hint">Root capture works with full screen, per-question crop, or fixed region</string>
+    <string name="home_root_pipeline_vlm_hint">Root frames are sent directly to your VLM, falling back to local OCR on failure.</string>
+    <string name="home_root_pipeline_ocr_hint">Root frames are processed with local OCR before querying the answer model.</string>
+    <string name="float_toggle_vlm_capture_unauthorized">Screen capture is not authorized for this session. Return to Home and restart Answer Mode</string>
 </resources>

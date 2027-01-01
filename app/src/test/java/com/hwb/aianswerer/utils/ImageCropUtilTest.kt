@@ -237,6 +237,30 @@ class ImageCropUtilTest {
     // ==================== saveBitmapToTempFile ====================
 
     @Test
+    fun `failed image encoding cleans the partial crop file`() {
+        val bitmap = mockk<Bitmap>()
+        every { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, any()) } returns false
+        assertThrows(IllegalStateException::class.java) {
+            ImageCropUtil.saveBitmapToTempFile(bitmap, tempDir)
+        }
+        assertTrue(tempDir.listFiles()!!.isEmpty())
+    }
+
+    @Test
+    fun `loading a full selection keeps the shared bitmap alive for the consumer`() {
+        mockkStatic(BitmapFactory::class)
+        mockkStatic(Bitmap::class)
+        val source = mockk<Bitmap>(relaxed = true)
+        every { BitmapFactory.decodeFile("crop.jpg") } returns source
+        every { source.width } returns 24
+        every { source.height } returns 24
+        every { Bitmap.createBitmap(source, 0, 0, 24, 24) } returns source
+        val rect = CropRect(PointF(), PointF().apply { x = 24f; y = 24f })
+        assertSame(source, ImageCropUtil.loadCroppedBitmap("crop.jpg", rect))
+        verify(exactly = 0) { source.recycle() }
+    }
+
+    @Test
     fun `saveBitmapToTempFile - creates temp file and returns valid path`() {
         safelyInvoke {
             val bitmap = mockk<Bitmap>(relaxed = true)

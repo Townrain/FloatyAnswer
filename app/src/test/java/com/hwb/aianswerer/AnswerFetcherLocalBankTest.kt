@@ -10,6 +10,7 @@ import com.hwb.aianswerer.bank.LocalBankLookup
 import com.hwb.aianswerer.bank.LocalBankLookupResult
 import com.hwb.aianswerer.capture.ScreenCaptureBackend
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.models.AIAnswer
@@ -648,7 +649,7 @@ class AnswerFetcherLocalBankTest {
         mockkObject(AppConfig)
         mockkObject(BankConfig)
         mockkObject(ScreenReaderService.Companion)
-        every { AppConfig.isShizukuModeEnabled() } returns false
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.STANDARD
         every { AppConfig.isAccessibilityCaptureMode() } returns true
         every { BankConfig.isOfflineOnly() } returns true
         every { ScreenReaderService.readScreenText() } returns "1. 下列关于 TCP 协议的说法正确的是？\nA. 面向连接\nB. 无连接"

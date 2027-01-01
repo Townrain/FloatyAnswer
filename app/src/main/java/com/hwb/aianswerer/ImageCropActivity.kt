@@ -1,6 +1,9 @@
 package com.hwb.aianswerer
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.PointF
 import android.os.Bundle
@@ -21,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,6 +45,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.ui.components.AnimatedButton
 import com.hwb.aianswerer.ui.components.ButtonVariant
@@ -70,25 +76,52 @@ import kotlin.math.sqrt
 class ImageCropActivity : BaseActivity() {
 
     private var imagePath: String? = null
-    private var bitmap: Bitmap? = null
     private var fileSentToService = false
+    private val cropReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            val path = imagePath ?: return
+            if (isFinishing || path != intent.getStringExtra(EXTRA_IMAGE_PATH)) return
+            when (intent.action) {
+                ACTION_DISMISS_CROP -> finish()
+                // 裁剪页不在最近任务中，用户按 Home 后可从悬浮球返回原图。
+                ACTION_RESUME_CROP -> if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    startActivity(Intent(this@ImageCropActivity.intent).setFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val filter = IntentFilter(ACTION_DISMISS_CROP).apply { addAction(ACTION_RESUME_CROP) }
+        ContextCompat.registerReceiver(this, cropReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        showImage(intent)
+    }
 
-        // 获取图片路径
-        imagePath = intent.getStringExtra(EXTRA_IMAGE_PATH)
-        val pageTicket = intent.getLongExtra(FloatingWindowService.EXTRA_PAGE_TICKET, 0L)
-        if (imagePath == null) {
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // singleTask 可能在上一会话的关闭广播到达前就收到新一轮截图。
+        if (intent.getStringExtra(EXTRA_IMAGE_PATH) == imagePath) return
+        discardUnconfirmedImage()
+        setIntent(intent)
+        showImage(intent)
+    }
+
+    private fun showImage(intent: Intent) {
+        val path = intent.getStringExtra(EXTRA_IMAGE_PATH)
+        if (path == null || !ImageCropUtil.isValidTempCropPath(path, cacheDir)) {
             finish()
             return
         }
-
-        // 加载图片
-        try {
-            bitmap = imagePath?.let { ImageCropUtil.loadBitmapFromFile(it) }
+        imagePath = path
+        fileSentToService = false
+        val pageTicket = intent.getLongExtra(FloatingWindowService.EXTRA_PAGE_TICKET, 0L)
+        val captureSession = intent.getStringExtra(FloatingWindowService.EXTRA_CAPTURE_SESSION)
+        val currentBitmap = try {
+            ImageCropUtil.loadBitmapFromFile(path)
         } catch (e: Exception) {
-            AppLog.e("加载图片失败", e)
+            AppLog.e("ImageCropActivity", "加载图片失败", e)
+            discardUnconfirmedImage()
             finish()
             return
         }
@@ -109,57 +142,54 @@ class ImageCropActivity : BaseActivity() {
             null
         }
 
-        val currentBitmap = bitmap
-        if (currentBitmap == null) {
-            finish()
-            return
-        }
-
         setContent {
-            AIAnswererTheme {
-                ImageCropScreen(
-                    bitmap = currentBitmap,
-                    previousCropRect = previousCropRect,
-                    onConfirm = { cropRect ->
-                        // 通过广播返回裁剪坐标
-                        fileSentToService = true
-                        val broadcastIntent =
-                            Intent(FloatingWindowService.ACTION_CROP_RESULT).apply {
+            key(path) {
+                AIAnswererTheme {
+                    ImageCropScreen(
+                        bitmap = currentBitmap,
+                        previousCropRect = previousCropRect,
+                        onConfirm = confirm@{ cropRect ->
+                            if (imagePath != path || fileSentToService || isFinishing) return@confirm
+                            val result = Intent(FloatingWindowService.ACTION_CROP_RESULT).apply {
                                 setPackage(packageName)
-                                putExtra(FloatingWindowService.EXTRA_IMAGE_PATH, imagePath)
+                                putExtra(FloatingWindowService.EXTRA_IMAGE_PATH, path)
+                                putExtra(FloatingWindowService.EXTRA_CAPTURE_SESSION, captureSession)
                                 putExtra(EXTRA_TOP_LEFT_X, cropRect.topLeft.x)
                                 putExtra(EXTRA_TOP_LEFT_Y, cropRect.topLeft.y)
                                 putExtra(EXTRA_BOTTOM_RIGHT_X, cropRect.bottomRight.x)
                                 putExtra(EXTRA_BOTTOM_RIGHT_Y, cropRect.bottomRight.y)
-                                if (pageTicket != 0L) {
-                                    putExtra(FloatingWindowService.EXTRA_PAGE_TICKET, pageTicket)
-                                }
+                                putExtra(FloatingWindowService.EXTRA_PAGE_TICKET, pageTicket)
                             }
-                        sendBroadcast(broadcastIntent)
-                        finish()
-                    },
-                    onCancel = {
-                        // 取消时删除临时文件
-                        imagePath?.let { ImageCropUtil.deleteTempFile(it) }
-                        finish()
-                    }
-                )
+                            sendBroadcast(result)
+                            fileSentToService = true
+                            finish()
+                        },
+                        onCancel = {
+                            if (imagePath == path && !fileSentToService) {
+                                discardUnconfirmedImage()
+                                finish()
+                            }
+                        }
+                    )
+                }
             }
         }
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        bitmap = null
+    private fun discardUnconfirmedImage() {
+        if (!fileSentToService) imagePath?.let(ImageCropUtil::deleteTempFile)
+        imagePath = null
+    }
 
-        // 仅在文件未发送给 Service 时清理（取消/异常退出）
-        // 若已发送，由 Service 负责清理
-        if (!fileSentToService) {
-            imagePath?.let { ImageCropUtil.deleteTempFile(it) }
-        }
+    override fun onDestroy() {
+        unregisterReceiver(cropReceiver)
+        if (!isChangingConfigurations) discardUnconfirmedImage()
+        super.onDestroy()
     }
 
     companion object {
+        internal const val ACTION_DISMISS_CROP = "com.hwb.aianswerer.ACTION_DISMISS_CROP"
+        internal const val ACTION_RESUME_CROP = "com.hwb.aianswerer.ACTION_RESUME_CROP"
         const val EXTRA_IMAGE_PATH = "image_path"
         const val EXTRA_TOP_LEFT_X = "top_left_x"
         const val EXTRA_TOP_LEFT_Y = "top_left_y"

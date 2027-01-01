@@ -29,6 +29,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.cancel
+import java.util.UUID
 
 class FloatingWindowViewModel : ViewModel() {
 
@@ -54,6 +55,7 @@ class FloatingWindowViewModel : ViewModel() {
         fun onRecordingBitmap(bitmap: Bitmap)
         fun onImageText(text: String)
         fun onImageBitmap(bitmap: Bitmap)
+        fun onCaptureSessionChanged() {}
         fun beginImageCapture(): Long = 0L
         fun onImageTextWithTicket(text: String, pageTicket: Long) = onImageText(text)
         fun onImageBitmapWithTicket(bitmap: Bitmap, pageTicket: Long) = onImageBitmap(bitmap)
@@ -96,6 +98,9 @@ class FloatingWindowViewModel : ViewModel() {
     var floatOffsetY = mutableFloatStateOf(200f)
 
     // ===== Crop state =====
+    internal var captureSessionId = UUID.randomUUID().toString()
+        private set
+    private var captureSettingsVersion = AppConfig.captureSettingsVersion
     var cropMode = AppConfig.CROP_MODE_FULL
     @Volatile var savedCropRect: CropRect? = null
     @Volatile var savedCropRectEach: CropRect? = null
@@ -471,6 +476,7 @@ class FloatingWindowViewModel : ViewModel() {
             onTextRecognized(text, visionResult, answerFetcher)
         }
         override fun captureCurrentGeneration(): Int = captureGeneration
+        override fun captureSessionId(): String = captureSessionId
 
         override fun onDirectAnswersReady(answers: List<AIAnswer>, expectedGeneration: Int?) {
             val gen = expectedGeneration ?: captureGeneration
@@ -609,6 +615,7 @@ class FloatingWindowViewModel : ViewModel() {
     }
 
     fun startRecording(recorder: RecordingCoordinator) {
+        invalidateCaptureSession()
         currentFetchJob?.cancel()
         currentFetchJob = null
         // M8: 录制开始 = 新代次，使此前的普通 fetch 结果失效；录制结果回调校验此代次
@@ -635,6 +642,7 @@ class FloatingWindowViewModel : ViewModel() {
 
     fun stopRecording(recorder: RecordingCoordinator) {
         isRecording.value = false
+        invalidateCaptureSession()
         when (val result = recorder.stop()) {
             is RecordingCoordinator.StopResult.NothingToShow -> {
                 ctx?.showToast(ctx?.getString(R.string.recording_no_captures) ?: "")
@@ -746,7 +754,27 @@ class FloatingWindowViewModel : ViewModel() {
         }
     }
 
-    fun refreshSettingsFromApp() { AppLog.d("FWS", "settings refreshed") }
+    /** 作废尚未取帧、等待分发和裁剪中的请求，已交给录制器的识别任务由录制器管理。 */
+    internal fun invalidateCaptureSession() {
+        captureSessionId = UUID.randomUUID().toString()
+        ctx?.onCaptureSessionChanged()
+    }
+
+    fun refreshSettingsFromApp() {
+        val version = AppConfig.captureSettingsVersion
+        val mode = try {
+            AppConfig.getCropMode()
+        } catch (_: IllegalStateException) {
+            // 存储未就绪时保留现有范围，不能隐式回到全屏。
+            return
+        }
+        if (mode == cropMode && captureSettingsVersion == version) return
+        cropMode = mode
+        captureSettingsVersion = version
+        savedCropRect = null
+        savedCropRectEach = null
+        invalidateCaptureSession()
+    }
 
     fun showErrorMessage(message: String) {
         floatingStatus.value = FloatingStatus.Error

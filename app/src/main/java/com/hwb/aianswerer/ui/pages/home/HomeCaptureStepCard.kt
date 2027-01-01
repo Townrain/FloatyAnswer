@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.FloatingWindowService
@@ -28,7 +30,9 @@ import com.hwb.aianswerer.MyApplication
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
+import com.hwb.aianswerer.capture.root.RootCaptureAccess
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19AccordionDrawer
@@ -49,14 +53,14 @@ import com.hwb.aianswerer.ui.theme.Th
 @Composable
 internal fun HomeCaptureStepCard(
     t: Th,
-    shizukuMode: Boolean,
+    channel: CaptureChannel,
     shizukuStatus: ShizukuStatus,
     accessibilityMode: Boolean,
     visionEnabled: Boolean,
     shizukuForceVision: Boolean,
     hasVisionModels: Boolean,
     externalSyncVersion: Int,
-    onShizukuModeChange: (Boolean) -> Unit,
+    onChannelChange: (CaptureChannel) -> Unit,
     onAccessibilityModeChange: (Boolean) -> Unit,
     onVisionEnabledChange: (Boolean) -> Unit,
     onShizukuForceVisionChange: (Boolean) -> Unit,
@@ -65,6 +69,13 @@ internal fun HomeCaptureStepCard(
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
+    val rootMode = channel == CaptureChannel.ROOT
+    val shizukuMode = channel == CaptureChannel.SHIZUKU
+    val rootAuthorized by if (isPreview) {
+        remember { mutableStateOf(false) }
+    } else {
+        RootCaptureAccess.authorization.collectAsState()
+    }
 
     var cropMode by remember { mutableStateOf(if (isPreview) AppConfig.CROP_MODE_FULL else AppConfig.getCropMode()) }
     var questionTypes by remember {
@@ -95,6 +106,9 @@ internal fun HomeCaptureStepCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val (szBadgeText, szBadgeTone) = when {
+                rootMode && rootAuthorized ->
+                    stringResource(R.string.home_root_badge_ready) to BadgeTone.OK
+                rootMode -> stringResource(R.string.home_root_badge_pending) to BadgeTone.WARN
                 !shizukuMode -> "默认通道" to BadgeTone.NEUTRAL
                 shizukuStatus == ShizukuStatus.READY -> "Shizuku 已就绪" to BadgeTone.OK
                 shizukuStatus == ShizukuStatus.PERMISSION_REQUIRED -> "待授权 Shizuku" to BadgeTone.WARN
@@ -110,13 +124,20 @@ internal fun HomeCaptureStepCard(
 
             V19SegmentedBar(
                 options = listOf(
-                    SegmentOption(false, "默认模式", "录屏 / 无障碍"),
-                    SegmentOption(true, "Shizuku 模式", "静默读屏优先")
+                    SegmentOption(CaptureChannel.STANDARD, "默认模式", "录屏 / 无障碍"),
+                    SegmentOption(CaptureChannel.SHIZUKU, "Shizuku", "静默读屏"),
+                    SegmentOption(CaptureChannel.ROOT, "Root", "静默截屏")
                 ),
-                selected = shizukuMode,
+                selected = channel,
                 t = t,
-                onSelect = { wantShizuku ->
-                    if (wantShizuku == shizukuMode) return@V19SegmentedBar
+                onSelect = { wantedMode ->
+                    val wantShizuku = wantedMode == CaptureChannel.SHIZUKU
+                    val wantRoot = wantedMode == CaptureChannel.ROOT
+                    if (wantedMode == channel) return@V19SegmentedBar
+                    if (wantRoot && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) {
+                        Toast.makeText(context, R.string.root_requires_android_12, Toast.LENGTH_SHORT).show()
+                        return@V19SegmentedBar
+                    }
                     if (wantShizuku) {
                         if (!isPreview && FloatingWindowService.isRunning &&
                             ShizukuManager.getStatus(context) != ShizukuStatus.READY
@@ -124,7 +145,11 @@ internal fun HomeCaptureStepCard(
                             Toast.makeText(context, "请先完成 Shizuku 授权，或停止答题模式后重新进入", Toast.LENGTH_SHORT).show()
                             return@V19SegmentedBar
                         }
-                        onShizukuModeChange(true)
+                    } else if (wantRoot) {
+                        if (!isPreview && FloatingWindowService.isRunning) {
+                            Toast.makeText(context, R.string.root_switch_requires_stop, Toast.LENGTH_SHORT).show()
+                            return@V19SegmentedBar
+                        }
                     } else {
                         if (!isPreview && FloatingWindowService.isRunning &&
                             !FloatingWindowService.isScreenCaptureAuthorized &&
@@ -133,12 +158,40 @@ internal fun HomeCaptureStepCard(
                             Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再切换", Toast.LENGTH_SHORT).show()
                             return@V19SegmentedBar
                         }
-                        onShizukuModeChange(false)
                     }
+                    onChannelChange(wantedMode)
                 }
             )
 
-            if (shizukuMode) {
+            if (rootMode) {
+                Text(
+                    stringResource(R.string.home_root_mode_desc),
+                    style = DW.BodySmall.copy(color = t.osv, fontSize = 11.sp)
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("VLM 视觉模型", style = DW.BodySmall.copy(color = t.osv, fontSize = 12.sp))
+                    V19ToggleChip(
+                        label = stringResource(
+                            if (visionEnabled) R.string.home_root_vlm_chip_on else R.string.home_root_vlm_chip_off
+                        ),
+                        selected = visionEnabled,
+                        leadingDot = true,
+                        t = t,
+                        onClick = {
+                            val enableVlm = !visionEnabled
+                            if (enableVlm && !isPreview && FloatingWindowService.isRunning && !RootCaptureAccess.isAuthorized) {
+                                Toast.makeText(context, R.string.root_vlm_requires_reauth, Toast.LENGTH_SHORT).show()
+                                return@V19ToggleChip
+                            }
+                            onVisionEnabledChange(enableVlm)
+                        }
+                    )
+                }
+            } else if (shizukuMode) {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -240,7 +293,7 @@ internal fun HomeCaptureStepCard(
             }
         }
 
-        val cropDisabled = !shizukuMode && accessibilityMode
+        val cropDisabled = !shizukuMode && !rootMode && accessibilityMode
         val cropSummaryLabel = when {
             cropDisabled -> "不可用"
             cropMode == AppConfig.CROP_MODE_EACH -> "逐题裁剪"
@@ -274,6 +327,7 @@ internal fun HomeCaptureStepCard(
                 Text(
                     text = when {
                         cropDisabled -> "屏幕读取模式下不可用"
+                        rootMode -> stringResource(R.string.home_root_crop_hint)
                         shizukuMode -> "单次固定同时限定读屏区域，逐题裁剪直接框选静默截屏"
                         else -> "支持全屏识图、逐题自由框选或复用固定答题区"
                     },
@@ -319,10 +373,11 @@ internal fun HomeCaptureStepCard(
                 }
             }
             Text(
-                text = if (visionEnabled && hasVisionModels) {
-                    "遇到题图、公式图或节点不完整时自动静默降级至 VLM 视觉模型。"
-                } else {
-                    "遇到题图、公式图或节点不完整时自动静默降级至本地 OCR。"
+                text = when {
+                    rootMode && visionEnabled && hasVisionModels -> stringResource(R.string.home_root_pipeline_vlm_hint)
+                    rootMode -> stringResource(R.string.home_root_pipeline_ocr_hint)
+                    visionEnabled && hasVisionModels -> "遇到题图、公式图或节点不完整时自动静默降级至 VLM 视觉模型。"
+                    else -> "遇到题图、公式图或节点不完整时自动静默降级至本地 OCR。"
                 },
                 style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp, letterSpacing = 0.sp)
             )

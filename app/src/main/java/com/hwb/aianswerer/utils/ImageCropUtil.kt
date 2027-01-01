@@ -45,11 +45,27 @@ object ImageCropUtil {
      * @return 临时文件路径
      */
     fun saveBitmapToTempFile(bitmap: Bitmap, cacheDir: java.io.File): String {
-        val tempFile = java.io.File(cacheDir, "temp_crop_${System.currentTimeMillis()}.jpg")
-        tempFile.outputStream().use { out ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+        val tempFile = java.io.File.createTempFile("temp_crop_", ".jpg", cacheDir)
+        try {
+            tempFile.outputStream().use { out ->
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) { "Failed to encode crop image" }
+            }
+            return tempFile.absolutePath
+        } catch (e: Throwable) {
+            deleteTempFile(tempFile.absolutePath)
+            throw e
         }
-        return tempFile.absolutePath
+    }
+
+    /** 整图选区可能直接返回原位图。只回收不再交给识别任务的原图。 */
+    internal fun loadCroppedBitmap(filePath: String, cropRect: CropRect): Bitmap {
+        val source = loadBitmapFromFile(filePath)
+        var result: Bitmap? = null
+        try {
+            return cropBitmap(source, cropRect).also { result = it }
+        } finally {
+            if (source !== result && !source.isRecycled) source.recycle()
+        }
     }
 
     /**

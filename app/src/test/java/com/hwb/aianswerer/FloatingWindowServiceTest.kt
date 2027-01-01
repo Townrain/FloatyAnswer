@@ -3,10 +3,17 @@ package com.hwb.aianswerer
 import android.app.Activity
 import android.app.Service
 import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Looper
 import androidx.lifecycle.Lifecycle
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
+import com.hwb.aianswerer.capture.root.RootCaptureAccess
+import com.hwb.aianswerer.capture.root.RootCaptureBackend
 import com.hwb.aianswerer.providers.ProviderStorage
 import com.hwb.aianswerer.providers.WebSearchStorage
+import io.mockk.coEvery
+import io.mockk.clearConstructorMockk
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -26,9 +33,12 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowApplication
 import org.robolectric.annotation.Config
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 /**
  * FloatingWindowService Robolectric tests.
@@ -129,10 +139,12 @@ class FloatingWindowServiceTest {
         every { AppConfig.getShowAnswerCardQuestion() } returns false
         every { AppConfig.getShowAnswerCardOptions() } returns false
         every { AppConfig.getCropMode() } returns AppConfig.CROP_MODE_FULL
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.STANDARD
         every { AppConfig.getMaxConcurrency() } returns 10
         every { AppConfig.getDarkMode() } returns 0  // 0=follow system
         every { AppConfig.saveDarkMode(any()) } just runs
 
+        clearConstructorMockk(CaptureHandler::class)
         // ── ScreenCaptureManager ──
         mockkConstructor(ScreenCaptureManager::class)
         every { anyConstructed<ScreenCaptureManager>().releaseAll() } just runs
@@ -312,6 +324,116 @@ class FloatingWindowServiceTest {
         service.onDestroy()
     }
 
+    @Test
+    fun `refresh updates crop mode and rejects results from the previous selection`() {
+        val service = createService()
+        val vm = getViewModel(service)
+        val oldSession = vm.captureSessionId
+        vm.savedCropRect = mockk(relaxed = true)
+        vm.savedCropRectEach = mockk(relaxed = true)
+        val path = java.io.File.createTempFile("temp_crop_", ".jpg", service.cacheDir)
+        try {
+            every { AppConfig.getCropMode() } returns AppConfig.CROP_MODE_EACH
+            RuntimeEnvironment.application.sendBroadcast(Intent(Constants.ACTION_REFRESH_SETTINGS))
+            Robolectric.flushForegroundThreadScheduler()
+            assertEquals(AppConfig.CROP_MODE_EACH, vm.cropMode)
+            assertNull(vm.savedCropRect)
+            assertNull(vm.savedCropRectEach)
+            assertNotEquals(oldSession, vm.captureSessionId)
+            val result = Intent(FloatingWindowService.ACTION_CROP_RESULT).apply {
+                putExtra(FloatingWindowService.EXTRA_CAPTURE_SESSION, oldSession)
+                putExtra(FloatingWindowService.EXTRA_IMAGE_PATH, path.absolutePath)
+            }
+            RuntimeEnvironment.application.sendBroadcast(result)
+            Robolectric.flushForegroundThreadScheduler()
+            assertFalse(path.exists())
+            assertNull(vm.savedCropRectEach)
+            verify(exactly = 0) { anyConstructed<CaptureHandler>().handleCroppedImage(any(), any()) }
+        } finally {
+            path.delete()
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `stop deletes unconfirmed crop and ignores confirmation before destruction`() {
+        val service = createService()
+        try {
+            val result = openCrop(service)
+            val file = File(checkNotNull(result.getStringExtra(FloatingWindowService.EXTRA_IMAGE_PATH)))
+            service.onStartCommand(Intent(FloatingWindowService.ACTION_STOP), 0, 1)
+            assertFalse(file.exists())
+            service.sendBroadcast(result)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(getViewModel(service).savedCropRectEach)
+            verify(exactly = 0) { anyConstructed<CaptureHandler>().handleCroppedImage(file.path, any()) }
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `destroy without a stop intent clears the pending crop`() {
+        val service = createService()
+        val result = try {
+            openCrop(service)
+        } finally {
+            service.onDestroy()
+        }
+        val path = checkNotNull(result.getStringExtra(FloatingWindowService.EXTRA_IMAGE_PATH))
+        assertFalse(File(path).exists())
+    }
+
+    @Test
+    fun `only the pending path can be confirmed and replay does not delete the transferred image`() {
+        val service = createService()
+        val unrelated = File.createTempFile("temp_crop_", ".jpg", service.cacheDir)
+        try {
+            val result = openCrop(service)
+            val path = checkNotNull(result.getStringExtra(FloatingWindowService.EXTRA_IMAGE_PATH))
+            try {
+                every { anyConstructed<CaptureHandler>().handleCroppedImage(path, any()) } just runs
+                service.sendBroadcast(Intent(result).putExtra(FloatingWindowService.EXTRA_IMAGE_PATH, unrelated.path))
+                shadowOf(Looper.getMainLooper()).idle()
+                assertNull(getViewModel(service).savedCropRectEach)
+                assertTrue(unrelated.exists())
+                service.sendBroadcast(result)
+                service.sendBroadcast(Intent(result).putExtra(ImageCropActivity.EXTRA_BOTTOM_RIGHT_X, 7f))
+                shadowOf(Looper.getMainLooper()).idle()
+                assertEquals(16f, getViewModel(service).savedCropRectEach!!.bottomRight.x, 0f)
+                verify(exactly = 1) { anyConstructed<CaptureHandler>().handleCroppedImage(path, any()) }
+                getViewModel(service).invalidateCaptureSession()
+                assertTrue("the recognition job now owns the file", File(path).exists())
+            } finally {
+                File(path).delete()
+            }
+        } finally {
+            unrelated.delete()
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `switching away from root releases the backend and invalidates the grant`() {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        RootCaptureAccess.setAuthorizedForTest(true)
+        val service = createService()
+        try {
+            val field = FloatingWindowService::class.java.getDeclaredField("rootCaptureBackend").apply {
+                isAccessible = true
+            }
+            val backend = field.get(service) as RootCaptureBackend
+            every { AppConfig.getCaptureChannel() } returns CaptureChannel.SHIZUKU
+            RuntimeEnvironment.application.sendBroadcast(Intent(Constants.ACTION_REFRESH_SETTINGS))
+            Robolectric.flushForegroundThreadScheduler()
+            assertNull(field.get(service))
+            assertFalse(RootCaptureAccess.isAuthorized)
+            assertFalse(backend.isReady)
+        } finally {
+            service.onDestroy()
+        }
+    }
+
     // ════ onDestroy cleanup ════
 
     @Test
@@ -335,6 +457,30 @@ class FloatingWindowServiceTest {
     }
 
     // ════ Helpers ════
+
+    private fun openCrop(service: FloatingWindowService): Intent {
+        every { AppConfig.getCropMode() } returns AppConfig.CROP_MODE_EACH
+        every { AppConfig.isAccessibilityCaptureMode() } returns false
+        every { anyConstructed<ScreenCaptureManager>().isReady } returns true
+        coEvery { anyConstructed<ScreenCaptureManager>().captureScreen() } answers {
+            Bitmap.createBitmap(24, 24, Bitmap.Config.ARGB_8888)
+        }
+        val vm = getViewModel(service)
+        vm.refreshSettingsFromApp()
+        val field = FloatingWindowService::class.java.getDeclaredField("captureHandler").apply { isAccessible = true }
+        (field.get(service) as CaptureHandler).handleCapture()
+        shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS)
+        val crop = checkNotNull(shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity)
+        assertEquals(ImageCropActivity::class.java.name, crop.component?.className)
+        val path = checkNotNull(crop.getStringExtra(ImageCropActivity.EXTRA_IMAGE_PATH))
+        assertTrue(File(path).length() > 0)
+        return Intent(FloatingWindowService.ACTION_CROP_RESULT).apply {
+            setPackage(service.packageName)
+            putExtras(crop)
+            putExtra(ImageCropActivity.EXTRA_BOTTOM_RIGHT_X, 16f)
+            putExtra(ImageCropActivity.EXTRA_BOTTOM_RIGHT_Y, 16f)
+        }
+    }
 
     private fun createService(): FloatingWindowService {
         val controller = Robolectric.buildService(FloatingWindowService::class.java)

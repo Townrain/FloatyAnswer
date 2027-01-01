@@ -11,6 +11,7 @@ import com.hwb.aianswerer.FloatingWindowManager
 import com.hwb.aianswerer.FloatingWindowViewModel
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.SettingsService
+import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.ui.components.FWDims
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CoroutineScope
@@ -400,6 +401,9 @@ internal class OverlayWindowPositioner(
         viewModel.floatOffsetY.floatValue = newOffsetY
         lastScreenBounds = newBounds
 
+        if (viewModel.cropMode != AppConfig.CROP_MODE_FULL) {
+            viewModel.invalidateCaptureSession()
+        }
         if (viewModel.savedCropRect != null || viewModel.savedCropRectEach != null) {
             viewModel.savedCropRect = null
             viewModel.savedCropRectEach = null

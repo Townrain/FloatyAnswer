@@ -15,6 +15,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.hwb.aianswerer.Constants
 import com.hwb.aianswerer.FloatingWindowManager
 import com.hwb.aianswerer.FloatingWindowManager.WindowId
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -54,13 +55,17 @@ class OverlayCaptureProtectionTest {
                 awaitFrame("protected") { it.isProtected() }
 
                 scenario.onActivity {
-                    windows.setAllAlpha(0f)
+                    windows.setCaptureAlpha(0f)
                     windows.setAllStealthProtection(false)
+                    // A concurrent UI refresh must not undo the temporary alpha.
+                    windows.setAllAlpha(Constants.VISIBLE_ALPHA)
+                    assertEquals(0f, windows.aParams!!.alpha, 0f)
                 }
                 awaitFrame("app capture") { it.isBlue() }
                 scenario.onActivity {
                     windows.setAllStealthProtection(true)
-                    windows.setAllAlpha(Constants.STEALTH_ALPHA)
+                    windows.setCaptureAlpha(Constants.STEALTH_ALPHA)
+                    assertEquals(Constants.STEALTH_ALPHA, windows.aParams!!.alpha, 0f)
                     assertTrue(windows.aParams!!.flags and FLAG_SECURE != 0)
                     assertTrue(windows.aView!!.isAttachedToWindow)
                 }

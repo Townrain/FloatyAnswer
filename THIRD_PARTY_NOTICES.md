@@ -66,3 +66,17 @@ brand colours, was not included.
 `app/src/main/res/drawable/ic_provider_ollama.xml` is converted from Simple Icons' monochrome
 Ollama llama SVG (`icons/ollama.svg`) into an Android VectorDrawable with centered optical
 viewport padding and path simplification, tinted dynamically at render time by the app.
+
+## AnsIt Root capture implementation
+
+- Source: https://github.com/AntiOblivionis/AnsIt
+- Author: AntiOblivionis
+- License: MIT License (see [LICENSES/LICENSE-AnsIt.txt](LICENSES/LICENSE-AnsIt.txt))
+
+The following file adapts the Root display-capture approach from AnsIt:
+
+- `app/src/main/java/com/hwb/aianswerer/capture/root/RootCaptureMain.java` — Root `app_process`
+  display capture behind a private, UID-checked socket.
+
+It integrates with FloatyAnswer's existing floating pill and OCR / VLM pipeline. The reference's
+SystemUI Xposed trigger, root-rendered answer UI, and Root-detection concealment are not included.

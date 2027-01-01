@@ -39,7 +39,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import com.hwb.aianswerer.bank.LocalBankReadiness
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
+import com.hwb.aianswerer.capture.root.RootCaptureAccess
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.ui.components.PremiumDialog
 import com.hwb.aianswerer.utils.AppLog
@@ -54,6 +56,7 @@ import com.hwb.aianswerer.ui.navigation.isolateTabPageWhenInactive
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
+import androidx.lifecycle.lifecycleScope
 import com.hwb.aianswerer.ui.pages.AboutPage
 import com.hwb.aianswerer.ui.pages.ExtensionsPage
 import com.hwb.aianswerer.ui.pages.HomePage
@@ -68,6 +71,7 @@ import com.hwb.aianswerer.ui.theme.sandboxTheme
 import com.hwb.aianswerer.ui.theme.*
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -124,6 +128,7 @@ class MainActivity : BaseActivity() {
     private var modeSyncVersion by mutableIntStateOf(0)
     private var screenCaptureResultCode: Int? = null
     private var screenCaptureData: Intent? = null
+    private var rootAuthJob: Job? = null
     private var selectedQuestionTypes by mutableStateOf<Set<String>>(emptySet())
     private var cropMode by mutableStateOf(AppConfig.CROP_MODE_FULL)
     private var appTab by mutableStateOf(AppTab.HOME)
@@ -152,6 +157,7 @@ class MainActivity : BaseActivity() {
     private val screenCaptureLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
+        if (AppConfig.getCaptureChannel() != CaptureChannel.STANDARD) return@registerForActivityResult
         if (result.resultCode == RESULT_OK) {
             screenCaptureResultCode = result.resultCode
             screenCaptureData = result.data
@@ -175,7 +181,7 @@ class MainActivity : BaseActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         if (checkOverlayPermission()) {
-            if (screenCaptureResultCode != null) startAnswerMode(useShizuku = false)
+            if (screenCaptureResultCode != null && AppConfig.getCaptureChannel() == CaptureChannel.STANDARD) startAnswerMode()
             else proceedWithStartFlow()
         } else {
             Toast.makeText(this, getString(R.string.toast_permission_overlay_required), Toast.LENGTH_LONG).show()
@@ -354,7 +360,8 @@ class MainActivity : BaseActivity() {
                                     onStopClick = { showStopConfirmDialog = true },
                                     onNavigateTab = { onAppTabSelected(it) },
                                     bottomInset = bottomInset,
-                                    modeSyncVersion = modeSyncVersion
+                                    modeSyncVersion = modeSyncVersion,
+                                    onLeaveRootMode = ::cancelRootAuthorization
                                 )
                                 AppTab.MODELS -> ModelsTabPage(
                                     t = pageT,
@@ -524,16 +531,49 @@ class MainActivity : BaseActivity() {
     private fun proceedWithStartFlow() {
         if (!checkOverlayPermission()) { requestOverlayPermission(); return }
 
+        val channel = AppConfig.getCaptureChannel()
+        if (channel == CaptureChannel.ROOT) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                Toast.makeText(this, getString(R.string.root_requires_android_12), Toast.LENGTH_LONG).show()
+                return
+            }
+            if (rootAuthJob?.isActive == true) {
+                Toast.makeText(this, getString(R.string.root_auth_in_progress), Toast.LENGTH_SHORT).show()
+                return
+            }
+            rootAuthJob = lifecycleScope.launch {
+                try {
+                    val granted = RootCaptureAccess.checkAccessCancellable {
+                        !isFinishing && !isDestroyed && AppConfig.isRootCaptureModeEnabled()
+                    }
+                    if (isFinishing || isDestroyed || !AppConfig.isRootCaptureModeEnabled()) return@launch
+                    if (granted) {
+                        startAnswerMode(CaptureChannel.ROOT)
+                    } else {
+                        Toast.makeText(
+                            this@MainActivity,
+                            getString(R.string.root_auth_denied),
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                } finally {
+                    if (rootAuthJob === coroutineContext[Job]) rootAuthJob = null
+                }
+            }
+            return
+        }
+
         // Shizuku 模式：跳过 MediaProjection 录屏弹窗，校验 Shizuku 运行与授权后直接启动
-        if (AppConfig.isShizukuModeEnabled()) {
+        if (channel == CaptureChannel.SHIZUKU) {
             val status = ShizukuManager.refreshStatus(this)
             when (status) {
-                ShizukuStatus.READY -> startAnswerMode(useShizuku = true)
+                ShizukuStatus.READY -> startAnswerMode(CaptureChannel.SHIZUKU)
                 ShizukuStatus.PERMISSION_REQUIRED -> {
                     val requested = ShizukuManager.requestPermission(this) { granted ->
                         runOnUiThread {
+                            if (isFinishing || isDestroyed || !AppConfig.isShizukuModeEnabled()) return@runOnUiThread
                             if (granted) {
-                                startAnswerMode(useShizuku = true)
+                                startAnswerMode(CaptureChannel.SHIZUKU)
                             } else {
                                 shizukuFallbackStatus = ShizukuManager.refreshStatus(this)
                                 showShizukuFallbackDialog = true
@@ -555,7 +595,7 @@ class MainActivity : BaseActivity() {
 
         // 默认模式 + 纯无障碍读屏（未开启 VLM）：无需弹 MediaProjection 录屏授权
         if (AppConfig.isAccessibilityCaptureMode() && !AppConfig.isVisionEnabled()) {
-            startAnswerMode(useShizuku = false)
+            startAnswerMode()
             return
         }
 
@@ -574,8 +614,10 @@ class MainActivity : BaseActivity() {
         screenCaptureLauncher.launch(screenCaptureManager.createScreenCaptureIntent())
     }
 
-    private fun startAnswerMode(useShizuku: Boolean = false) {
-        if (!useShizuku && AppConfig.isAccessibilityCaptureMode() && !ScreenReaderService.isActive) {
+    private fun startAnswerMode(channel: CaptureChannel = CaptureChannel.STANDARD) {
+        if (channel != AppConfig.getCaptureChannel()) return
+        if (channel == CaptureChannel.ROOT && !RootCaptureAccess.isAuthorized) return
+        if (channel == CaptureChannel.STANDARD && AppConfig.isAccessibilityCaptureMode() && !ScreenReaderService.isActive) {
             Toast.makeText(this, getString(R.string.accessibility_service_not_enabled), Toast.LENGTH_LONG).show()
             return
         }
@@ -583,7 +625,7 @@ class MainActivity : BaseActivity() {
         selectedQuestionTypes = AppConfig.getQuestionTypes()
         cropMode = AppConfig.getCropMode()
         val intent = Intent(this, FloatingWindowService::class.java).apply {
-            if (!useShizuku) {
+            if (channel == CaptureChannel.STANDARD) {
                 val resultCode = screenCaptureResultCode
                 val data = screenCaptureData
                 if (resultCode != null && data != null) {
@@ -597,6 +639,7 @@ class MainActivity : BaseActivity() {
         try {
             startForegroundService(intent)
         } catch (e: Exception) {
+            if (channel == CaptureChannel.ROOT) RootCaptureAccess.invalidate()
             Toast.makeText(this, getString(R.string.toast_mode_start_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
             return
         }
@@ -620,7 +663,14 @@ class MainActivity : BaseActivity() {
         }
     }
 
+    private fun cancelRootAuthorization() {
+        rootAuthJob?.cancel()
+        rootAuthJob = null
+        RootCaptureAccess.invalidate()
+    }
+
     private fun stopAnswerMode() {
+        cancelRootAuthorization()
         stopService(Intent(this, FloatingWindowService::class.java))
         isAnswerModeActive = false
         screenCaptureResultCode = null

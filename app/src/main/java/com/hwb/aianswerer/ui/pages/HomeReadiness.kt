@@ -12,6 +12,7 @@ import com.hwb.aianswerer.config.AppConfig
 internal enum class ReadinessItemId {
     OVERLAY,
     SHIZUKU,
+    ROOT_COMPATIBILITY,
     ACCESSIBILITY,
     NOTIFICATIONS
 }
@@ -52,12 +53,14 @@ internal data class CheckedHomeAvailability(
  */
 internal fun computeHomeReadiness(
     shizukuMode: Boolean,
+    rootMode: Boolean = false,
     accessibilityCaptureMode: Boolean,
     overlayGranted: Boolean,
     shizukuStatus: ShizukuStatus,
     accessibilityGranted: Boolean,
     notificationsRequired: Boolean,
-    notificationsGranted: Boolean
+    notificationsGranted: Boolean,
+    rootSupportedOnDevice: Boolean = true
 ): HomeReadinessSummary {
     val items = mutableListOf<ReadinessItem>()
 
@@ -88,6 +91,18 @@ internal fun computeHomeReadiness(
                 actionLabel = action
             )
         )
+    } else if (rootMode) {
+        if (!rootSupportedOnDevice) {
+            items.add(
+                ReadinessItem(
+                    id = ReadinessItemId.ROOT_COMPATIBILITY,
+                    title = "Root 静默截屏系统要求",
+                    badgeText = "需 Android 12+",
+                    severity = ReadinessSeverity.ERR,
+                    actionLabel = null
+                )
+            )
+        }
     } else if (accessibilityCaptureMode) {
         items.add(
             ReadinessItem(
@@ -112,12 +127,12 @@ internal fun computeHomeReadiness(
         )
     }
 
-    val note = if (!shizukuMode && !accessibilityCaptureMode) {
-        "默认截图模式在启动时单次弹窗授权录屏 (Android 14+ MediaProjection)，不常驻占用。"
-    } else if (shizukuMode) {
-        "Shizuku 模式优先静默读屏，遇到题图或节点不完整时自动静默截屏降级。"
-    } else {
-        "默认屏幕读取模式无需录屏弹窗；若开启 VLM 视觉模型则需要录屏授权。"
+    val note = when {
+        shizukuMode -> "Shizuku 模式优先静默读屏，遇到题图或节点不完整时自动静默截屏降级。"
+        rootMode && !rootSupportedOnDevice -> "当前设备低于 Android 12，不支持 Root 静默截屏，请切换至默认或 Shizuku 模式。"
+        rootMode -> "Root 模式通过系统显示接口静默截屏；启动答题时检查 Root 授权。"
+        !accessibilityCaptureMode -> "默认截图模式在启动时单次弹窗授权录屏 (Android 14+ MediaProjection)，不常驻占用。"
+        else -> "默认屏幕读取模式无需录屏弹窗；若开启 VLM 视觉模型则需要录屏授权。"
     }
 
     return HomeReadinessSummary(items = items, note = note)
@@ -138,12 +153,15 @@ internal fun captureChannelLabelRes(
     shizukuMode: Boolean,
     accessibilityCaptureMode: Boolean,
     visionEnabled: Boolean,
-    shizukuForceVision: Boolean
+    shizukuForceVision: Boolean,
+    rootMode: Boolean = false
 ): Int = when {
     shizukuMode && shizukuForceVision && visionEnabled -> R.string.home_capture_shizuku_direct_vlm
     shizukuMode && shizukuForceVision -> R.string.home_capture_shizuku_direct_ocr
     shizukuMode && visionEnabled -> R.string.home_capture_shizuku_read_vlm
     shizukuMode -> R.string.home_capture_shizuku_read_ocr
+    rootMode && visionEnabled -> R.string.home_capture_root_vlm
+    rootMode -> R.string.home_capture_root_ocr
     accessibilityCaptureMode -> R.string.home_capture_accessibility
     visionEnabled -> R.string.home_capture_screenshot_vlm
     else -> R.string.home_capture_screenshot_ocr

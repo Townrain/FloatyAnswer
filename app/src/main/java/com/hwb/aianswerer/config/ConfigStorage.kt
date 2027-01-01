@@ -46,7 +46,10 @@ internal object ConfigStorage {
     internal const val KEY_REASONING_EFFORT_LEVEL = "reasoning_effort_level"
     internal const val KEY_QUICK_MODES = "quick_modes"
     internal const val KEY_CAPTURE_MODE = "capture_mode"
+    internal const val KEY_CAPTURE_CHANNEL = "capture_channel"
+    // 旧版本分别保存两个开关，仅在没有新配置时读取。
     internal const val KEY_SHIZUKU_MODE = "shizuku_mode"
+    internal const val KEY_ROOT_CAPTURE_MODE = "root_capture_mode"
     internal const val KEY_SHIZUKU_FORCE_VISION = "shizuku_force_vision"
     internal const val KEY_STEALTH_MODE = "stealth_mode"
     internal const val KEY_AUTO_EXPAND_ANSWER = "auto_expand_answer"

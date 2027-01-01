@@ -1,7 +1,7 @@
 <h1 align="center">FloatyAnswer</h1>
 
 <p align="center">
-  Android floating-window study &amp; Q&amp;A assistant · Shizuku silent read/capture, direct VLM, web search, and in-card follow-ups
+  Android floating-window study &amp; Q&amp;A assistant · Shizuku silent read/capture, Root silent capture, direct VLM, web search, and in-card follow-ups
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 
 ## Overview
 
-FloatyAnswer is a local-first Android overlay assistant (Android 10+) for practicing and reviewing questions without leaving the current app. Tap the edge-docked pill to capture a question via local OCR, a vision-language model (VLM), Accessibility screen reading, or **Shizuku screen-read-first with automatic silent screenshot fallback**, then query your own LLM API for answers and explanations.
+FloatyAnswer is a local-first Android overlay assistant (Android 10+) for practicing and reviewing questions without leaving the current app. Tap the edge-docked pill to capture a question via local OCR, a vision-language model (VLM), Accessibility screen reading, **Shizuku screen-read-first with automatic silent screenshot fallback**, or optional **Root silent capture**, then query your own LLM API for answers and explanations.
 
 All API keys are stored locally using `EncryptedSharedPreferences`. Requests go directly from your device to the providers you configure.
 
@@ -42,6 +42,7 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
 | **Record Mode** | Capture multiple pages in sequence with automatic deduplication and 1–50 concurrent workers solving in the background | Multi-question sets &amp; continuous drills |
 | **Multi-Image Mode** | Capture consecutive pages of one long question, merge &amp; deduplicate context, and submit once | Long reading passages &amp; multi-page problems |
 | **Screen Read / Shizuku Mode** | Accessibility text reading, or Shizuku (no repeated capture dialogs): short-lived `UiAutomation` read first (respecting fixed-crop bounds), with silent `SharedMemory` screenshot fallback to VLM / OCR when needed | Fast text-first capture without casting prompts |
+| **Root Mode** | On Android 12+, grant Root through your device’s Root manager and capture frames through the system display API without a MediaProjection prompt; frames use the existing OCR / VLM, crop, recording, and multi-image pipeline | Silent capture on a rooted device |
 
 ### 5-Window Overlay Gestures
 
@@ -60,12 +61,15 @@ All API keys are stored locally using `EncryptedSharedPreferences`. Requests go 
 2. **Pick a run mode**:
    - Stay on **Default Mode** for standard use;
    - Or, if [Shizuku](https://shizuku.rikka.app/) is active on your device, switch to **Shizuku Mode**, grant permission, and choose **Fallback VLM** or **Fallback OCR**.
+   - On Android 12+ devices with Root, select **Root**. Grant access in your Root manager when starting answer mode; MediaProjection consent is not used, and you can tap the floating pill to capture silently.
 3. **Start**: tap **Start Answer Mode**, grant overlay permission (plus screen-capture consent in Default Screenshot Mode), switch to your question page, and tap the pill.
 
 ## Practical Boundaries
 
 - **Shizuku Mode**: wireless-debugging Shizuku stops after a phone reboot and needs to be started again in the Shizuku app. Shizuku runs as shell (`uid 2000`) and **cannot bypass `FLAG_SECURE`** on protected screens (when screenshot capture returns black/empty, FloatyAnswer only falls back to screen-read text that passed the question and crop-scope checks; non-question or incomplete text is never sent to the model).
-- **Overlay hiding**: stealth mode keeps Android screenshot protection enabled. On Android 12+, the app also asks the system to omit the overlay from screenshots. Devices that cannot omit the layer may show a black rectangle. Apps can still block overlays with `setHideOverlayWindows(true)`, as Android Settings does.
+- **Overlay hiding** uses Android screenshot protection. On Android 12+, the app also asks the system to omit the overlay from screenshots and recordings. Devices that cannot omit the layer may show a black rectangle.
+- **Root capture** respects the platform's `FLAG_SECURE` protection. Android versions and devices handle overlays differently. Captures may include floating windows and other unprotected content. With a cloud VLM enabled, the selected screen area may be sent to the configured service. Avoid capturing passwords, payment screens and other sensitive content.
+- Changing the capture channel or area cancels undelivered frames and clears the previous selection. Leaving Root mode closes the capture session. To use Root again, stop Answer Mode, select Root and start a new session. Your device’s Root manager controls the system grant.
 - **Local OCR languages**: only ML Kit Chinese/Latin recognition is bundled; enable VLM for Russian, Arabic, complex CJK, or formula-heavy pages.
 - **Privacy & Disclaimer**: recognized text and (when VLM is enabled) screenshots are sent directly to your configured AI/search endpoints. Intended for study, self-testing, and research only—follow your local exam rules and laws.
 
@@ -106,7 +110,7 @@ flowchart TB
 
     subgraph L2["Capture & Pipeline Layer (capture/ · Pipeline)"]
         direction LR
-        SHIZUKU["Shizuku & Dual Capture Backends<br/>ScreenCaptureBackend · ShizukuCaptureUserService<br/>SharedMemory · UiAutomation · Advisor"]
+        SHIZUKU["Shizuku & Root Silent Capture Backends<br/>ScreenCaptureBackend · ShizukuCaptureUserService · RootCaptureMain<br/>SharedMemory · UiAutomation · System display capture API"]
         CAP["Pipeline & Multi-Question Coordinators<br/>CaptureHandler · CapturePipeline<br/>RecordingCoordinator · ImageCollector"]
         FETCH["Parallel Answer Dispatcher<br/>AnswerFetcher (1-50 concurrency)"]
     end
@@ -152,7 +156,7 @@ flowchart TB
 | :--- | :--- | :--- |
 | **UI & Overlay** | 5-Window Overlay (A–E) | [`FloatingWindowService.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowService.kt) · [`FloatingWindowManager.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowManager.kt) · [`FloatingWindowViewModel.kt`](app/src/main/java/com/hwb/aianswerer/FloatingWindowViewModel.kt) · [`overlay/`](app/src/main/java/com/hwb/aianswerer/overlay) · [`ui/components/FloatingAnswerCard.kt`](app/src/main/java/com/hwb/aianswerer/ui/components/FloatingAnswerCard.kt) |
 | **UI & Overlay** | Main & Crop Activities | [`MainActivity.kt`](app/src/main/java/com/hwb/aianswerer/MainActivity.kt) · [`BaseActivity.kt`](app/src/main/java/com/hwb/aianswerer/BaseActivity.kt) · [`SettingsPage.kt`](app/src/main/java/com/hwb/aianswerer/ui/pages/SettingsPage.kt) · [`ImageCropActivity.kt`](app/src/main/java/com/hwb/aianswerer/ImageCropActivity.kt) |
-| **Capture & Pipeline** | Shizuku, Pipeline & Concurrency | [`capture/`](app/src/main/java/com/hwb/aianswerer/capture) · [`IShizukuCaptureService.aidl`](app/src/main/aidl/com/hwb/aianswerer/capture/shizuku/IShizukuCaptureService.aidl) · [`CaptureHandler.kt`](app/src/main/java/com/hwb/aianswerer/CaptureHandler.kt) · [`CapturePipeline.kt`](app/src/main/java/com/hwb/aianswerer/CapturePipeline.kt) · [`RecordingCoordinator.kt`](app/src/main/java/com/hwb/aianswerer/RecordingCoordinator.kt) · [`ImageCollector.kt`](app/src/main/java/com/hwb/aianswerer/ImageCollector.kt) · [`AnswerFetcher.kt`](app/src/main/java/com/hwb/aianswerer/AnswerFetcher.kt) |
+| **Capture & Pipeline** | Shizuku, Root, Pipeline & Concurrency | [`capture/`](app/src/main/java/com/hwb/aianswerer/capture) · [`IShizukuCaptureService.aidl`](app/src/main/aidl/com/hwb/aianswerer/capture/shizuku/IShizukuCaptureService.aidl) · [`CaptureHandler.kt`](app/src/main/java/com/hwb/aianswerer/CaptureHandler.kt) · [`CapturePipeline.kt`](app/src/main/java/com/hwb/aianswerer/CapturePipeline.kt) · [`RecordingCoordinator.kt`](app/src/main/java/com/hwb/aianswerer/RecordingCoordinator.kt) · [`ImageCollector.kt`](app/src/main/java/com/hwb/aianswerer/ImageCollector.kt) · [`AnswerFetcher.kt`](app/src/main/java/com/hwb/aianswerer/AnswerFetcher.kt) |
 | **AI & Tools** | LLM, Direct VLM & Search | [`api/OpenAIClient.kt`](app/src/main/java/com/hwb/aianswerer/api/OpenAIClient.kt) · [`api/vision/`](app/src/main/java/com/hwb/aianswerer/api/vision) · [`api/search/`](app/src/main/java/com/hwb/aianswerer/api/search) · [`models/`](app/src/main/java/com/hwb/aianswerer/models) |
 | **Config & Foundation** | Config, Providers, Prompts & Themes | [`config/AppConfig.kt`](app/src/main/java/com/hwb/aianswerer/config/AppConfig.kt) · [`providers/`](app/src/main/java/com/hwb/aianswerer/providers) · [`Constants.kt`](app/src/main/java/com/hwb/aianswerer/Constants.kt) · [`ui/theme/`](app/src/main/java/com/hwb/aianswerer/ui/theme) · [`utils/`](app/src/main/java/com/hwb/aianswerer/utils) |
 

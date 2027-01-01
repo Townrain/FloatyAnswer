@@ -63,6 +63,7 @@ import com.hwb.aianswerer.bank.BankRepository
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.config.ConfigRevision
@@ -126,7 +127,8 @@ internal fun HomePage(
     onStopClick: () -> Unit = {},
     onNavigateTab: (AppTab) -> Unit = {},
     bottomInset: Dp = 0.dp,
-    modeSyncVersion: Int = 0
+    modeSyncVersion: Int = 0,
+    onLeaveRootMode: () -> Unit = {}
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -170,7 +172,9 @@ internal fun HomePage(
     }
 
     // ── Cross-card pipeline state (Hero + Readiness + Step headers + Pickers) ──
-    var shizukuMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isShizukuModeEnabled()) }
+    var channel by remember { mutableStateOf(if (isPreview) CaptureChannel.SHIZUKU else AppConfig.getCaptureChannel()) }
+    val shizukuMode = channel == CaptureChannel.SHIZUKU
+    val rootMode = channel == CaptureChannel.ROOT
     var accessibilityMode by remember { mutableStateOf(if (isPreview) false else AppConfig.isAccessibilityCaptureMode()) }
     var visionEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
     var visionRequested by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionRequested()) }
@@ -233,7 +237,7 @@ internal fun HomePage(
             ) == PackageManager.PERMISSION_GRANTED
         }
         ShizukuManager.refreshStatus(context)
-        shizukuMode = AppConfig.isShizukuModeEnabled()
+        channel = AppConfig.getCaptureChannel()
         accessibilityMode = AppConfig.isAccessibilityCaptureMode()
         refreshModelRoutes()
         shizukuForceVision = AppConfig.isShizukuForceVisionEnabled()
@@ -332,22 +336,26 @@ internal fun HomePage(
 
     val activeSearchProvider = WebSearchSelection.resolve(searchGlobalEnabled, selectedSearchName, enabledSearchProviders)
 
+    val rootSupportedOnDevice = isPreview || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
     val readiness = remember(
-        shizukuMode, accessibilityMode, overlayGranted, shizukuStatus,
-        accessibilityGranted, notificationsRequired, notificationsGranted
+        shizukuMode, rootMode, accessibilityMode, overlayGranted, shizukuStatus,
+        accessibilityGranted, notificationsRequired, notificationsGranted, rootSupportedOnDevice
     ) {
         computeHomeReadiness(
             shizukuMode = shizukuMode,
+            rootMode = rootMode,
             accessibilityCaptureMode = accessibilityMode,
             overlayGranted = overlayGranted,
             shizukuStatus = shizukuStatus,
             accessibilityGranted = accessibilityGranted,
             notificationsRequired = notificationsRequired,
-            notificationsGranted = notificationsGranted
+            notificationsGranted = notificationsGranted,
+            rootSupportedOnDevice = rootSupportedOnDevice
         )
     }
 
-    val captureLabel = stringResource(captureChannelLabelRes(shizukuMode, accessibilityMode, visionEnabled, shizukuForceVision))
+    val captureLabel = stringResource(captureChannelLabelRes(shizukuMode, accessibilityMode, visionEnabled, shizukuForceVision, rootMode))
     val sameModelLabel = stringResource(R.string.home_same_model_answer)
 
     Box(Modifier.fillMaxSize()) {
@@ -399,17 +407,18 @@ internal fun HomePage(
                 // ── 2. Step 01 · 获取内容 ──
                 HomeCaptureStepCard(
                     t = t,
-                    shizukuMode = shizukuMode,
+                    channel = channel,
                     shizukuStatus = shizukuStatus,
                     accessibilityMode = accessibilityMode,
                     visionEnabled = visionEnabled,
                     shizukuForceVision = shizukuForceVision,
                     hasVisionModels = visionModelChoices.isNotEmpty(),
                     externalSyncVersion = externalSyncVersion,
-                    onShizukuModeChange = { wantShizuku ->
-                        shizukuMode = wantShizuku
-                        writeConfig(notifyOverlay = true) { AppConfig.saveShizukuMode(wantShizuku) }
-                        if (wantShizuku && !isPreview) ShizukuManager.refreshStatus(context)
+                    onChannelChange = { next ->
+                        if (channel == CaptureChannel.ROOT && next != channel) onLeaveRootMode()
+                        writeConfig(notifyOverlay = true) { AppConfig.saveCaptureChannel(next) }
+                        channel = if (isPreview) next else AppConfig.getCaptureChannel()
+                        if (channel == CaptureChannel.SHIZUKU && !isPreview) ShizukuManager.refreshStatus(context)
                     },
                     onAccessibilityModeChange = { wantA11y ->
                         accessibilityMode = wantA11y
@@ -521,12 +530,14 @@ internal fun HomePage(
                         val liveShizukuStatus = ShizukuManager.getStatus(context)
                         val currentReadiness = computeHomeReadiness(
                             shizukuMode = shizukuMode,
+                            rootMode = rootMode,
                             accessibilityCaptureMode = accessibilityMode,
                             overlayGranted = overlayGranted,
                             shizukuStatus = liveShizukuStatus,
                             accessibilityGranted = accessibilityGranted,
                             notificationsRequired = notificationsRequired,
-                            notificationsGranted = notificationsGranted
+                            notificationsGranted = notificationsGranted,
+                            rootSupportedOnDevice = rootSupportedOnDevice
                         )
                         val missingTitles = currentReadiness.items
                             .filter { it.severity != ReadinessSeverity.OK }
@@ -602,6 +613,7 @@ internal fun HomePage(
             activeSheet = activeSheet,
             t = t,
             shizukuMode = shizukuMode,
+            rootMode = rootMode,
             visionEnabled = visionEnabled,
             allModelChoices = allModelChoices,
             visionModelChoices = visionModelChoices,

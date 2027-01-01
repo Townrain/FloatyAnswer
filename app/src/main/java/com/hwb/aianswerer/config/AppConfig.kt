@@ -2,6 +2,8 @@ package com.hwb.aianswerer.config
 
 import android.content.Context
 import com.hwb.aianswerer.providers.ResolvedModelRoute
+import java.util.concurrent.atomic.AtomicLong
+
 object AppConfig {
     // 配置写入统一入口：成功写入后推进 ConfigRevision，供常驻页面观察并刷新本地快照。
     private inline fun write(block: () -> Unit) {
@@ -120,13 +122,25 @@ object AppConfig {
     fun getWebSearchProvider(): String = SearchConfig.getWebSearchProvider()
 
     // ── Capture ──
-    fun saveCropMode(mode: String) = write { CaptureConfig.saveCropMode(mode) }
+    // 截图范围/通道改变时立即作废待处理的采集，即使刷新广播尚未到达或迅速切回了原值。
+    private val captureRevision = AtomicLong()
+    internal val captureSettingsVersion: Long get() = captureRevision.get()
+    private inline fun writeCaptureSetting(block: () -> Unit) = write {
+        block()
+        captureRevision.incrementAndGet()
+    }
+
+    fun saveCropMode(mode: String) = writeCaptureSetting { CaptureConfig.saveCropMode(mode) }
     fun getCropMode(): String = CaptureConfig.getCropMode()
-    fun saveCaptureMode(mode: String) = write { CaptureConfig.saveCaptureMode(mode) }
+    fun saveCaptureMode(mode: String) = writeCaptureSetting { CaptureConfig.saveCaptureMode(mode) }
     fun getCaptureMode(): String = CaptureConfig.getCaptureMode()
     fun isAccessibilityCaptureMode(): Boolean = CaptureConfig.isAccessibilityCaptureMode()
-    fun saveShizukuMode(enabled: Boolean) = write { CaptureConfig.saveShizukuMode(enabled) }
-    fun isShizukuModeEnabled(): Boolean = CaptureConfig.isShizukuModeEnabled()
+    internal fun getCaptureChannel(): CaptureChannel = CaptureConfig.getCaptureChannel()
+    internal fun saveCaptureChannel(channel: CaptureChannel) = writeCaptureSetting { CaptureConfig.saveCaptureChannel(channel) }
+    fun saveShizukuMode(enabled: Boolean) = writeCaptureSetting { CaptureConfig.saveShizukuMode(enabled) }
+    fun isShizukuModeEnabled(): Boolean = getCaptureChannel() == CaptureChannel.SHIZUKU
+    fun saveRootCaptureMode(enabled: Boolean) = writeCaptureSetting { CaptureConfig.saveRootCaptureMode(enabled) }
+    fun isRootCaptureModeEnabled(): Boolean = getCaptureChannel() == CaptureChannel.ROOT
     fun saveShizukuForceVision(enabled: Boolean) = write { CaptureConfig.saveShizukuForceVision(enabled) }
     fun isShizukuForceVisionEnabled(): Boolean = CaptureConfig.isShizukuForceVisionEnabled()
     fun saveQuestionTypes(types: Set<String>) = write { CaptureConfig.saveQuestionTypes(types) }

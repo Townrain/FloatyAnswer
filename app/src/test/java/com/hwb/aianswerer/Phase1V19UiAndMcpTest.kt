@@ -126,6 +126,60 @@ class Phase1V19UiAndMcpTest {
         assertFalse(a11yPending.allReady)
         assertEquals(2, a11yPending.totalCount)
         assertTrue(a11yPending.items.any { it.id == ReadinessItemId.ACCESSIBILITY && it.severity == ReadinessSeverity.WARN })
+
+        val rootReadiness = computeHomeReadiness(
+            shizukuMode = false,
+            rootMode = true,
+            accessibilityCaptureMode = true,
+            overlayGranted = true,
+            shizukuStatus = ShizukuStatus.NOT_INSTALLED,
+            accessibilityGranted = false,
+            notificationsRequired = false,
+            notificationsGranted = true
+        )
+        assertTrue(rootReadiness.allReady)
+        assertEquals(1, rootReadiness.totalCount)
+        assertTrue(rootReadiness.note.orEmpty().contains("Root"))
+
+        val rootUnsupported = computeHomeReadiness(
+            shizukuMode = false,
+            rootMode = true,
+            accessibilityCaptureMode = false,
+            overlayGranted = true,
+            shizukuStatus = ShizukuStatus.NOT_INSTALLED,
+            accessibilityGranted = false,
+            notificationsRequired = false,
+            notificationsGranted = true,
+            rootSupportedOnDevice = false
+        )
+        assertFalse(rootUnsupported.allReady)
+        assertTrue(rootUnsupported.items.any {
+            it.id == ReadinessItemId.ROOT_COMPATIBILITY && it.severity == ReadinessSeverity.ERR
+        })
+
+        // Shizuku 与 Root 若异常同时为 true，readiness items/note/label 优先级保持一致（Shizuku 优先）
+        val bothTrue = computeHomeReadiness(
+            shizukuMode = true,
+            rootMode = true,
+            accessibilityCaptureMode = false,
+            overlayGranted = true,
+            shizukuStatus = ShizukuStatus.READY,
+            accessibilityGranted = false,
+            notificationsRequired = false,
+            notificationsGranted = true
+        )
+        assertTrue(bothTrue.items.any { it.id == ReadinessItemId.SHIZUKU })
+        assertTrue(bothTrue.note.orEmpty().contains("Shizuku"))
+        assertEquals(
+            R.string.home_capture_shizuku_read_vlm,
+            captureChannelLabelRes(
+                shizukuMode = true,
+                accessibilityCaptureMode = false,
+                visionEnabled = true,
+                shizukuForceVision = false,
+                rootMode = true
+            )
+        )
     }
 
     @Test
@@ -134,5 +188,7 @@ class Phase1V19UiAndMcpTest {
         assertEquals(R.string.home_capture_shizuku_read_ocr, captureChannelLabelRes(shizukuMode = true, accessibilityCaptureMode = false, visionEnabled = false, shizukuForceVision = false))
         assertEquals(R.string.home_capture_accessibility, captureChannelLabelRes(shizukuMode = false, accessibilityCaptureMode = true, visionEnabled = false, shizukuForceVision = false))
         assertEquals(R.string.home_capture_screenshot_vlm, captureChannelLabelRes(shizukuMode = false, accessibilityCaptureMode = false, visionEnabled = true, shizukuForceVision = false))
+        assertEquals(R.string.home_capture_root_vlm, captureChannelLabelRes(shizukuMode = false, accessibilityCaptureMode = false, visionEnabled = true, shizukuForceVision = false, rootMode = true))
+        assertEquals(R.string.home_capture_root_ocr, captureChannelLabelRes(shizukuMode = false, accessibilityCaptureMode = false, visionEnabled = false, shizukuForceVision = false, rootMode = true))
     }
 }

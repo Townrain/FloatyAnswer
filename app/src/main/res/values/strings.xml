@@ -24,6 +24,8 @@
     <string name="home_capture_accessibility">默认 · 屏幕读取</string>
     <string name="home_capture_screenshot_vlm">默认 · 截图 (VLM)</string>
     <string name="home_capture_screenshot_ocr">默认 · 截图 (OCR)</string>
+    <string name="home_capture_root_vlm">Root 静默截屏 (VLM)</string>
+    <string name="home_capture_root_ocr">Root 静默截屏 (OCR)</string>
     <string name="home_same_model_answer">同模型直答</string>
     <string name="models_vision_unavailable">暂不可用</string>
     <string name="models_vision_disabled">已关闭</string>
@@ -153,6 +155,7 @@
     <string name="crop_instruction">拖动四个角调整识别区域</string>
     <string name="crop_confirm">确认</string>
     <string name="crop_cancel">取消</string>
+    <string name="crop_pending">请先确认或取消当前裁剪</string>
     <string name="crop_reset">重置</string>
 
     <!-- AI系统提示词 -->
@@ -456,4 +459,30 @@
     <string name="bank_overlay_retrying_main_model">主模型重答中…</string>
     <string name="bank_overlay_retry_failed">主模型重答失败：%1$s</string>
     <string name="bank_import_answer_field_optional_alt">答案字段（已选填空答案时可留空）</string>
+
+    <!-- Root 静默截屏 -->
+    <string name="root_requires_android_12">Root 静默截屏需要 Android 12 或更高版本</string>
+    <string name="root_auth_in_progress">正在等待 Root 授权，请在 Root 管理器中确认…</string>
+    <string name="root_auth_denied">未获得 Root 授权，请在 Root 管理器允许本应用后重试</string>
+    <string name="root_capture_unavailable">Root 截屏不可用，请返回主页重新授权 Root</string>
+    <string name="root_capture_released">Root 截屏服务已停止</string>
+    <string name="root_capture_not_authorized">Root 尚未授权，请返回主页重新启动答题模式</string>
+    <string name="root_capture_launch_failed">无法启动 Root 截屏服务</string>
+    <string name="root_capture_not_ready">Root 截屏服务未就绪，请检查系统 Root 管理器授权</string>
+    <string name="root_capture_disconnected">Root 截屏服务已断开</string>
+    <string name="root_capture_failed_reason">Root 截屏失败：%1$s</string>
+    <string name="root_capture_invalid_frame">Root 截屏返回了无效图像</string>
+    <string name="root_capture_decode_failed">无法解码 Root 截屏图像</string>
+    <string name="root_capture_protected_screen">当前页面受系统安全限制（FLAG_SECURE），Root 截屏返回纯黑画面</string>
+    <string name="root_switch_requires_stop">请先停止当前会话，再选择 Root 模式并重新授权</string>
+    <string name="root_vlm_requires_reauth">Root 尚未授权，请先停止答题模式并重新以 Root 启动</string>
+    <string name="home_root_badge_ready">Root 已授权</string>
+    <string name="home_root_badge_pending">Root 静默截屏</string>
+    <string name="home_root_mode_desc">Root 截屏无需 MediaProjection 授权，遵守系统的 FLAG_SECURE 保护。部分设备可能截到悬浮窗。使用云端视觉模型时，选定区域的画面会发给模型服务，请避开密码、支付等敏感界面。</string>
+    <string name="home_root_vlm_chip_on">已开：直传 Root 截图</string>
+    <string name="home_root_vlm_chip_off">直传 Root 截图</string>
+    <string name="home_root_crop_hint">Root 截图可配合全屏、逐题裁剪或固定区域使用</string>
+    <string name="home_root_pipeline_vlm_hint">Root 截图将直接交由 VLM 视觉模型识别，失败时自动降级至本地 OCR。</string>
+    <string name="home_root_pipeline_ocr_hint">Root 截图将交由本地 OCR 提取文字后再作答。</string>
+    <string name="float_toggle_vlm_capture_unauthorized">当前会话未授权截图，请返回主页重新进入答题模式</string>
 </resources>

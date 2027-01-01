@@ -5,6 +5,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import com.hwb.aianswerer.FloatingWindowService
+import com.hwb.aianswerer.R
+import com.hwb.aianswerer.capture.root.RootCaptureAccess
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.ui.components.V19SheetDialog
 import com.hwb.aianswerer.ui.pages.SheetChoiceRow
@@ -15,6 +17,7 @@ internal fun HomePickerSheets(
     activeSheet: HomeSheet?,
     t: Th,
     shizukuMode: Boolean,
+    rootMode: Boolean = false,
     visionEnabled: Boolean,
     allModelChoices: List<ModelChoiceItem>,
     visionModelChoices: List<ModelChoiceItem>,
@@ -88,11 +91,16 @@ internal fun HomePickerSheets(
                         monoTitle = true,
                         t = t,
                         onClick = {
-                            if (!isPreview && FloatingWindowService.isRunning &&
-                                !shizukuMode && !FloatingWindowService.isScreenCaptureAuthorized
-                            ) {
-                                Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再开启 VLM", Toast.LENGTH_SHORT).show()
-                                return@SheetChoiceRow
+                            if (!isPreview && FloatingWindowService.isRunning) {
+                                if (rootMode && !RootCaptureAccess.isAuthorized) {
+                                    Toast.makeText(context, R.string.root_vlm_requires_reauth, Toast.LENGTH_SHORT).show()
+                                    return@SheetChoiceRow
+                                }
+                                val privilegedReady = shizukuMode || (rootMode && RootCaptureAccess.isAuthorized)
+                                if (!privilegedReady && !FloatingWindowService.isScreenCaptureAuthorized) {
+                                    Toast.makeText(context, "当前会话未授权录屏，请先停止答题模式再开启 VLM", Toast.LENGTH_SHORT).show()
+                                    return@SheetChoiceRow
+                                }
                             }
                             onSelectVlm(choice)
                             requestDismiss()

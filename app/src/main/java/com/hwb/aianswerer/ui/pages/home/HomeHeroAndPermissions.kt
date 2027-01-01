@@ -321,6 +321,7 @@ internal fun handleReadinessItemAction(
                 else -> Unit
             }
         }
+        ReadinessItemId.ROOT_COMPATIBILITY -> Unit
         ReadinessItemId.ACCESSIBILITY -> {
             runCatching {
                 context.startActivity(

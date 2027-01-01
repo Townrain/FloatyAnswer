@@ -42,7 +42,8 @@ class FloatingWindowManager(
 
     private class WindowSlot(
         var view: View? = null,
-        var params: WindowManager.LayoutParams? = null
+        var params: WindowManager.LayoutParams? = null,
+        var skipScreenshotApplied: Boolean = false
     )
 
     private val slots: EnumMap<WindowId, WindowSlot> =
@@ -51,6 +52,26 @@ class FloatingWindowManager(
         }
 
     private fun slot(id: WindowId): WindowSlot = slots.getValue(id)
+
+    // 播放窗口动画、重排布局或挂载新窗口时，保持本次取帧的临时透明与去保护状态。
+    private var captureActive = false
+    private var stealthSuspendedForCapture = false
+    private fun windowAlpha(requested: Float) = if (captureActive) 0f else requested
+
+    internal fun setCaptureAlpha(alpha: Float) {
+        captureActive = alpha == 0f
+        if (!captureActive) stealthSuspendedForCapture = false
+        setAllAlpha(alpha)
+    }
+
+    /**
+     * 取帧窗口专用的截屏保护切换：取帧前关闭保护并抑制中途挂载/设置刷新重新加锁，
+     * 取帧结束后按最新配置统一恢复。
+     */
+    internal fun setCaptureStealthProtection(enabled: Boolean) {
+        stealthSuspendedForCapture = !enabled && captureActive
+        applyStealthProtectionInternal(enabled)
+    }
 
     private fun findSlotByView(view: View?): WindowSlot? {
         if (view == null) return null
@@ -173,12 +194,19 @@ class FloatingWindowManager(
         applySkipScreenshot: Boolean = false
     ) {
         // 先 addView 成功后赋值，避免 addView 失败后字段残留导致状态不一致（S4）
-        if (applySkipScreenshot) params.flags = params.flags or WindowManager.LayoutParams.FLAG_SECURE
+        val effectiveSecure = applySkipScreenshot && !stealthSuspendedForCapture
+        if (effectiveSecure) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_SECURE
+        } else if (stealthSuspendedForCapture) {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
+        }
+        params.alpha = windowAlpha(params.alpha)
         windowManager.addView(view, params)
         val target = slot(id)
         target.view = view
         target.params = params
-        if (applySkipScreenshot && usesSkipScreenshotForStealth) {
+        target.skipScreenshotApplied = effectiveSecure && usesSkipScreenshotForStealth
+        if (target.skipScreenshotApplied) {
             skipScreenshotApplier(view, true)
         }
     }
@@ -197,6 +225,7 @@ class FloatingWindowManager(
         }
         target.view = null
         target.params = null
+        target.skipScreenshotApplied = false
     }
 
     fun updateLayout(
@@ -218,7 +247,7 @@ class FloatingWindowManager(
         val clampH = if (p.height > 0) p.height else 0
         p.x = windowX.coerceIn(0, maxOf(0, screenW.toInt() - clampW))
         p.y = windowY.coerceIn(0, maxOf(0, screenH.toInt() - clampH))
-        p.alpha = alpha
+        p.alpha = windowAlpha(alpha)
         try {
             windowManager.updateViewLayout(view, p)
         } catch (e: Exception) {
@@ -330,6 +359,7 @@ class FloatingWindowManager(
             val p = findSlotByView(view)?.params
             if (view != null && p != null) {
                 action(p)
+                p.alpha = windowAlpha(p.alpha)
                 try {
                     windowManager.updateViewLayout(view, p)
                 } catch (e: Exception) {
@@ -345,7 +375,9 @@ class FloatingWindowManager(
         slots.values.forEach { target ->
             val view = target.view ?: return@forEach
             val params = target.params ?: return@forEach
-            params.flags = if (enabled) params.flags or flag else params.flags and flag.inv()
+            val nextFlags = if (enabled) params.flags or flag else params.flags and flag.inv()
+            if (nextFlags == params.flags) return@forEach
+            params.flags = nextFlags
             try {
                 windowManager.updateViewLayout(view, params)
             } catch (e: Exception) {
@@ -360,11 +392,22 @@ class FloatingWindowManager(
      * Android 12+ 另行尝试 setSkipScreenshot，以便支持的设备从截图中直接省略悬浮层。
      */
     fun setAllStealthProtection(enabled: Boolean) {
+        if (stealthSuspendedForCapture && enabled) return
+        applyStealthProtectionInternal(enabled)
+    }
+
+    private fun applyStealthProtectionInternal(enabled: Boolean) {
         setAllFlagSecure(enabled)
         if (usesSkipScreenshotForStealth) {
             slots.values.forEach { target ->
                 val view = target.view ?: return@forEach
-                skipScreenshotApplier(view, enabled)
+                if (enabled) {
+                    target.skipScreenshotApplied = true
+                    skipScreenshotApplier(view, true)
+                } else if (target.skipScreenshotApplied) {
+                    target.skipScreenshotApplied = false
+                    skipScreenshotApplier(view, false)
+                }
             }
         }
     }
@@ -374,7 +417,7 @@ class FloatingWindowManager(
         slots.values.forEach { target ->
             val view = target.view ?: return@forEach
             val params = target.params ?: return@forEach
-            params.alpha = alpha
+            params.alpha = windowAlpha(alpha)
             try {
                 windowManager.updateViewLayout(view, params)
             } catch (e: Exception) {
@@ -482,7 +525,7 @@ class FloatingWindowManager(
                         p.height = h
                         p.y = y
                         if (fromAlpha != null && toAlpha != null) {
-                            p.alpha = fromAlpha + (toAlpha - fromAlpha) * fraction
+                            p.alpha = windowAlpha(fromAlpha + (toAlpha - fromAlpha) * fraction)
                         }
                         try { windowManager.updateViewLayout(view!!, p) }
                         catch (e: Exception) { AppLog.e("FWM", "animateWindowHeight failed", e) }
@@ -506,7 +549,7 @@ class FloatingWindowManager(
 
     fun setAlpha(view: View?, alpha: Float) {
         val p = findSlotByView(view)?.params ?: return
-        p.alpha = alpha
+        p.alpha = windowAlpha(alpha)
         try {
             windowManager.updateViewLayout(view!!, p)
         } catch (e: Exception) {

@@ -99,6 +99,90 @@ class AntiScreenshotWindowManagerTest {
     }
 
     @Test
+    fun `capture keeps existing and newly attached windows transparent until restoration`() {
+        val (ctx, _) = createContext()
+        val wm = FloatingWindowManager(ctx, sdkIntProvider = { 34 }, skipScreenshotApplier = { _, _ -> })
+        val view = mockk<View>(relaxed = true)
+        val params = wm.createLayoutParams(FloatingWindowManager.WindowId.A, 40, isStealth = true)
+        wm.attachA(view, params)
+        wm.setCaptureAlpha(0f)
+        wm.setAllAlpha(1f)
+        assertEquals(0f, params.alpha, 0f)
+        wm.updateLayoutA(0, 0, 40, 40, 1f, 1080f, 1920f)
+        wm.setAlpha(view, 0.5f)
+        assertEquals(0f, params.alpha, 0f)
+        val lateParams = wm.createLayoutParams(FloatingWindowManager.WindowId.C, 40, isStealth = true)
+        wm.attachC(mockk(relaxed = true), lateParams, applySkipScreenshot = true)
+        assertEquals(0f, lateParams.alpha, 0f)
+        wm.setCaptureAlpha(0.99f)
+        assertEquals(0.99f, params.alpha, 0f)
+        assertEquals(0.99f, lateParams.alpha, 0f)
+        wm.setAlpha(view, 0.5f)
+        assertEquals(0.5f, params.alpha, 0f)
+    }
+
+    @Test
+    fun `capture suppresses FLAG_SECURE on late-attached windows and mid-capture stealth refreshes until restored`() {
+        val (ctx, _) = createContext()
+        val applied = mutableListOf<Pair<View, Boolean>>()
+        val wm = FloatingWindowManager(
+            context = ctx,
+            sdkIntProvider = { 34 },
+            skipScreenshotApplier = { view, enabled -> applied.add(view to enabled) }
+        )
+        val viewA = mockk<View>(relaxed = true)
+        val paramsA = wm.createLayoutParams(FloatingWindowManager.WindowId.A, 40, isStealth = true)
+        wm.attachA(viewA, paramsA, applySkipScreenshot = true)
+        applied.clear()
+
+        // 进入取帧窗口：隐藏透明度并临时撤除保护
+        wm.setCaptureAlpha(0f)
+        wm.setCaptureStealthProtection(false)
+        assertFalse(isSecure(paramsA))
+        assertEquals(listOf(viewA to false), applied)
+
+        // 取帧中途设置观察器刷新隐身态或挂载新窗口，均不得重新施加 FLAG_SECURE
+        wm.setAllStealthProtection(true)
+        assertFalse(isSecure(paramsA))
+        val viewC = mockk<View>(relaxed = true)
+        val paramsC = wm.createLayoutParams(FloatingWindowManager.WindowId.C, 40, isStealth = true)
+        wm.attachC(viewC, paramsC, applySkipScreenshot = true)
+        assertFalse(isSecure(paramsC))
+        assertEquals(0f, paramsC.alpha, 0f)
+        assertEquals(listOf(viewA to false), applied)
+
+        // 取帧结束后先恢复保护再恢复透明度，既有窗口与中途挂载窗口均受保护
+        wm.setCaptureStealthProtection(true)
+        wm.setCaptureAlpha(0.99f)
+        assertTrue(isSecure(paramsA))
+        assertTrue(isSecure(paramsC))
+        assertEquals(0.99f, paramsA.alpha, 0f)
+        assertEquals(0.99f, paramsC.alpha, 0f)
+        assertEquals(listOf(viewA to false, viewA to true, viewC to true), applied)
+    }
+
+    @Test
+    fun `non-stealth capture skips redundant skipScreenshot false transactions`() {
+        val (ctx, _) = createContext()
+        val applied = mutableListOf<Pair<View, Boolean>>()
+        val wm = FloatingWindowManager(
+            context = ctx,
+            sdkIntProvider = { 34 },
+            skipScreenshotApplier = { view, enabled -> applied.add(view to enabled) }
+        )
+        val viewA = mockk<View>(relaxed = true)
+        val paramsA = wm.createLayoutParams(FloatingWindowManager.WindowId.A, 40, isStealth = false)
+        wm.attachA(viewA, paramsA, applySkipScreenshot = false)
+
+        wm.setCaptureAlpha(0f)
+        wm.setCaptureStealthProtection(false)
+        wm.setCaptureStealthProtection(false)
+        wm.setCaptureAlpha(1.0f)
+
+        assertTrue("非隐身模式截图不应触发多余的 setSkipScreenshot(false) 反射调用", applied.isEmpty())
+    }
+
+    @Test
     fun `API 30 setAllStealthProtection falls back to FLAG_SECURE without calling skipScreenshot`() {
         val (ctx, _) = createContext()
         val applied = mutableListOf<Pair<View, Boolean>>()
@@ -117,6 +201,79 @@ class AntiScreenshotWindowManagerTest {
 
         assertTrue(isSecure(paramsA))
         assertTrue(applied.isEmpty())
+    }
+
+    @Test
+    fun `AntiScreenshotHelper retries until success and stops when view is detached`() {
+        val posted = mutableListOf<Runnable>()
+        var attached = true
+        val view = mockk<View>(relaxed = true).apply {
+            every { isAttachedToWindow } answers { attached }
+            every { post(any()) } answers {
+                posted.add(firstArg())
+                true
+            }
+            every { postDelayed(any(), any()) } answers {
+                posted.add(firstArg())
+                true
+            }
+        }
+        var calls = 0
+        try {
+            AntiScreenshotHelper.immediateApplier = { _, _ ->
+                calls++
+                if (calls < 3) "SurfaceControl invalid" else null
+            }
+            AntiScreenshotHelper.applyTo(view, skipScreenshot = true, sdkInt = 34)
+            while (posted.isNotEmpty()) {
+                posted.removeAt(0).run()
+            }
+            assertEquals("应在第三次尝试成功并停止重试", 3, calls)
+
+            // 视图已 detach 时不执行任何反射调用或继续重试
+            calls = 0
+            attached = false
+            AntiScreenshotHelper.applyTo(view, skipScreenshot = false, sdkInt = 34)
+            while (posted.isNotEmpty()) {
+                posted.removeAt(0).run()
+            }
+            assertEquals("未挂载的 View 不应继续重试", 0, calls)
+        } finally {
+            AntiScreenshotHelper.immediateApplier = null
+        }
+    }
+
+    @Test
+    fun `AntiScreenshotHelper newer request supersedes stale queued retries`() {
+        val posted = mutableListOf<Runnable>()
+        val view = mockk<View>(relaxed = true).apply {
+            every { isAttachedToWindow } returns true
+            every { post(any()) } answers {
+                posted.add(firstArg())
+                true
+            }
+            every { postDelayed(any(), any()) } answers {
+                posted.add(firstArg())
+                true
+            }
+        }
+        val observed = mutableListOf<Boolean>()
+        try {
+            AntiScreenshotHelper.immediateApplier = { _, skip ->
+                observed.add(skip)
+                null
+            }
+            AntiScreenshotHelper.applyTo(view, skipScreenshot = true, sdkInt = 34)
+            AntiScreenshotHelper.applyTo(view, skipScreenshot = false, sdkInt = 34)
+            assertEquals(2, posted.size)
+
+            // 先执行旧请求（应被版本号忽略），再执行新请求
+            posted[0].run()
+            posted[1].run()
+            assertEquals(listOf(false), observed)
+        } finally {
+            AntiScreenshotHelper.immediateApplier = null
+        }
     }
 
     private fun isSecure(params: WindowManager.LayoutParams) =

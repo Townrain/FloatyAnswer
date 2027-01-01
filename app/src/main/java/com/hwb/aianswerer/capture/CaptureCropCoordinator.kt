@@ -11,24 +11,63 @@ import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.utils.AppLog
 import com.hwb.aianswerer.utils.ImageCropUtil
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import java.io.File
 
 /**
  * 裁剪校验、三种模式（普通 / 录制 / 多图采集）的裁剪分发及 [ImageCropActivity] 调度器。
  */
 internal class CaptureCropCoordinator(
     private val context: Context,
-    private val serviceScope: CoroutineScope,
     private val callbacks: CaptureHandlerCallbacks,
-    private val onProcessBitmap: suspend (bitmap: Bitmap, forceUseVlm: Boolean?) -> Unit
+    private val onProcessBitmap: suspend (request: CaptureRequest, bitmap: Bitmap, forceUseVlm: Boolean?) -> Unit
 ) {
+    // 主线程管理。截图协程结束后，待确认的原图仍由本次服务会话持有。
+    private var pendingImagePath: String? = null
+
+    fun hasPendingCrop(): Boolean {
+        val path = pendingImagePath ?: return false
+        if (File(path).isFile) return true
+        // 裁剪页取消、返回或解码失败时会自行删图。
+        pendingImagePath = null
+        return false
+    }
+
+    /** 只允许当前页面交付一次。交付后由对应的识别任务负责清理。 */
+    fun takePendingCrop(path: String): Boolean {
+        if (path != pendingImagePath || !hasPendingCrop()) return false
+        pendingImagePath = null
+        return true
+    }
+
+    fun cancelPendingCrop() {
+        val path = pendingImagePath ?: return
+        pendingImagePath = null
+        ImageCropUtil.deleteTempFile(path)
+        notifyCropActivity(ImageCropActivity.ACTION_DISMISS_CROP, path)
+    }
+
+    fun resumePendingCrop(): Boolean {
+        if (!hasPendingCrop()) return false
+        notifyCropActivity(ImageCropActivity.ACTION_RESUME_CROP, checkNotNull(pendingImagePath))
+        return true
+    }
+
+    private fun notifyCropActivity(action: String, path: String) {
+        try {
+            context.sendBroadcast(Intent(action).apply {
+                setPackage(context.packageName)
+                putExtra(ImageCropActivity.EXTRA_IMAGE_PATH, path)
+            })
+        } catch (e: SecurityException) {
+            AppLog.w("CaptureHandler", "Unable to notify crop activity", e)
+        }
+    }
 
     /** 普通模式：按裁剪模式分发整图、复用固定选区或拉起裁剪页。 */
-    suspend fun dispatchForNormal(bitmap: Bitmap, forceUseVlm: Boolean? = null) {
+    suspend fun dispatchForNormal(request: CaptureRequest, bitmap: Bitmap, forceUseVlm: Boolean? = null) {
         try {
             when (callbacks.getCropMode()) {
-                AppConfig.CROP_MODE_FULL -> onProcessBitmap(bitmap, forceUseVlm)
+                AppConfig.CROP_MODE_FULL -> onProcessBitmap(request, bitmap, forceUseVlm)
                 // 逐题裁剪必须每次重新框选，不能复用首次选区。
                 AppConfig.CROP_MODE_EACH -> launchCropActivity(bitmap, null)
                 AppConfig.CROP_MODE_ONCE -> {
@@ -36,7 +75,7 @@ internal class CaptureCropCoordinator(
                     if (rect != null) {
                         val cropped = cropSafely(bitmap, rect) ?: return
                         try {
-                            onProcessBitmap(cropped, forceUseVlm)
+                            onProcessBitmap(request, cropped, forceUseVlm)
                         } finally {
                             if (!cropped.isRecycled) cropped.recycle()
                         }
@@ -47,7 +86,7 @@ internal class CaptureCropCoordinator(
                 }
                 else -> {
                     AppLog.d("CaptureHandler", "unknown cropMode, fallback to full")
-                    onProcessBitmap(bitmap, forceUseVlm)
+                    onProcessBitmap(request, bitmap, forceUseVlm)
                 }
             }
         } finally {
@@ -89,7 +128,7 @@ internal class CaptureCropCoordinator(
                         if (!bitmap.isRecycled) bitmap.recycle()
                         return
                     }
-                    bitmap.recycle()
+                    if (bitmap !== cropped) bitmap.recycle()
                     onReadyBitmap(cropped)
                 } else {
                     if (callbacks.getSavedCropRect() != null) callbacks.setSavedCropRect(null)
@@ -101,26 +140,20 @@ internal class CaptureCropCoordinator(
     }
 
     /** [ImageCropActivity] 返回后的普通模式裁剪处理。 */
-    fun handleCroppedImage(imagePath: String, cropRect: CropRect) {
-        callbacks.getCurrentFetchJob()?.cancel()
-        val job = serviceScope.launch {
+    suspend fun handleCroppedImage(request: CaptureRequest, imagePath: String, cropRect: CropRect) {
+        try {
+            val cropped = ImageCropUtil.loadCroppedBitmap(imagePath, cropRect)
             try {
-                val bitmap = ImageCropUtil.loadBitmapFromFile(imagePath)
-                try {
-                    val croppedBitmap = ImageCropUtil.cropBitmap(bitmap, cropRect)
-                    onProcessBitmap(croppedBitmap, null)
-                } finally {
-                    bitmap.recycle()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                callbacks.showError("裁剪失败: ${e.message ?: ""}")
+                onProcessBitmap(request, cropped, null)
             } finally {
-                ImageCropUtil.deleteTempFile(imagePath)
+                if (!cropped.isRecycled) cropped.recycle()
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            request.ensureCurrent()
+            callbacks.showError("裁剪失败: ${e.message ?: ""}")
         }
-        callbacks.setCurrentFetchJob(job)
     }
 
     private fun validSavedCrop(rect: CropRect?, bitmap: Bitmap): CropRect? =
@@ -136,11 +169,16 @@ internal class CaptureCropCoordinator(
     }
 
     private fun launchCropActivity(bitmap: Bitmap, previousCropRect: CropRect?, pageTicket: Long = 0L) {
+        if (hasPendingCrop()) {
+            bitmap.recycle()
+            return
+        }
         try {
             val imagePath = ImageCropUtil.saveBitmapToTempFile(bitmap, context.cacheDir)
-            bitmap.recycle()
+            pendingImagePath = imagePath
             val intent = Intent(context, ImageCropActivity::class.java).apply {
                 putExtra(ImageCropActivity.EXTRA_IMAGE_PATH, imagePath)
+                putExtra(FloatingWindowService.EXTRA_CAPTURE_SESSION, callbacks.captureSessionId())
                 previousCropRect?.let {
                     putExtra(ImageCropActivity.EXTRA_PREVIOUS_TOP_LEFT_X, it.topLeft.x)
                     putExtra(ImageCropActivity.EXTRA_PREVIOUS_TOP_LEFT_Y, it.topLeft.y)
@@ -156,10 +194,13 @@ internal class CaptureCropCoordinator(
             callbacks.updateWindowHeight()
             context.startActivity(intent)
         } catch (e: CancellationException) {
+            cancelPendingCrop()
             throw e
         } catch (e: Exception) {
-            if (!bitmap.isRecycled) bitmap.recycle()
+            cancelPendingCrop()
             callbacks.showError("启动裁剪失败: ${e.message ?: ""}")
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
         }
     }
 }

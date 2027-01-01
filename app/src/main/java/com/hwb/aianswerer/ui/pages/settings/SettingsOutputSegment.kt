@@ -185,7 +185,7 @@ internal fun SettingsOutputSegment(
             )
             Sep(t)
             val stealthDesc = if (isPreview || AntiScreenshotHelper.isSupported()) {
-                "Android 12+ 优先在截屏/录屏中隐藏悬浮窗（无黑块），并隐藏通知内容"
+                "保护悬浮窗并隐藏通知内容。Android 12+ 会尝试从截屏和录屏中省略悬浮窗，部分设备可能显示黑块"
             } else {
                 "隐藏悬浮窗和通知内容"
             }

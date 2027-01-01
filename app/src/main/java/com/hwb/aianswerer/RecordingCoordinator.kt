@@ -208,23 +208,24 @@ class RecordingCoordinator(
 
     /** 处理裁剪后的录题截图 */
     fun handleCroppedImage(imagePath: String, cropRect: CropRect) {
-        scope.launch {
+        val session = sessionGeneration.get()
+        val version = AppConfig.captureSettingsVersion
+        val job = scope.launch {
             try {
-                val bitmap = ImageCropUtil.loadBitmapFromFile(imagePath)
-                try {
-                    val croppedBitmap = ImageCropUtil.cropBitmap(bitmap, cropRect)
-                    processBitmap(croppedBitmap)
-                } finally {
-                    bitmap.recycle()
+                if (!isActive || session != sessionGeneration.get() || version != AppConfig.captureSettingsVersion) return@launch
+                val cropped = ImageCropUtil.loadCroppedBitmap(imagePath, cropRect)
+                if (!isActive || session != sessionGeneration.get() || version != AppConfig.captureSettingsVersion) {
+                    cropped.recycle()
+                    return@launch
                 }
+                processBitmap(cropped)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 callbacks.onError(callbacks.getString(R.string.status_crop_failed, e.message ?: ""))
-            } finally {
-                ImageCropUtil.deleteTempFile(imagePath)
             }
         }
+        job.invokeOnCompletion { ImageCropUtil.deleteTempFile(imagePath) }
     }
 
     /** 处理录题截图 — 入口 */

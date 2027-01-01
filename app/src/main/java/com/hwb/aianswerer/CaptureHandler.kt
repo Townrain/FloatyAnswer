@@ -7,6 +7,9 @@ import com.hwb.aianswerer.capture.CaptureCropCoordinator
 import com.hwb.aianswerer.capture.ScreenCaptureBackend
 import com.hwb.aianswerer.capture.ShizukuCaptureFlow
 import com.hwb.aianswerer.capture.ShizukuScreenReader
+import com.hwb.aianswerer.capture.CaptureRequest
+import com.hwb.aianswerer.capture.CaptureWindow
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.models.AIAnswer
@@ -14,12 +17,14 @@ import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.ui.components.FWDims
 import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.utils.AppLog
+import com.hwb.aianswerer.utils.ImageCropUtil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.TimeoutCancellationException
 
 // ── Callbacks (called from capture-related coroutines) ────────────────
 
@@ -65,6 +70,9 @@ interface CaptureHandlerCallbacks {
      * so stale responses can be discarded without mutating generation counters on arrival.
      */
     fun captureCurrentGeneration(): Int = 0
+
+    /** 会话标识随采集范围、通道、录制和多图会话变化，供裁剪页原样返回。 */
+    fun captureSessionId(): String = ""
 
     /**
      * Called when VLM and LLM are the same model and the screenshot was answered directly
@@ -127,16 +135,19 @@ class CaptureHandler(
     private val callbacks: CaptureHandlerCallbacks,
     private val context: Context,
     private val shizukuCaptureBackend: ScreenCaptureBackend? = null,
-    private val shizukuScreenReader: ShizukuScreenReader? = null
+    private val shizukuScreenReader: ShizukuScreenReader? = null,
+    rootCaptureBackend: ScreenCaptureBackend? = null,
+    private val rootCaptureBackendProvider: () -> ScreenCaptureBackend? = { rootCaptureBackend }
 ) {
     private var captureCounter = 0
 
     private val cropCoordinator = CaptureCropCoordinator(
         context = context,
-        serviceScope = serviceScope,
         callbacks = callbacks,
-        onProcessBitmap = { bitmap, forceUseVlm -> processBitmap(bitmap, forceUseVlm) }
+        onProcessBitmap = ::processBitmap
     )
+
+    private val captureWindow = CaptureWindow(callbacks, cropCoordinator::hasPendingCrop)
 
     private val shizukuFlow = ShizukuCaptureFlow(
         context = context,
@@ -146,6 +157,7 @@ class CaptureHandler(
         shizukuCaptureBackend = shizukuCaptureBackend,
         shizukuScreenReader = shizukuScreenReader,
         cropCoordinator = cropCoordinator,
+        captureWindow = captureWindow,
         onResetToIdleHeight = { resetToIdleHeight() }
     )
 
@@ -158,32 +170,99 @@ class CaptureHandler(
 
     // ── Main entry ─────────────────────────────────────────────────────
 
-    fun handleCapture() {
-        captureCounter++
-        AppLog.enter("CaptureHandler", "handleCapture recording=${callbacks.isRecording()}")
+    private val pendingCaptures = mutableSetOf<Job>()
+    private var preparingCrop: Job? = null
 
-        if (callbacks.isRecording()) {
-            handleRecordingMode()
-            return
+    /** Called on the service main thread when the user changes capture session or area. */
+    fun cancelPendingCaptures() {
+        cropCoordinator.cancelPendingCrop()
+        callbacks.getCurrentFetchJob()?.takeIf { it in pendingCaptures }?.let {
+            callbacks.setCurrentFetchJob(null)
+            resetCancelledCapture()
         }
-        if (callbacks.isImageCollecting()) {
-            handleImageCollectingMode()
-            return
-        }
-        handleNormalMode()
+        pendingCaptures.toList().forEach { it.cancel() }
     }
+
+    private fun resetCancelledCapture() {
+        callbacks.setStatus(FloatingStatus.Idle)
+        callbacks.setStatusMessage(null)
+        callbacks.setHasContent(false)
+    }
+
+    private fun launchCapture(
+        request: CaptureRequest,
+        fromCropResult: Boolean = false,
+        block: suspend () -> Unit
+    ): Job {
+        val job = serviceScope.launch(start = CoroutineStart.LAZY) {
+            request.ensureCurrent()
+            block()
+        }
+        pendingCaptures.add(job)
+        if (!fromCropResult && request.needsCropSelection) preparingCrop = job
+        val normal = !request.recording && !request.collecting
+        if (normal) callbacks.setCurrentFetchJob(job)
+        callbacks.setCaptureInProgress(true)
+        job.invokeOnCompletion { cause ->
+            pendingCaptures.remove(job)
+            if (preparingCrop === job) preparingCrop = null
+            // 旧任务迟到的清理不能覆盖下一次采集或新录制的界面。
+            if (normal && callbacks.getCurrentFetchJob() === job) {
+                callbacks.setCurrentFetchJob(null)
+                if (cause is CancellationException) resetCancelledCapture()
+            }
+            if (pendingCaptures.isEmpty()) callbacks.setCaptureInProgress(false)
+        }
+        job.start()
+        return job
+    }
+
+    fun handleCapture() {
+        // 裁剪页已打开时直接拉回并拦截连点，避免截到正在显示的裁剪页。
+        if (cropCoordinator.resumePendingCrop()) {
+            callbacks.showToast(context.getString(R.string.crop_pending))
+            return
+        }
+        // 批量模式（录制/多图）下正在准备裁剪时拦截连点，避免预占多图页码；
+        // 普通模式在裁剪页弹出前保留再次点击取消耗时截图（如 Root 冷启动）的能力。
+        val batchMode = callbacks.isRecording() || callbacks.isImageCollecting()
+        val activePreparingCrop = preparingCrop?.takeIf { it.isActive }
+        if (activePreparingCrop != null && (batchMode || callbacks.getCurrentFetchJob() !== activePreparingCrop)) {
+            callbacks.showToast(context.getString(R.string.crop_pending))
+            return
+        }
+        captureCounter++
+        val request = CaptureRequest(callbacks)
+        AppLog.enter("CaptureHandler", "handleCapture recording=${request.recording}")
+        when {
+            request.recording -> handleRecordingMode(request)
+            request.collecting -> handleImageCollectingMode(request)
+            else -> handleNormalMode(request)
+        }
+    }
+
+    internal fun takePendingCrop(path: String): Boolean = cropCoordinator.takePendingCrop(path)
 
     /** Called when ImageCropActivity result arrives (normal mode). */
     fun handleCroppedImage(imagePath: String, cropRect: CropRect) {
-        cropCoordinator.handleCroppedImage(imagePath, cropRect)
+        callbacks.getCurrentFetchJob()?.cancel()
+        val request = CaptureRequest(callbacks)
+        launchCapture(request, fromCropResult = true) {
+            cropCoordinator.handleCroppedImage(request, imagePath, cropRect)
+        }.invokeOnCompletion { ImageCropUtil.deleteTempFile(imagePath) }
     }
 
     private fun isVisionAllowed(): Boolean =
         callbacks.isVisionEnabled() && !BankConfig.isOfflineOnly()
 
-    // ── Recording branch ──────────────────────────────────────────────
+    private fun backendFor(request: CaptureRequest): ScreenCaptureBackend? =
+        if (request.channel == CaptureChannel.ROOT) rootCaptureBackendProvider() else screenCaptureManager
 
-    private fun handleRecordingMode() {
+    private fun rootUnavailableMessage(): String = context.getString(R.string.root_capture_unavailable)
+
+    // ── Recording and image collection ─────────────────────────────────
+
+    private fun handleRecordingMode(request: CaptureRequest) {
         val maxConcurrency = AppConfig.getMaxConcurrency()
         val activeJobs = recorder.getActiveJobCount()
         if (activeJobs >= maxConcurrency) {
@@ -193,143 +272,116 @@ class CaptureHandler(
             callbacks.showToast(msg)
             return
         }
-        callbacks.setCaptureInProgress(true)
         callbacks.setShowAnswer(false)
-        val isShizukuMode = AppConfig.isShizukuModeEnabled()
-        val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !isVisionAllowed()
-        serviceScope.launch {
+        launchCapture(request) {
             delay(COMPOSE_DELAY_MS)
+            request.ensureCurrent()
             resetToIdleHeight()
-            if (isShizukuMode) {
-                if (!shizukuFlow.handleRecordingCapture()) return@launch
-            } else if (useAccessibilityText) {
-                val screenText = readScreenWithRetry()
-                callbacks.setCaptureInProgress(false)
-                if (screenText.isNullOrBlank()) {
-                    callbacks.showError("屏幕读取失败")
-                    return@launch
-                }
-                if (!pipeline.looksLikeQuestion(screenText)) {
-                    callbacks.showError("未识别到题目")
-                    return@launch
-                }
-                if (!callbacks.isRecording()) return@launch
-                callbacks.setHasContent(true)
-                callbacks.updateWindowHeight()
-                callbacks.incRecordingCaptureCount()
-                recorder.processText(screenText)
-            } else {
-                val bitmap = captureScreenWithRetry("Recording")
-                if (bitmap == null) {
-                    if (AppConfig.isAccessibilityCaptureMode()) {
-                        val screenText = readScreenWithRetry()
-                        if (screenText.isNullOrBlank()) {
-                            callbacks.showError("截图失败且屏幕读取失败")
-                            return@launch
-                        }
-                        if (!pipeline.looksLikeQuestion(screenText)) {
-                            callbacks.showError("未识别到题目")
-                            return@launch
-                        }
-                        if (!callbacks.isRecording()) return@launch
-                        callbacks.setHasContent(true)
-                        callbacks.updateWindowHeight()
-                        callbacks.showToast("视觉模型截图失败，已使用屏幕文字")
-                        callbacks.incRecordingCaptureCount()
-                        recorder.processText(screenText)
-                    } else {
-                        callbacks.showError("截图失败")
-                        return@launch
-                    }
-                } else {
-                    if (!callbacks.isRecording()) {
-                        if (!bitmap.isRecycled) bitmap.recycle()
-                        return@launch
-                    }
-                    callbacks.setHasContent(true)
-                    callbacks.updateWindowHeight()
-                    callbacks.incRecordingCaptureCount()
-                    cropCoordinator.dispatchForRecording(bitmap)
-                }
+            if (request.channel == CaptureChannel.SHIZUKU) {
+                if (!shizukuFlow.handleRecordingCapture(request)) return@launchCapture
+            } else if (!captureBatch(request)) {
+                return@launchCapture
             }
             callbacks.setStatus(FloatingStatus.Idle)
             delay(50)
+            request.ensureCurrent()
             callbacks.setStatusMessage(
                 context.getString(R.string.recording_indicator, callbacks.getRecordingCaptureCount())
             )
         }
     }
 
-    // ── Image collection branch ───────────────────────────────────────
-
-    private fun handleImageCollectingMode() {
+    private fun handleImageCollectingMode(request: CaptureRequest) {
         AppLog.enter("CaptureHandler", "handleCapture imageMode #$captureCounter")
         val pageTicket = callbacks.beginImageCapture()
-        callbacks.setCaptureInProgress(true)
         callbacks.setShowAnswer(false)
-        serviceScope.launch {
+        launchCapture(request) {
             delay(COMPOSE_DELAY_MS)
+            request.ensureCurrent()
             resetToIdleHeight()
-
-            val isShizukuMode = AppConfig.isShizukuModeEnabled()
-            val useAccessibilityText = !isShizukuMode && AppConfig.isAccessibilityCaptureMode() && !isVisionAllowed()
-            if (isShizukuMode) {
-                if (!shizukuFlow.handleImageCollectCapture(pageTicket)) return@launch
-                callbacks.setStatus(FloatingStatus.Idle)
-                delay(50)
-                return@launch
-            }
-            if (useAccessibilityText) {
-                val screenText = readScreenWithRetry()
-                callbacks.setCaptureInProgress(false)
-                if (screenText.isNullOrBlank()) {
-                    callbacks.showError("屏幕读取失败")
-                    return@launch
-                }
-                if (!callbacks.isImageCollecting()) return@launch
-                callbacks.setHasContent(true)
-                callbacks.updateWindowHeight()
-                callbacks.onImageText(screenText, pageTicket)
-                callbacks.setStatus(FloatingStatus.Idle)
-                return@launch
-            }
-
-            val bitmap = captureScreenWithRetry("Image collecting")
-            if (bitmap == null) {
-                if (AppConfig.isAccessibilityCaptureMode()) {
-                    val screenText = readScreenWithRetry()
-                    if (screenText.isNullOrBlank()) {
-                        callbacks.showError("截图失败且屏幕读取失败")
-                        return@launch
-                    }
-                    if (!callbacks.isImageCollecting()) return@launch
-                    callbacks.setHasContent(true)
-                    callbacks.updateWindowHeight()
-                    callbacks.showToast("视觉模型截图失败，已使用屏幕文字")
-                    callbacks.onImageText(screenText, pageTicket)
-                } else {
-                    callbacks.showError("截图失败")
-                    return@launch
-                }
-            } else {
-                if (!callbacks.isImageCollecting()) {
-                    if (!bitmap.isRecycled) bitmap.recycle()
-                    return@launch
-                }
-                callbacks.setHasContent(true)
-                callbacks.updateWindowHeight()
-                callbacks.setStatus(FloatingStatus.Recognizing)
-                callbacks.setStatusMessage("识别中…")
-                cropCoordinator.dispatchForImageCollecting(bitmap, pageTicket)
+            if (request.channel == CaptureChannel.SHIZUKU) {
+                if (!shizukuFlow.handleImageCollectCapture(request, pageTicket)) return@launchCapture
+            } else if (!captureBatch(request, pageTicket)) {
+                return@launchCapture
             }
             callbacks.setStatus(FloatingStatus.Idle)
-            delay(50)
         }
+    }
+
+    private suspend fun captureBatch(request: CaptureRequest, pageTicket: Long = 0L): Boolean {
+        val useText = request.accessibility && !isVisionAllowed()
+        val root = request.channel == CaptureChannel.ROOT
+        val backend = backendFor(request)
+        if (root && backend?.isReady != true) {
+            callbacks.showError(rootUnavailableMessage())
+            return false
+        }
+
+        val bitmap = if (useText || backend == null) null else captureBatchFrame(request, backend)
+        if (bitmap == null) {
+            if (!request.accessibility) {
+                // Root errors are reported at the source. Never fall back to another channel.
+                if (!root) callbacks.showError("截图失败")
+                return false
+            }
+            val text = readScreenWithRetry(request)
+            if (text.isNullOrBlank()) {
+                callbacks.showError(if (useText) "屏幕读取失败" else "截图失败且屏幕读取失败")
+                return false
+            }
+            if (request.recording && !pipeline.looksLikeQuestion(text)) {
+                callbacks.showError("未识别到题目")
+                return false
+            }
+            callbacks.setHasContent(true)
+            callbacks.updateWindowHeight()
+            if (!useText) callbacks.showToast("视觉模型截图失败，已使用屏幕文字")
+            if (request.recording) {
+                callbacks.incRecordingCaptureCount()
+                recorder.processText(text)
+            } else {
+                callbacks.onImageText(text, pageTicket)
+            }
+            return true
+        }
+
+        callbacks.setHasContent(true)
+        callbacks.updateWindowHeight()
+        if (request.recording) {
+            callbacks.incRecordingCaptureCount()
+            cropCoordinator.dispatchForRecording(bitmap)
+        } else {
+            callbacks.setStatus(FloatingStatus.Recognizing)
+            callbacks.setStatusMessage("识别中…")
+            cropCoordinator.dispatchForImageCollecting(bitmap, pageTicket)
+        }
+        return true
+    }
+
+    /** Retry MediaProjection once. Root failures must not launch a second access request. */
+    private suspend fun captureBatchFrame(request: CaptureRequest, backend: ScreenCaptureBackend): Bitmap? {
+        val root = request.channel == CaptureChannel.ROOT
+        repeat(if (root) 1 else 2) { attempt ->
+            if (attempt > 0) delay(300)
+            try {
+                return captureWindow.capture(request, backend)
+            } catch (_: TimeoutCancellationException) {
+                request.ensureCurrent()
+                if (root) callbacks.showError("截图超时，请重试")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                request.ensureCurrent()
+                AppLog.w("CaptureHandler", "Capture attempt ${attempt + 1} failed: ${e.message}")
+                if (root) callbacks.showError(e.message ?: "截图失败")
+            }
+        }
+        return null
     }
 
     // ── Normal branch ─────────────────────────────────────────────────
 
-    private fun handleNormalMode() {
+    private fun handleNormalMode(request: CaptureRequest) {
         val isBusy = callbacks.getCurrentFetchJob()?.isActive == true
         if (isBusy) {
             callbacks.getCurrentFetchJob()?.cancel()
@@ -342,62 +394,57 @@ class CaptureHandler(
 
         callbacks.getCurrentFetchJob()?.cancel()
         callbacks.clearAnswers()
-        val job = serviceScope.launch {
-            val wasStealth = callbacks.isStealthModeEnabled()
+        launchCapture(request) {
             try {
                 callbacks.setShowAnswer(false)
                 callbacks.setStatus(FloatingStatus.Idle)
 
-                if (AppConfig.isShizukuModeEnabled()) {
-                    shizukuFlow.handleNormalCapture(wasStealth)
-                    return@launch
+                if (request.channel == CaptureChannel.SHIZUKU) {
+                    shizukuFlow.handleNormalCapture(request)
+                    return@launchCapture
                 }
 
-                if (AppConfig.isAccessibilityCaptureMode()) {
-                    handleAccessibilityCapture()
-                    return@launch
+                val isRootMode = request.channel == CaptureChannel.ROOT
+                if (request.accessibility) {
+                    handleAccessibilityCapture(request)
+                    return@launchCapture
                 }
 
-                if (screenCaptureManager?.isReady != true) {
-                    callbacks.showError("截图权限未授权，请在主页重新点击\"进入答题模式\"")
-                    return@launch
+                val captureBackend = backendFor(request)
+                if (captureBackend?.isReady != true) {
+                    callbacks.showError(
+                        if (isRootMode) rootUnavailableMessage()
+                        else "截图权限未授权，请在主页重新点击\"进入答题模式\""
+                    )
+                    return@launchCapture
                 }
 
                 AppLog.d("CaptureHandler", "starting captureScreen…")
-                callbacks.setCaptureInProgress(true)
                 delay(COMPOSE_DELAY_MS)
+                request.ensureCurrent()
                 resetToIdleHeight()
-
-                val bitmap = try {
-                    callbacks.setWindowAlpha(0f)
-                    callbacks.setFlagSecure(enabled = false)
-                    delay(FLAG_SECURE_DELAY_MS)
-                    withTimeout(8_000L) {
-                        screenCaptureManager.captureScreen()
-                    }
-                } finally {
-                    if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
-                    callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
-                    callbacks.setCaptureInProgress(false)
-                }
-
+                val bitmap = captureWindow.capture(request, captureBackend)
                 AppLog.d("CaptureHandler", "captureScreen done")
                 callbacks.setHasContent(true)
                 callbacks.updateWindowHeight()
-                cropCoordinator.dispatchForNormal(bitmap)
-            } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
+                cropCoordinator.dispatchForNormal(request, bitmap)
+            } catch (_: TimeoutCancellationException) {
+                request.ensureCurrent()
                 callbacks.setStatus(FloatingStatus.Idle)
                 callbacks.setStatusMessage(null)
                 callbacks.showToast("截图超时，请重试")
             } catch (e: CancellationException) {
-                callbacks.setStatus(FloatingStatus.Idle)
-                callbacks.setStatusMessage(null)
                 throw e
             } catch (e: Exception) {
-                callbacks.showError("操作失败: ${e.message ?: ""}")
+                request.ensureCurrent()
+                val msg = if (request.channel == CaptureChannel.ROOT) {
+                    e.message?.takeIf { it.isNotBlank() } ?: rootUnavailableMessage()
+                } else {
+                    "操作失败: ${e.message ?: ""}"
+                }
+                callbacks.showError(msg)
             }
         }
-        callbacks.setCurrentFetchJob(job)
     }
 
     // ── Shared capture helpers ────────────────────────────────────────
@@ -409,48 +456,14 @@ class CaptureHandler(
         callbacks.updateWindowPosition()
     }
 
-    /** 录制与多图模式共用的 2 次重试 MediaProjection 隐身截图。 */
-    private suspend fun captureScreenWithRetry(logLabel: String): Bitmap? {
-        val wasStealth = callbacks.isStealthModeEnabled()
-        return try {
-            callbacks.setWindowAlpha(0f)
-            callbacks.setFlagSecure(enabled = false)
-            delay(FLAG_SECURE_DELAY_MS)
-            var bitmap = try {
-                screenCaptureManager?.captureScreen()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                AppLog.w("CaptureHandler", "$logLabel capture attempt 1 failed: ${e.message}")
-                null
-            }
-            if (bitmap == null) {
-                delay(300)
-                bitmap = try {
-                    screenCaptureManager?.captureScreen()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    AppLog.w("CaptureHandler", "$logLabel capture attempt 2 failed: ${e.message}")
-                    null
-                }
-            }
-            bitmap
-        } finally {
-            if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
-            callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
-            callbacks.setCaptureInProgress(false)
-        }
-    }
-
     // ── Accessibility ──────────────────────────────────────────────────
 
-    private suspend fun handleAccessibilityCapture() {
+    private suspend fun handleAccessibilityCapture(request: CaptureRequest) {
         callbacks.setStatus(FloatingStatus.Recognizing)
         callbacks.setStatusMessage("正在读取屏幕…")
         delay(COMPOSE_DELAY_MS)
 
-        val screenText = readScreenWithRetry()
+        val screenText = readScreenWithRetry(request)
         if (screenText.isNullOrBlank()) {
             val enabled = ScreenReaderService.isAccessibilityServiceEnabled(context)
             val msg = when {
@@ -463,28 +476,29 @@ class CaptureHandler(
         }
         val hasQuestionText = pipeline.looksLikeQuestion(screenText)
 
-        if (isVisionAllowed() && screenCaptureManager?.isReady == true) {
-            callbacks.setCaptureInProgress(true)
+        val captureBackend = screenCaptureManager
+        if (isVisionAllowed() && captureBackend?.isReady == true) {
             callbacks.setStatus(FloatingStatus.Capturing)
             delay(COMPOSE_DELAY_MS)
-            val wasStealth = callbacks.isStealthModeEnabled()
             val bitmap = try {
-                callbacks.setWindowAlpha(0f)
-                callbacks.setFlagSecure(enabled = false)
-                delay(FLAG_SECURE_DELAY_MS)
-                screenCaptureManager.captureScreen()
+                captureWindow.capture(request, captureBackend)
+            } catch (_: TimeoutCancellationException) {
+                request.ensureCurrent()
+                null
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                request.ensureCurrent()
                 AppLog.w("CaptureHandler", "Accessibility+VLM capture failed: ${e.message}")
                 null
-            } finally {
-                if (wasStealth) { callbacks.setFlagSecure(enabled = true) }
-                callbacks.setWindowAlpha(if (wasStealth) Constants.STEALTH_ALPHA else Constants.VISIBLE_ALPHA)
-                callbacks.setCaptureInProgress(false)
             }
             if (bitmap != null) {
-                processBitmapWithVlm(bitmap)
+                // 无障碍读屏模式下范围设置不可用，沿用该模式的整屏视觉识别。
+                try {
+                    processBitmap(request, bitmap, forceUseVlm = true)
+                } finally {
+                    if (!bitmap.isRecycled) bitmap.recycle()
+                }
             } else if (hasQuestionText) {
                 callbacks.setStatusMessage("识别完成")
                 callbacks.onTextRecognized(screenText, null)
@@ -501,41 +515,46 @@ class CaptureHandler(
         }
     }
 
-    private suspend fun readScreenWithRetry(): String? {
+    private suspend fun readScreenWithRetry(request: CaptureRequest): String? {
         delay(100)
+        request.ensureCurrent()
         var text = ScreenReaderService.readScreenText()
         if (text.isNullOrBlank()) {
             delay(500)
+            request.ensureCurrent()
             text = ScreenReaderService.readScreenText()
         }
+        request.ensureCurrent()
         return text
     }
 
     // ── Recognition dispatch ───────────────────────────────────────────
 
-    private suspend fun processBitmap(bitmap: Bitmap, forceUseVlm: Boolean? = null) {
+    private suspend fun processBitmap(request: CaptureRequest, bitmap: Bitmap, forceUseVlm: Boolean?) {
         try {
+            request.ensureCurrent()
             // 仅本地离线模式下跳过云端 VLM，强制走本地 OCR 查题库；混合模式下同模型 VLM 直答按用户配置正常执行
             val useVlm = if (BankConfig.isOfflineOnly()) false else (forceUseVlm ?: AppConfig.isVisionEnabled())
             if (useVlm) {
-                processBitmapWithVlm(bitmap)
+                processBitmapWithVlm(request, bitmap)
             } else {
-                processBitmapWithOcr(bitmap)
+                processBitmapWithOcr(request, bitmap)
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            request.ensureCurrent()
             callbacks.showError("识别失败: ${e.message ?: ""}")
         }
     }
 
-    private suspend fun processBitmapWithOcr(bitmap: Bitmap) {
+    private suspend fun processBitmapWithOcr(request: CaptureRequest, bitmap: Bitmap) {
         callbacks.setStatus(FloatingStatus.Recognizing)
         callbacks.setStatusMessage("识别中…")
 
         pipeline.recognizeOcr(bitmap)
+            .also { request.ensureCurrent() }
             .onSuccess { recognizedText ->
-                bitmap.recycle()
                 callbacks.setStatusMessage("识别完成")
                 if (!pipeline.looksLikeQuestion(recognizedText)) {
                     callbacks.showError("未识别到题目")
@@ -544,19 +563,19 @@ class CaptureHandler(
                 callbacks.onTextRecognized(recognizedText, null)
             }
             .onFailure { error ->
-                bitmap.recycle()
+                if (error is CancellationException) throw error
                 callbacks.showError("识别失败: ${error.message ?: ""}")
             }
     }
 
-    private suspend fun processBitmapWithVlm(bitmap: Bitmap) {
+    private suspend fun processBitmapWithVlm(request: CaptureRequest, bitmap: Bitmap) {
         if (AppConfig.isVlmSameAsLlm()) {
             val expectedGen = callbacks.captureCurrentGeneration()
             callbacks.setStatus(FloatingStatus.GettingAnswer)
             callbacks.setStatusMessage("视觉模型直接答题中…")
             pipeline.askVlmDirect(bitmap, AppConfig.getQuestionTypes())
+                .also { request.ensureCurrent() }
                 .onSuccess { answers ->
-                    bitmap.recycle()
                     if (answers.isEmpty()) {
                         callbacks.showError("未识别到题目")
                         return
@@ -564,9 +583,10 @@ class CaptureHandler(
                     callbacks.onDirectAnswersReady(answers, expectedGen)
                 }
                 .onFailure { e ->
+                    if (e is CancellationException) throw e
                     AppLog.w("CaptureHandler", "VLM直答失败，降级为OCR模式", e)
                     callbacks.setStatusMessage("视觉模型失败，降级为OCR…")
-                    processBitmapWithOcr(bitmap)
+                    processBitmapWithOcr(request, bitmap)
                 }
             return
         }
@@ -575,8 +595,8 @@ class CaptureHandler(
         callbacks.setStatusMessage("视觉模型分析中…")
 
         pipeline.recognizeVlm(bitmap)
+            .also { request.ensureCurrent() }
             .onSuccess { filter ->
-                bitmap.recycle()
                 if (!filter.hasQuestions) {
                     callbacks.showError("未识别到题目")
                     return
@@ -592,9 +612,10 @@ class CaptureHandler(
                 callbacks.onTextRecognized(filter.extractedText, filter)
             }
             .onFailure { e ->
+                if (e is CancellationException) throw e
                 AppLog.w("CaptureHandler", "VLM分析失败，降级为OCR模式", e)
                 callbacks.setStatusMessage("视觉模型失败，降级为OCR…")
-                processBitmapWithOcr(bitmap)
+                processBitmapWithOcr(request, bitmap)
             }
     }
 }

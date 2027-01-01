@@ -9,6 +9,7 @@ import com.hwb.aianswerer.RecordingCoordinator
 import com.hwb.aianswerer.SettingsService
 import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.IcBulb
 import com.hwb.aianswerer.ui.components.IcGlobe
@@ -27,7 +28,8 @@ internal class QuickActionFactory(
     private val recorder: RecordingCoordinator,
     private val imageCollector: ImageCollector,
     private val isMediaProjectionReady: () -> Boolean,
-    private val isShizukuReady: () -> Boolean
+    private val isShizukuReady: () -> Boolean,
+    private val isRootCaptureReady: () -> Boolean = { false }
 ) {
 
     fun buildQuickActions(): List<QuickAction> {
@@ -85,9 +87,13 @@ internal class QuickActionFactory(
                 Toast.makeText(context, "请先在主页 VLM 模型中选择可用的视觉模型", Toast.LENGTH_SHORT).show()
                 return
             }
-            val shizukuReady = AppConfig.isShizukuModeEnabled() && isShizukuReady()
-            if (!shizukuReady && !isMediaProjectionReady()) {
-                Toast.makeText(context, "当前会话未授权录屏，请返回主页重新进入答题模式", Toast.LENGTH_SHORT).show()
+            val ready = when (AppConfig.getCaptureChannel()) {
+                CaptureChannel.ROOT -> isRootCaptureReady()
+                CaptureChannel.SHIZUKU -> isShizukuReady()
+                CaptureChannel.STANDARD -> isMediaProjectionReady()
+            }
+            if (!ready) {
+                Toast.makeText(context, R.string.float_toggle_vlm_capture_unauthorized, Toast.LENGTH_SHORT).show()
                 return
             }
         }
@@ -138,6 +144,7 @@ internal class QuickActionFactory(
     }
 
     private fun toggleMultiImage() {
+        viewModel.invalidateCaptureSession()
         if (viewModel.isImageCollecting.value) {
             imageCollector.stop()
             viewModel.isImageCollecting.value = false

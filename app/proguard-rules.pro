@@ -100,6 +100,7 @@
 -keep class com.hwb.aianswerer.capture.shizuku.IShizukuCaptureService { *; }
 -keep class com.hwb.aianswerer.capture.shizuku.IShizukuCaptureService$Stub { *; }
 -keep class com.hwb.aianswerer.capture.shizuku.IShizukuCaptureService$Stub$Proxy { *; }
+-keep class com.hwb.aianswerer.capture.root.RootCaptureMain { public static void main(java.lang.String[]); *; }
 -keep class rikka.shizuku.** { *; }
 -dontwarn rikka.shizuku.**
 
