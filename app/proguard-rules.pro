@@ -46,6 +46,8 @@
 -keep class com.hwb.aianswerer.mcp.** { *; }
 -keep class com.hwb.aianswerer.models.** { *; }
 -keep class com.hwb.aianswerer.providers.** { *; }
+-keep enum com.hwb.aianswerer.overlay.StealthVerdict { *; }
+-keep enum com.hwb.aianswerer.overlay.StealthProbeChannel { *; }
 -keep class com.hwb.aianswerer.ui.theme.CustomThemeDefinition { *; }
 -keep class com.hwb.aianswerer.ui.theme.SerializableThemeColors { *; }
 

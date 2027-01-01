@@ -2,6 +2,21 @@
 
 All notable changes to FloatyAnswer will be documented in this file.
 
+## [1.9.5] - 2027-01-01
+
+### Added
+- **Optional Root Silent Capture Channel (Android 12–16)**: added `RootCaptureMain` (`app_process` display capture over a per-session random abstract socket with peer-UID verification) and `RootCaptureBackend` / `RootCaptureAccess` with cancellable authorization, grant-generation isolation, and `FLAG_SECURE` black-frame detection; unified capture channels under `CaptureChannel` (`STANDARD` / `SHIZUKU` / `ROOT`) with automatic migration from legacy boolean flags
+- **Home Stealth Anti-Screenshot Real-Frame Self-Test**: added a non-intrusive「隐身防截屏」entry to `HomeAvailabilityCheckCard` backed by `StealthProtectionAvailabilityChecker`, `StealthFrameClassifier` (3×3 majority voting with relative RGB channel-delta tolerance for Night Light / color filters), and `StealthSelfTestDialog` to verify on real frames whether overlays achieve full omission (no black box), `FLAG_SECURE` black-box fallback, or remain exposed; uses a dedicated short-lived `StealthProbeService` (`mediaProjection` FGS locked to full-display capture on Android 14+), borrows `FloatingWindowService`'s active projection when already running, and isolates temporary Root probes via `revokeGrantOnRelease = false`; caches verdicts in MMKV (auto-invalidated on `Build.VERSION.INCREMENTAL` / SDK updates) and syncs the same status badge to Settings → Output
+- **Lightweight Root Probe in One-Click Availability Check**: clicking one-click self-check on Home in Root mode runs a bounded `RootCaptureAccess.probeIfNotAuthorized` (`su -c id -u`) without disrupting running sessions, immediately turning the Step 01 badge green ("Root ready") when authorized
+- **Contextual Help Hints & Built-In FAQ**: added `V19HelpHint` inline help popovers across Home and configuration cards, plus a built-in FAQ & usage manual card in Settings → Advanced (including an explanation of full stealth vs black-box stealth)
+
+### Visual & Hardening
+- **Capture Lifecycle & Overlay Stealth Hardening**: hardened `CaptureRequest`, `CaptureCropCoordinator`, `ImageCropActivity`, and `FloatingWindowManager` for session invalidation, single-delivery crop files, and atomic capture-time alpha / `FLAG_SECURE` / `setSkipScreenshot` restoration
+- **Quick-Panel Icon, Docs & Notices**: replaced the duplicate VLM eye icon on the Shizuku direct-shot quick toggle with Shizuku's monochrome hexagon vector (`IcDirectShot`, Apache 2.0), added HiDPI WebP showcase visuals to `README.md` and `README_EN.md`, added R8 keep rules for `RootCaptureMain` and persisted stealth enums, and documented AnsIt (MIT) and Shizuku (Apache 2.0) notices in `THIRD_PARTY_NOTICES.md`
+
+### Quality
+- Full unit suite: 1,478 tests across 113 suites (1,429 passed, 49 skipped, 0 failures); verified `:app:lintDebug` (0 errors), `:app:lintVitalRelease`, `:app:compileDebugAndroidTestKotlin`, signed `:app:assembleRelease`, and end-to-end real-device verification on Android 15 (HyperOS 2, KernelSU Root)
+
 ## [1.9.4] - 2027-01-01
 
 ### Fixed & Hardened
