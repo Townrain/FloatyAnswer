@@ -83,7 +83,7 @@ internal fun AboutEntryButton(
     val fillMid = t.mix(lerp(Color.White, t.p, 0.09f), lerp(t.bg2, t.p, 0.30f).copy(alpha = 0.78f))
     val fillEnd = t.mix(lerp(Color.White, t.p, 0.20f), t.bg2.copy(alpha = 0.92f))
     val rim = t.mix(t.p.copy(alpha = 0.34f), t.pe.copy(alpha = 0.48f))
-    val topHighlight = t.mix(Color(0xF5FFFFFF), Color(0x57FFFFFF))
+    val topHighlight = t.ch.specT
     val bottomShade = t.mix(t.p.copy(alpha = 0.12f), Color(0x47000000))
     val dotColor = t.mix(t.pe, Color.White)
     val stemColor = t.mix(t.pd, t.ual)
@@ -117,6 +117,17 @@ internal fun AboutEntryButton(
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center
     ) {
+        val shadowMod = if (glowK > 0.01f) {
+            Modifier.shadow(
+                elevation = elevation,
+                shape = CircleShape,
+                ambientColor = if (pressed) glowPressed else glow,
+                spotColor = if (pressed) glowPressed else glow,
+                clip = false
+            )
+        } else {
+            Modifier
+        }
         Box(
             Modifier
                 .size(34.dp)
@@ -124,13 +135,7 @@ internal fun AboutEntryButton(
                     scaleX = scale
                     scaleY = scale
                 }
-                .shadow(
-                    elevation = elevation,
-                    shape = CircleShape,
-                    ambientColor = if (pressed) glowPressed else glow,
-                    spotColor = if (pressed) glowPressed else glow,
-                    clip = false
-                )
+                .then(shadowMod)
                 .clip(CircleShape)
                 .drawBehind {
                     val w = size.width
@@ -144,21 +149,23 @@ internal fun AboutEntryButton(
                             end = Offset(w * 0.74f, h)
                         )
                     )
-                    // 内顶镜面高光弧（约 200° → 340°）
-                    val hiR = w / 2f - 1.6.dp.toPx()
-                    drawArc(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, topHighlight, Color.Transparent),
-                            startX = 0f,
-                            endX = w
-                        ),
-                        startAngle = 200f,
-                        sweepAngle = 140f,
-                        useCenter = false,
-                        topLeft = Offset(c.x - hiR, c.y - hiR),
-                        size = Size(hiR * 2f, hiR * 2f),
-                        style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
-                    )
+                    // 内顶镜面高光弧（约 200° → 340°），扁平主题 specT 为透明时自动跳过
+                    if (topHighlight.alpha > 0.001f) {
+                        val hiR = w / 2f - 1.6.dp.toPx()
+                        drawArc(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color.Transparent, topHighlight, Color.Transparent),
+                                startX = 0f,
+                                endX = w
+                            ),
+                            startAngle = 200f,
+                            sweepAngle = 140f,
+                            useCenter = false,
+                            topLeft = Offset(c.x - hiR, c.y - hiR),
+                            size = Size(hiR * 2f, hiR * 2f),
+                            style = Stroke(width = 1.1.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
                     // 内底微暗弧（约 25° → 155°），托住玻璃厚度
                     val loR = w / 2f - 1.4.dp.toPx()
                     drawArc(

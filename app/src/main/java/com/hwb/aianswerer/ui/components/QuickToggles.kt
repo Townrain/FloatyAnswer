@@ -25,6 +25,7 @@ import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.contrastOnColor
 import com.hwb.aianswerer.ui.theme.floatingPanelBorder
 import com.hwb.aianswerer.ui.theme.floatingPanelBottom
 import com.hwb.aianswerer.ui.theme.floatingPanelTop
@@ -58,10 +59,10 @@ internal fun resolveQuickPanelVisual(t: Th): QuickPanelVisual =
         panelBottom = t.floatingPanelBottom(),
         panelBorder = t.floatingPanelBorder(),
         idleBtnBg = if (t.isLiquidGlass) t.ch.qIdle else t.mix(Color(0xFFECEDF1), Color(0xFF2B2B2F)),
-        idleBtnBorder = t.mix(t.ob.copy(alpha = 0.14f), Color.White.copy(alpha = 0.18f)),
-        idleIconTint = t.mix(t.ob.copy(alpha = 0.88f), Color.White.copy(alpha = 0.90f)),
+        idleBtnBorder = t.ob.copy(alpha = t.mix(0.14f, 0.18f)),
+        idleIconTint = t.ob.copy(alpha = t.mix(0.88f, 0.90f)),
         enabledBorder = t.mix(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.35f)),
-        enabledIconTint = Color.White
+        enabledIconTint = t.p.contrastOnColor()
     )
 
 // =============================================================================

@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -39,7 +40,7 @@ import kotlinx.coroutines.launch
 val LocalIsDarkMode = compositionLocalOf { false }
 
 /**
- * 深色模式发光轮廓 Indication — 点击时显示柔和紫色光晕边框。
+ * 深色模式发光轮廓 Indication — 点击时显示跟随当前主题主色的柔和光晕边框。
  * 使用 Animatable 实现平滑的按下/释放过渡动画。
  */
 private data class GlowOutlineIndication(
@@ -96,37 +97,58 @@ private data class GlowOutlineIndication(
 /** 由主题调色板派生 Material3 配色，保证浮窗 / 裁剪页等使用 M3 默认组件时也跟随当前主题 */
 internal fun Th.toColorScheme(): androidx.compose.material3.ColorScheme {
     val onP = p.contrastOnColor()
+    val solidSurface = ch.solid.compositeOver(bg1)
+    val subOpaque = ch.sub.compositeOver(solidSurface)
+    val cardOpaque = gt.compositeOver(bg1)
+    val deepOpaque = gdp.compositeOver(bg1)
+    val outlineVarOpaque = ch.hair.compositeOver(solidSurface)
     return if (isLight) {
+        val errContainer = err.copy(alpha = 0.14f).compositeOver(solidSurface)
         lightColorScheme(
             primary = p, onPrimary = onP,
             primaryContainer = pc, onPrimaryContainer = opc,
             secondary = osv, onSecondary = Color.White,
-            secondaryContainer = ch.sub, onSecondaryContainer = ob,
-            tertiary = ac, onTertiary = Color.White,
-            tertiaryContainer = ch.sub, onTertiaryContainer = ob,
+            secondaryContainer = subOpaque, onSecondaryContainer = ob,
+            tertiary = ac, onTertiary = ob,
+            tertiaryContainer = subOpaque, onTertiaryContainer = ob,
             error = err, onError = Color.White,
-            errorContainer = err.copy(alpha = 0.14f), onErrorContainer = err,
+            errorContainer = errContainer, onErrorContainer = err,
             background = bg1, onBackground = ob,
-            surface = ch.solid.copy(alpha = 1f), onSurface = ob,
-            surfaceVariant = ch.sub, onSurfaceVariant = osv,
-            outline = to, outlineVariant = ch.hair,
+            surface = solidSurface, onSurface = ob,
+            surfaceVariant = subOpaque, onSurfaceVariant = osv,
+            surfaceBright = solidSurface,
+            surfaceDim = bg3,
+            surfaceContainerLowest = solidSurface,
+            surfaceContainerLow = cardOpaque,
+            surfaceContainer = deepOpaque,
+            surfaceContainerHigh = subOpaque,
+            surfaceContainerHighest = bg3,
+            outline = to, outlineVariant = outlineVarOpaque,
             scrim = Color.Black, inverseSurface = ob,
             inverseOnSurface = bg1, inversePrimary = ual,
         )
     } else {
+        val errContainer = err.copy(alpha = 0.18f).compositeOver(solidSurface)
         darkColorScheme(
             primary = p, onPrimary = onP,
             primaryContainer = pc, onPrimaryContainer = opc,
             secondary = osv, onSecondary = bg1,
-            secondaryContainer = ch.sub, onSecondaryContainer = ob,
+            secondaryContainer = subOpaque, onSecondaryContainer = ob,
             tertiary = ac, onTertiary = bg1,
-            tertiaryContainer = ch.sub, onTertiaryContainer = ob,
+            tertiaryContainer = subOpaque, onTertiaryContainer = ob,
             error = err, onError = bg1,
-            errorContainer = err.copy(alpha = 0.18f), onErrorContainer = err,
+            errorContainer = errContainer, onErrorContainer = err,
             background = bg1, onBackground = ob,
-            surface = ch.solid.copy(alpha = 1f), onSurface = ob,
-            surfaceVariant = ch.sub, onSurfaceVariant = osv,
-            outline = to, outlineVariant = ch.hair,
+            surface = solidSurface, onSurface = ob,
+            surfaceVariant = subOpaque, onSurfaceVariant = osv,
+            surfaceBright = subOpaque,
+            surfaceDim = bg5,
+            surfaceContainerLowest = bg5,
+            surfaceContainerLow = bg1,
+            surfaceContainer = solidSurface,
+            surfaceContainerHigh = cardOpaque,
+            surfaceContainerHighest = subOpaque,
+            outline = to, outlineVariant = outlineVarOpaque,
             scrim = Color.Black, inverseSurface = ob,
             inverseOnSurface = bg1, inversePrimary = pd,
         )

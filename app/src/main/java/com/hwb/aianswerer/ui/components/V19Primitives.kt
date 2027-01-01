@@ -96,8 +96,8 @@ internal fun liquidGlassCardElevation(lightMix: Float): Dp =
     androidx.compose.ui.unit.lerp(12.dp, 10.dp, lightMix.coerceIn(0f, 1f))
 
 /**
- * 统一液态玻璃卡片材质修饰器：
- * 亮白 / 深海磨砂渐变 + 柔和蓝灰外投影 + 1px 亮边 + 顶边 1px 镜面高光内线与底边内反光。
+ * 统一主题卡片材质修饰器：
+ * 背景渐变 + 1px 描边，以及由 [ThChrome] 按主题控制的投影与顶/底镜面高光（扁平主题自动跳过）。
  */
 private fun Modifier.v19CardChrome(
     t: Th,
@@ -401,7 +401,8 @@ internal fun <T> V19SegmentedBar(
                     animationSpec = tween(180),
                     label = "v19SegSelectedMix"
                 )
-                val labelColor = lerp(t.osv, t.p, selectedMix)
+                val selectedLabelColor = if (usePrimaryContainer) t.opc else t.p
+                val labelColor = lerp(t.osv, selectedLabelColor, selectedMix)
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -437,7 +438,7 @@ internal fun <T> V19SegmentedBar(
                         Text(
                             text = opt.subtitle,
                             style = DW.LabelSmall.copy(
-                                color = if (isSelected) t.p.copy(alpha = 0.78f) else t.osv.copy(alpha = 0.75f),
+                                color = lerp(t.osv.copy(alpha = 0.75f), selectedLabelColor.copy(alpha = 0.84f), selectedMix),
                                 fontSize = 9.5.sp,
                                 lineHeight = 13.sp,
                                 letterSpacing = 0.sp,

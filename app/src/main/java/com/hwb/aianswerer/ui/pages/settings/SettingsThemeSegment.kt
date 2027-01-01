@@ -350,13 +350,15 @@ private fun LiquidGlassModePreviewCard(
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
     ) {
         val radioBadge: @Composable (Modifier) -> Unit = { badgeMod ->
+            val onPrimary = hostTheme.p.contrastOnColor()
             val badgeFill = if (compact) {
-                lerp(previewTh.solidCardSurface().copy(alpha = 0.72f), hostTheme.p, sel)
+                lerp(previewTh.solidCardSurface().copy(alpha = 0.80f), hostTheme.p, sel)
             } else {
                 indicatorFill
             }
             val badgeStroke = if (compact) {
-                lerp(previewTh.hairlineBorder(), hostTheme.p, sel)
+                // 紧凑卡圆点叠放在预览顶栏（主色渐变）之上，选中态用高对比外环防止与顶栏融色
+                lerp(previewTh.hairlineBorder(), onPrimary.copy(alpha = 0.92f), sel)
             } else {
                 indicatorStroke
             }
@@ -369,14 +371,14 @@ private fun LiquidGlassModePreviewCard(
                     }
                     .clip(CircleShape)
                     .background(badgeFill)
-                    .border(if (compact) 1.dp else 1.5.dp, badgeStroke, CircleShape),
+                    .border(1.5.dp, badgeStroke, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 // ✓ 用路径按进度描出，而不是整块淡入；lambda 推迟到 Canvas 绘制阶段读取避免每帧重组卡片
                 DrawnCheckTick(
                     progress = tickProgressProvider,
-                    color = hostTheme.p.contrastOnColor(),
-                    modifier = Modifier.size(if (compact) 10.dp else 12.dp)
+                    color = onPrimary,
+                    modifier = Modifier.size(if (compact) 9.5.dp else 12.dp)
                 )
             }
         }
@@ -520,7 +522,8 @@ private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = {
                         center = c1
                     )
                 }
-                val secondOrb = if (ch.o2.alpha > 0.001f) ch.o2 else ch.o3
+                // 左下角光晕优先取主题底部光晕 o3（避免 LinearDark 的极淡顶部白光 o2 掩盖左下靛紫光晕）
+                val secondOrb = if (ch.o3.alpha > 0.001f) ch.o3 else ch.o2
                 if (secondOrb.alpha > 0.001f) {
                     val r2 = maxDim * 0.55f
                     val c2 = Offset(size.width * 0.22f, size.height * 0.75f)
@@ -557,7 +560,10 @@ private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = {
             ) {
                 val onP = previewTh.p.contrastOnColor()
                 Box(Modifier.width(if (compact) 28.dp else 46.dp).height(if (compact) 3.5.dp else 4.5.dp).clip(CircleShape).background(onP.copy(alpha = 0.90f)))
-                Box(Modifier.width(if (compact) 10.dp else 16.dp).height(if (compact) 6.dp else 8.dp).clip(CircleShape).background(onP.copy(alpha = 0.28f)))
+                // 紧凑卡右上角叠放选中圆点，省略顶栏右侧装饰胶囊避免两者重叠
+                if (!compact) {
+                    Box(Modifier.width(16.dp).height(8.dp).clip(CircleShape).background(onP.copy(alpha = 0.28f)))
+                }
             }
 
             Column(

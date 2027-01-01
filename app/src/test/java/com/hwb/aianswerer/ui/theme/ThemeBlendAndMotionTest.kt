@@ -1,6 +1,7 @@
 package com.hwb.aianswerer.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.ui.components.SHEET_CLOSE_MILLIS
@@ -13,6 +14,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
 
 /**
  * 主题插值与动效几何辅助函数的纯逻辑回归：
@@ -98,11 +102,14 @@ class ThemeBlendAndMotionTest {
     }
 
     @Test
-    fun `AnthropicLight keeps zero shadow and specular tokens while blending smoothly`() {
+    fun `AnthropicLight and flat dark presets keep zero shadow tokens while blending smoothly`() {
         val ant = ThemePresets.AnthropicLight
         assertEquals(0f, ant.ch.shd.alpha, 1e-5f)
         assertEquals(0f, ant.ch.specT.alpha, 1e-5f)
         assertEquals(0f, ant.ch.specB.alpha, 1e-5f)
+        assertEquals(0f, ThemePresets.AnthropicDark.ch.shd.alpha, 1e-5f)
+        assertEquals(0f, ThemePresets.AnthropicDark.ch.specT.alpha, 1e-5f)
+        assertEquals(0f, ThemePresets.LinearDark.ch.shd.alpha, 1e-5f)
 
         val dark = ThemePresets.LiquidGlassDark
         assertTrue(ant.blend(dark, -0.2f) === ant)
@@ -112,20 +119,59 @@ class ThemeBlendAndMotionTest {
     }
 
     @Test
-    fun `all built in presets produce valid M3 schemes and smooth QuickToggles visuals`() {
+    fun `all built in presets produce opaque M3 schemes, legible contrast, and smooth QuickToggles visuals`() {
         for (spec in ThemePresets.BUILT_IN.values) {
             for (preset in listOf(spec.light, spec.dark)) {
+                val tag = "${spec.id}/${if (preset.isLight) "light" else "dark"}"
                 val scheme = preset.toColorScheme()
                 assertEquals(preset.p, scheme.primary)
                 assertEquals(preset.bg1, scheme.background)
-                assertEquals(1f, scheme.surface.alpha, 1e-4f)
+                assertEquals("$tag surface must be opaque", 1f, scheme.surface.alpha, 1e-4f)
+                assertEquals("$tag surfaceVariant must be opaque", 1f, scheme.surfaceVariant.alpha, 1e-4f)
+                assertEquals("$tag secondaryContainer must be opaque", 1f, scheme.secondaryContainer.alpha, 1e-4f)
+                assertEquals("$tag tertiaryContainer must be opaque", 1f, scheme.tertiaryContainer.alpha, 1e-4f)
+                assertEquals("$tag errorContainer must be opaque", 1f, scheme.errorContainer.alpha, 1e-4f)
+                assertEquals("$tag surfaceContainer must be opaque", 1f, scheme.surfaceContainer.alpha, 1e-4f)
+                assertEquals("$tag surfaceContainerHigh must be opaque", 1f, scheme.surfaceContainerHigh.alpha, 1e-4f)
+                assertEquals("$tag outlineVariant must be opaque", 1f, scheme.outlineVariant.alpha, 1e-4f)
+
+                val cardSurface = preset.gt.compositeOver(preset.bg1)
+                val subSurface = preset.ch.sub.compositeOver(cardSurface)
+                val segISurface = preset.ch.segI.compositeOver(subSurface)
+                val segIPcSurface = preset.ch.segIPc.compositeOver(subSurface)
+
+                assertTrue(
+                    "$tag ob/bg1 contrast >= 10.0",
+                    contrastRatio(preset.ob, preset.bg1) >= 10.0
+                )
+                assertTrue(
+                    "$tag osv/card contrast >= 4.5",
+                    contrastRatio(preset.osv, cardSurface) >= 4.5
+                )
+                assertTrue(
+                    "$tag opc/segIPc contrast >= 4.5",
+                    contrastRatio(preset.opc, segIPcSurface) >= 4.5
+                )
+                val minSegI = if (preset.isLight) 3.5 else 4.5
+                assertTrue(
+                    "$tag p/segI contrast >= $minSegI (actual=${"%.2f".format(contrastRatio(preset.p, segISurface))})",
+                    contrastRatio(preset.p, segISurface) >= minSegI
+                )
+                assertTrue(
+                    "$tag onTertiary/tertiary contrast >= 4.5",
+                    contrastRatio(scheme.onTertiary, scheme.tertiary) >= 4.5
+                )
 
                 val visual = resolveQuickPanelVisual(preset)
-                assertTrue("${spec.id} panelTop alpha >= 0.90", visual.panelTop.alpha >= 0.90f)
-                assertTrue("${spec.id} panelBottom alpha >= 0.90", visual.panelBottom.alpha >= 0.90f)
-                assertTrue("${spec.id} idleBtnBg alpha >= 0.95", visual.idleBtnBg.alpha >= 0.95f)
-                assertTrue("${spec.id} idleIconTint alpha >= 0.80", visual.idleIconTint.alpha >= 0.80f)
+                assertTrue("$tag panelTop alpha >= 0.90", visual.panelTop.alpha >= 0.90f)
+                assertTrue("$tag panelBottom alpha >= 0.90", visual.panelBottom.alpha >= 0.90f)
+                assertTrue("$tag idleBtnBg alpha >= 0.95", visual.idleBtnBg.alpha >= 0.95f)
+                assertTrue("$tag idleIconTint alpha >= 0.80", visual.idleIconTint.alpha >= 0.80f)
                 assertEquals(1f, visual.enabledIconTint.alpha, 1e-4f)
+                // 图标与边框应直接沿用主题墨色 ob，避免深色态丢失暖象牙等色相
+                assertEquals(preset.ob.red, visual.idleIconTint.red, 1e-3f)
+                assertEquals(preset.ob.green, visual.idleIconTint.green, 1e-3f)
+                assertEquals(preset.ob.blue, visual.idleIconTint.blue, 1e-3f)
             }
             val lightVisual = resolveQuickPanelVisual(spec.light)
             val darkVisual = resolveQuickPanelVisual(spec.dark)
@@ -135,5 +181,19 @@ class ThemeBlendAndMotionTest {
             assertNotEquals(lightVisual.idleBtnBorder, midVisual.idleBtnBorder)
             assertNotEquals(darkVisual.idleBtnBorder, midVisual.idleBtnBorder)
         }
+    }
+
+    private fun contrastRatio(c1: Color, c2: Color): Double {
+        val l1 = relativeLuminance(c1)
+        val l2 = relativeLuminance(c2)
+        return (max(l1, l2) + 0.05) / (min(l1, l2) + 0.05)
+    }
+
+    private fun relativeLuminance(c: Color): Double {
+        fun channel(v: Float): Double {
+            val d = v.toDouble()
+            return if (d <= 0.03928) d / 12.92 else ((d + 0.055) / 1.055).pow(2.4)
+        }
+        return 0.2126 * channel(c.red) + 0.7152 * channel(c.green) + 0.0722 * channel(c.blue)
     }
 }

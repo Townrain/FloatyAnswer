@@ -76,7 +76,14 @@ class MaintenanceSecurityRegressionTest {
             }
             assertEquals("旧主题 $legacy 应平滑迁移到现有主题", expected, ThemePresets.normalizePresetId(legacy))
         }
-        assertEquals(ThemePresets.LIQUID_GLASS, ThemePresets.normalizePresetId(ThemePresets.LIQUID_GLASS))
+        for (id in ThemePresets.BUILT_IN.keys) {
+            assertEquals("内置主题 $id 应保持原样", id, ThemePresets.normalizePresetId(id))
+            assertEquals(id, ThemePresets.spec(id).id)
+        }
+        assertEquals(ThemePresets.ANTHROPIC, ThemePresets.spec("claude_warm").id)
+        assertEquals(ThemePresets.LINEAR, ThemePresets.spec("midnight_slate").id)
+        assertEquals(ThemePresets.LIQUID_GLASS, ThemePresets.spec("unknown_preset").id)
+        assertEquals(ThemePresets.LIQUID_GLASS, ThemePresets.spec(null).id)
     }
 
     @Test
@@ -88,7 +95,11 @@ class MaintenanceSecurityRegressionTest {
             assertFalse("${spec.id} dark 必须为深色", spec.dark.isLight)
         }
         assertTrue(ThemePresets.AnthropicLight.ch.serif)
+        assertTrue(ThemePresets.AnthropicDark.ch.serif)
         assertEquals(0f, ThemePresets.AnthropicLight.ch.specT.alpha)
+        assertEquals(0f, ThemePresets.AnthropicDark.ch.specT.alpha)
+        assertEquals(0f, ThemePresets.AnthropicDark.ch.shd.alpha)
+        assertEquals(0f, ThemePresets.LinearDark.ch.shd.alpha)
 
         val a = ThemePresets.LiquidGlassLight
         val b = ThemePresets.LinearDark

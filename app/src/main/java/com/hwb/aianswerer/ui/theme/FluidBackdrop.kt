@@ -87,7 +87,7 @@ fun rememberThemeBackdropDrawer(
     }
 }
 
-/** 便捷修饰符：为二级详情页和独立预览绘制统一液态玻璃静态光学背景。 */
+/** 便捷修饰符：为二级详情页和独立预览绘制统一主题静态光学背景。 */
 @Composable
 fun Modifier.themeBackdrop(t: Th, animate: Boolean = false): Modifier {
     val drawer = rememberThemeBackdropDrawer(t, animate = animate)

@@ -108,9 +108,12 @@ object ThemeManager {
 
         LaunchedEffect(target) {
             if (activeTo === target) return@LaunchedEffect
-            // 以当前实际呈现的中间帧作为新起点，保证中途再次切换也不跳色
-            from = from.blend(activeTo, progress.value)
+            // 先停稳进行中的旧动画，再捕获当前实际呈现的中间帧，随后无挂起点地复位进度并更新起止点，
+            // 避免 MutatorMutex 挂起期间提前写入 from 导致一帧向前跳色。
+            progress.stop()
+            val start = from.blend(activeTo, progress.value)
             progress.snapTo(0f)
+            from = start
             activeTo = target
             progress.animateTo(
                 targetValue = 1f,

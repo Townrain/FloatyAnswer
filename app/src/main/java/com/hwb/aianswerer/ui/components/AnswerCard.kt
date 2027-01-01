@@ -59,6 +59,7 @@ import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.floatingPanelBorder
 import com.hwb.aianswerer.ui.theme.floatingPanelBrush
+import com.hwb.aianswerer.ui.theme.mix
 import kotlinx.coroutines.delay
 
 // ===== extracted from FloatingWindowContent.kt =====
@@ -95,7 +96,7 @@ internal fun Card(
 
     Box(
         Modifier
-            .shadow(12.dp, shape, spotColor = Color.Black.copy(alpha = if (t.isLight) 0.14f else 0.30f))
+            .shadow(12.dp, shape, spotColor = Color.Black.copy(alpha = t.mix(0.14f, 0.30f)))
             .clip(shape)
             .background(t.floatingPanelBrush())
             .border(if (t.isLiquidGlass) 1.dp else 0.75.dp, t.floatingPanelBorder(), shape)
@@ -142,7 +143,7 @@ internal fun Card(
                             Box(
                                 Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(t.ok.copy(alpha = if (t.isLight) 0.14f else 0.22f))
+                                    .background(t.ok.copy(alpha = t.mix(0.14f, 0.22f)))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
@@ -265,7 +266,7 @@ private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
         t.isLight -> Color(0xFFF7F7F9)
         else -> Color.White.copy(alpha = 0.04f)
     }
-    val border = t.floatingPanelBorder().copy(alpha = if (t.isLight) 0.5f else 0.35f)
+    val border = t.floatingPanelBorder().copy(alpha = t.mix(0.5f, 0.35f))
 
     Box(
         Modifier.fillMaxWidth().clip(bodyShape).drawBehind {
@@ -291,7 +292,7 @@ private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
                 when {
                     sec.isAnswer -> {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(t.ok.copy(alpha = if (t.isLight) 0.08f else 0.12f))
+                            .background(t.ok.copy(alpha = t.mix(0.08f, 0.12f)))
                             .padding(start = 0.dp)) {
                             Box(Modifier.width(4.dp).heightIn(min = 32.dp).clip(RoundedCornerShape(2.dp)).background(t.ok))
                             Spacer(Modifier.width(10.dp))
@@ -300,7 +301,7 @@ private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
                     }
                     sec.isExplanation -> {
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                            .background(t.p.copy(alpha = if (t.isLight) 0.06f else 0.11f))
+                            .background(t.p.copy(alpha = t.mix(0.06f, 0.11f)))
                             .padding(10.dp)) {
                             Box(Modifier.width(3.dp).heightIn(min = 32.dp).clip(RoundedCornerShape(2.dp)).background(t.p))
                             Spacer(Modifier.width(8.dp))
@@ -310,7 +311,7 @@ private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
                     else -> Column {
                         sec.content.split("\n").filter { it.isNotBlank() }.forEach { line ->
                             val ok = line.contains("✓") || line.contains("√")
-                            val neutralOptionBg = if (t.isLight) t.ob.copy(alpha = 0.045f) else Color.White.copy(alpha = 0.04f)
+                            val neutralOptionBg = t.ob.copy(alpha = t.mix(0.045f, 0.04f))
                             Box(Modifier.fillMaxWidth().padding(vertical = 1.5.dp).clip(RoundedCornerShape(10.dp))
                                 .background(if (ok) t.ok.copy(alpha = 0.10f) else neutralOptionBg)
                                 .then(if (ok) Modifier.border(0.5.dp, t.ok.copy(alpha = 0.22f), RoundedCornerShape(10.dp)) else Modifier)

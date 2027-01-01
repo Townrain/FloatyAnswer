@@ -74,10 +74,7 @@ class ProviderIconsTest {
     }
 
     @Test
-    fun `所有厂商启用态图标着色在浅色与深色液态玻璃卡面上均满足 WCAG 3比1 对比度`() {
-        val lightCard = Color(0xFFF5F8FC)
-        val darkCard = Color(0xFF111E32)
-
+    fun `所有厂商启用态图标着色在全部内置主题浅色与深色卡面上均满足 WCAG 3比1 对比度`() {
         val allMappedProviders = listOf(
             "deepseek", "dashscope", "zhipu", "moonshot", "mimo", "silicon",
             "openai", "anthropic", "gemini", "openrouter", "ollama", "minimax",
@@ -91,20 +88,18 @@ class ProviderIconsTest {
             "perplexity", "poe", "vercel-ai-gateway", "qiniu", "stepfun", "modelscope"
         )
 
-        allMappedProviders.forEach { id ->
-            val lightTint = providerIconTint(id, enabled = true, t = lightTheme)
-            val darkTint = providerIconTint(id, enabled = true, t = darkTheme)
-            val lightCr = contrastRatio(lightTint, lightCard)
-            val darkCr = contrastRatio(darkTint, darkCard)
-
-            assertTrue(
-                "Provider '$id' light contrast ${"%.2f".format(lightCr)} < 3.0",
-                lightCr >= 3.0
-            )
-            assertTrue(
-                "Provider '$id' dark contrast ${"%.2f".format(darkCr)} < 3.0",
-                darkCr >= 3.0
-            )
+        ThemePresets.BUILT_IN.values.forEach { spec ->
+            listOf("light" to spec.light, "dark" to spec.dark).forEach { (mode, theme) ->
+                val cardFace = theme.ch.dotB
+                allMappedProviders.forEach { id ->
+                    val tint = providerIconTint(id, enabled = true, t = theme)
+                    val cr = contrastRatio(tint, cardFace)
+                    assertTrue(
+                        "Provider '$id' on ${spec.id}/$mode contrast ${"%.2f".format(cr)} < 3.0",
+                        cr >= 3.0
+                    )
+                }
+            }
         }
     }
 
@@ -112,6 +107,9 @@ class ProviderIconsTest {
     fun `深浅对比度自适应品牌色随 lightMix 平滑插值`() {
         val midTheme = darkTheme.copy(lightMix = 0.5f)
         listOf(
+            "deepseek", "dashscope", "zhipu", "silicon", "openrouter",
+            "together", "aihubmix", "azure-openai", "copilot", "meta",
+            "perplexity", "poe", "stepfun", "modelscope",
             "hunyuan", "tencent-cloud-ti", "fireworks",
             "huggingface", "nvidia", "baseten", "qiniu",
             "mimo", "cerebras", "anthropic", "openai"

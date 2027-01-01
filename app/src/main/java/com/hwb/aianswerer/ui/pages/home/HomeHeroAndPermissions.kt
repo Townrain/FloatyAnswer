@@ -122,16 +122,23 @@ internal fun HomeHeroCard(
     } else {
         Modifier
     }
+    val glowK = t.ch.glow.coerceIn(0f, 1f)
+    val shadowBaseColor = if (isRunning) Color(0xFF159B62) else t.p
+    val heroShadowMod = if (heroShadow > 0.dp && glowK > 0.01f) {
+        Modifier.shadow(
+            heroShadow,
+            shape,
+            ambientColor = shadowBaseColor.copy(alpha = 0.32f * glowK),
+            spotColor = shadowBaseColor.copy(alpha = 0.38f * glowK)
+        )
+    } else {
+        Modifier
+    }
 
     Row(
         modifier
             .fillMaxWidth()
-            .shadow(
-                heroShadow * t.ch.glow.coerceIn(0f, 1f),
-                shape,
-                ambientColor = t.p.copy(alpha = 0.32f),
-                spotColor = t.p.copy(alpha = 0.38f)
-            )
+            .then(heroShadowMod)
             .clip(shape)
             .background(bgBrush)
             .then(heroBorderMod)

@@ -57,48 +57,49 @@ internal fun providerIconRes(providerId: String): Int? = when (providerId) {
 
 /**
  * 启用状态下图标使用的厂商品牌色（随 [Th.lightMix] 在浅色/深色卡面之间平滑插值，
- * 确保在液态玻璃浅卡 `#F5F8FC` 与深卡 `#111E32` 上均满足 WCAG >= 3:1 非文本对比度）。
+ * 确保在全部内置主题（液态玻璃 / Anthropic / Linear）的浅色与深色卡面上均满足 WCAG >= 3:1 非文本对比度）。
  * 返回 [Color.Unspecified] 表示官方为黑色/单色标识，由 [monochromeBrandColor] 按主题自适应。
  */
 internal fun providerBrandColor(providerId: String, t: Th): Color = when (providerId) {
-    "deepseek" -> Color(0xFF4D6BFE)
+    "deepseek" -> t.mix(Color(0xFF4D6BFE), Color(0xFF6B84FF))
     "dashscope",
     "qwen-token-plan-cn", "qwen-token-plan",
-    "qwen-token-plan-individual", "qwen-token-plan-individual-cn" -> Color(0xFF615CED)
-    "zhipu", "zai", "zai-coding-cn" -> Color(0xFF3859FF)
+    "qwen-token-plan-individual", "qwen-token-plan-individual-cn" ->
+        t.mix(Color(0xFF615CED), Color(0xFF807CFF))
+    "zhipu", "zai", "zai-coding-cn" -> t.mix(Color(0xFF3859FF), Color(0xFF6A84FF))
     "moonshot", "moonshotai", "kimi-coding" -> Color.Unspecified
     "mimo",
     "xiaomi-token-plan-cn", "xiaomi-token-plan-sgp", "xiaomi-token-plan-ams" ->
         t.mix(Color(0xFFD65200), Color(0xFFFF6900))
-    "silicon" -> Color(0xFF6C5CE7)
+    "silicon" -> t.mix(Color(0xFF6C5CE7), Color(0xFF8B7DF5))
     "openai" -> Color.Unspecified
     "anthropic" -> t.mix(Color(0xFFC25E3C), Color(0xFFD97757))
     "gemini" -> Color(0xFF4285F4)
-    "openrouter" -> Color(0xFF6467F2)
+    "openrouter" -> t.mix(Color(0xFF6467F2), Color(0xFF8184FF))
     "ollama" -> Color.Unspecified
     "minimax", "minimax-global" -> Color(0xFFF23A5B)
     "hunyuan", "tencent-cloud-ti" -> t.mix(Color(0xFF0052D9), Color(0xFF3B82F6))
     "groq" -> Color(0xFFF55036)
     "grok" -> Color.Unspecified
-    "together" -> Color(0xFF0F6FFF)
+    "together" -> t.mix(Color(0xFF0F6FFF), Color(0xFF3D8BFF))
     "fireworks" -> t.mix(Color(0xFF7B2BF9), Color(0xFF9E63FF))
     "huggingface" -> t.mix(Color(0xFFB86E00), Color(0xFFF59E0B))
     "mistral" -> Color(0xFFFA520F)
     "nvidia" -> t.mix(Color(0xFF528600), Color(0xFF76B900))
     "cerebras" -> t.mix(Color(0xFFD64B00), Color(0xFFFF5C00))
-    "aihubmix" -> Color(0xFF5A67F2)
-    "azure-openai" -> Color(0xFF0078D4)
+    "aihubmix" -> t.mix(Color(0xFF5A67F2), Color(0xFF7580FF))
+    "azure-openai" -> t.mix(Color(0xFF0078D4), Color(0xFF2997F5))
     "baseten" -> t.mix(Color(0xFF05875E), Color(0xFF10B981))
-    "copilot" -> Color(0xFF8250DF)
+    "copilot" -> t.mix(Color(0xFF8250DF), Color(0xFF9E75F5))
     "github" -> Color.Unspecified
-    "meta" -> Color(0xFF0866FF)
+    "meta" -> t.mix(Color(0xFF0866FF), Color(0xFF448CFF))
     "opencode-go", "opencode-zen" -> Color.Unspecified
-    "perplexity" -> Color(0xFF20808D)
-    "poe" -> Color(0xFF5D5CDE)
+    "perplexity" -> t.mix(Color(0xFF20808D), Color(0xFF2DA0B0))
+    "poe" -> t.mix(Color(0xFF5D5CDE), Color(0xFF807FFA))
     "vercel-ai-gateway" -> Color.Unspecified
     "qiniu" -> t.mix(Color(0xFF0077C8), Color(0xFF00A6FF))
-    "stepfun" -> Color(0xFF1668FF)
-    "modelscope" -> Color(0xFF624AFF)
+    "stepfun" -> t.mix(Color(0xFF1668FF), Color(0xFF4A8BFF))
+    "modelscope" -> t.mix(Color(0xFF624AFF), Color(0xFF8875FF))
     else -> Color.Unspecified
 }
 
