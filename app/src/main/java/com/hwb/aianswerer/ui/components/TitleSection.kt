@@ -47,6 +47,7 @@ internal fun HomeBrandTitle(t: Th, compact: Boolean, modifier: Modifier = Modifi
                     "Floaty",
                     style = DW.DisplayLarge.copy(
                         brush = opticalBrush,
+                        fontFamily = t.displayFont,
                         fontSize = floatySize,
                         lineHeight = floatyLineHeight,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
@@ -59,6 +60,7 @@ internal fun HomeBrandTitle(t: Th, compact: Boolean, modifier: Modifier = Modifi
                 "Answer",
                 style = DW.TitleMedium.copy(
                     color = t.p,
+                    fontFamily = t.displayFont,
                     fontSize = answerSize,
                     lineHeight = answerLineHeight,
                     fontWeight = if (t.isMiuix) androidx.compose.ui.text.font.FontWeight.Medium else androidx.compose.ui.text.font.FontWeight.SemiBold,

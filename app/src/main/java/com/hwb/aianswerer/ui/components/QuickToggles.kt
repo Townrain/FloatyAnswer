@@ -28,6 +28,7 @@ import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.floatingPanelBorder
 import com.hwb.aianswerer.ui.theme.floatingPanelBottom
 import com.hwb.aianswerer.ui.theme.floatingPanelTop
+import com.hwb.aianswerer.ui.theme.mix
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -48,32 +49,20 @@ internal data class QuickPanelVisual(
 
 /**
  * 为长按呼出的快捷功能条提供高不透明度、跨明暗第三方应用都清晰可读的视觉配色。
- * 与浮动答案卡片（AnswerCard）保持同一套主题高对比底板，避免在浅色或深色页面上隐形。
+ * 与浮动答案卡片（AnswerCard）保持同一套主题高对比底板，并按 [Th.lightMix] 连续插值，
+ * 深浅色切换时不会在 0.5 处硬跳色。
  */
 internal fun resolveQuickPanelVisual(t: Th): QuickPanelVisual =
-    if (t.isLight) {
-        QuickPanelVisual(
-            panelTop = t.floatingPanelTop(),
-            panelBottom = t.floatingPanelBottom(),
-            panelBorder = t.floatingPanelBorder(),
-            idleBtnBg = if (t.isLiquidGlass) Color(0xFFE4ECF8) else Color(0xFFECEDF1),
-            idleBtnBorder = t.ob.copy(alpha = 0.14f),
-            idleIconTint = t.ob.copy(alpha = 0.88f),
-            enabledBorder = Color.White.copy(alpha = 0.45f),
-            enabledIconTint = Color.White
-        )
-    } else {
-        QuickPanelVisual(
-            panelTop = t.floatingPanelTop(),
-            panelBottom = t.floatingPanelBottom(),
-            panelBorder = t.floatingPanelBorder(),
-            idleBtnBg = if (t.isLiquidGlass) Color(0xFF1D2C45) else Color(0xFF2B2B2F),
-            idleBtnBorder = Color.White.copy(alpha = 0.18f),
-            idleIconTint = Color.White.copy(alpha = 0.90f),
-            enabledBorder = Color.White.copy(alpha = 0.35f),
-            enabledIconTint = Color.White
-        )
-    }
+    QuickPanelVisual(
+        panelTop = t.floatingPanelTop(),
+        panelBottom = t.floatingPanelBottom(),
+        panelBorder = t.floatingPanelBorder(),
+        idleBtnBg = if (t.isLiquidGlass) t.ch.qIdle else t.mix(Color(0xFFECEDF1), Color(0xFF2B2B2F)),
+        idleBtnBorder = t.mix(t.ob.copy(alpha = 0.14f), Color.White.copy(alpha = 0.18f)),
+        idleIconTint = t.mix(t.ob.copy(alpha = 0.88f), Color.White.copy(alpha = 0.90f)),
+        enabledBorder = t.mix(Color.White.copy(alpha = 0.45f), Color.White.copy(alpha = 0.35f)),
+        enabledIconTint = Color.White
+    )
 
 // =============================================================================
 // QuickToggles — expandable row of floating quick-action buttons

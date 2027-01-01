@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,16 +78,18 @@ internal fun AboutEntryButton(
     contentDescription: String = "关于 FloatyAnswer"
 ) {
     // 全部按 lightMix 连续取色，深浅色过渡时按钮不会在某一帧跳色
-    val fillTop = t.mix(Color(0xFFFFFFFF), Color(0x755CA0FA))
-    val fillMid = t.mix(Color(0xFFEAF3FF), Color(0xC724487A))
-    val fillEnd = t.mix(Color(0xFFCFE3FF), Color(0xEB0D1C38))
-    val rim = t.mix(Color(0x57156CDD), Color(0x7A7CC0FF))
+    // 所有取色均由当前主题主色派生，切换主题预设时按钮随之换色
+    val fillTop = t.mix(Color.White, t.p.copy(alpha = 0.46f))
+    val fillMid = t.mix(lerp(Color.White, t.p, 0.09f), lerp(t.bg2, t.p, 0.30f).copy(alpha = 0.78f))
+    val fillEnd = t.mix(lerp(Color.White, t.p, 0.20f), t.bg2.copy(alpha = 0.92f))
+    val rim = t.mix(t.p.copy(alpha = 0.34f), t.pe.copy(alpha = 0.48f))
     val topHighlight = t.mix(Color(0xF5FFFFFF), Color(0x57FFFFFF))
-    val bottomShade = t.mix(Color(0x1F156CDD), Color(0x47000000))
-    val dotColor = t.mix(Color(0xFF2F86F5), Color(0xFFFFFFFF))
-    val stemColor = t.mix(Color(0xFF1160CC), Color(0xFF9AD3FF))
-    val glow = t.mix(Color(0x3D156CDD), Color(0x85165CC4))
-    val glowPressed = t.mix(Color(0x29156CDD), Color(0x5C165CC4))
+    val bottomShade = t.mix(t.p.copy(alpha = 0.12f), Color(0x47000000))
+    val dotColor = t.mix(t.pe, Color.White)
+    val stemColor = t.mix(t.pd, t.ual)
+    val glowK = t.ch.glow.coerceIn(0f, 1f)
+    val glow = t.p.copy(alpha = t.mix(0.24f, 0.52f) * glowK)
+    val glowPressed = t.p.copy(alpha = t.mix(0.16f, 0.36f) * glowK)
 
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()

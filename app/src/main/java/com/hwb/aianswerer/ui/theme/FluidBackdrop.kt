@@ -13,9 +13,11 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * CY Liquid Glass 静态光学柔光底板（零动画循环、零后台 GPU 消耗，Android 10–15 全版本一致）：
- * - 亮色：Blue Haze 冰蓝白雾多层静态光场，作为亮白磨砂玻璃卡片背后的柔和光源
- * - 暗色：Abyss Blue 深海星蓝多层静态光场，衬托墨蓝晶玻卡片的高光描边
+ * 主题静态光学底板（零动画循环、零后台 GPU 消耗，Android 10–15 全版本一致）：
+ * 基底为 bg1→bg5 对角渐变，上叠三处由主题材质 token 定义的柔和光晕。
+ * - 液态玻璃：Blue Haze 冰蓝白雾 / Abyss Blue 深海星蓝
+ * - Anthropic：近乎纯净的纸面，只留极淡的陶土暖光
+ * - Linear：近黑画布右上一抹靛紫辉光
  */
 @Composable
 fun rememberThemeBackdropDrawer(
@@ -23,83 +25,67 @@ fun rememberThemeBackdropDrawer(
     @Suppress("UNUSED_PARAMETER") animate: Boolean = false
 ): DrawScope.(fullSize: Size) -> Unit {
     return remember(t) {
+        val baseColors = listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5)
+        val ch = t.ch
+        val hasOrb1 = ch.o1.alpha > 0.001f || ch.o1m.alpha > 0.001f
+        val hasOrb2 = ch.o2.alpha > 0.001f || ch.o2m.alpha > 0.001f
+        val hasOrb3 = ch.o3.alpha > 0.001f || ch.o3m.alpha > 0.001f
+        val orb1Colors = if (hasOrb1) listOf(ch.o1, ch.o1m, Color.Transparent) else null
+        val orb2Colors = if (hasOrb2) listOf(ch.o2, ch.o2m, Color.Transparent) else null
+        val orb3Colors = if (hasOrb3) listOf(ch.o3, ch.o3m, Color.Transparent) else null
+
+        var cachedW = -1f
+        var cachedH = -1f
+        var cachedBase: Brush? = null
+        var cachedOrb1: Brush? = null
+        var cachedOrb2: Brush? = null
+        var cachedOrb3: Brush? = null
+
         val draw: DrawScope.(Size) -> Unit = { fullSize ->
             val targetW = max(fullSize.width, 1f)
             val targetH = max(fullSize.height, 1f)
-            val orbRadius = min(targetW, targetH) * 0.98f
-
-            val baseBrush = Brush.linearGradient(
-                colors = listOf(t.bg1, t.bg2, t.bg3, t.bg4, t.bg5),
-                start = Offset.Zero,
-                end = Offset(targetW, targetH)
-            )
-            drawRect(brush = baseBrush)
-
-            // 浅色 / 深色光场按 lightMix 交叉淡入淡出（不再是 isLight 硬切换），
-            // 深浅色切换时两层光晕随底色一起柔和过渡，不会在某一帧突然换一套光。
-            val lightMix = t.lightMix.coerceIn(0f, 1f)
-            if (lightMix > 0.001f) {
-                // 主光源：右上冰蓝云雾
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0x9673A2DD).atMix(lightMix), Color(0x38B5D5F6).atMix(lightMix), Color.Transparent
-                        ),
-                        center = Offset(targetW * 0.86f, targetH * 0.22f),
+            if (targetW != cachedW || targetH != cachedH) {
+                cachedW = targetW
+                cachedH = targetH
+                val orbRadius = min(targetW, targetH) * 0.98f
+                cachedBase = Brush.linearGradient(
+                    colors = baseColors,
+                    start = Offset.Zero,
+                    end = Offset(targetW, targetH)
+                )
+                // 三处光晕颜色全部取自主题材质 token（[ThChrome.o1]~[ThChrome.o3m]），
+                // 深浅色 / 主题预设切换时随调色板一起插值，光场不会在某一帧突然换套。
+                cachedOrb1 = orb1Colors?.let { colors ->
+                    Brush.radialGradient(
+                        colors = colors,
+                        center = Offset(targetW * t.mix(0.86f, 0.84f), targetH * 0.22f),
                         radius = orbRadius
                     )
-                )
-                // 左上纯净白光晕，强化标题与首屏卡片通透感
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xB8FFFFFF).atMix(lightMix), Color(0x33FFFFFF).atMix(lightMix), Color.Transparent
-                        ),
+                }
+                cachedOrb2 = orb2Colors?.let { colors ->
+                    Brush.radialGradient(
+                        colors = colors,
                         center = Offset(targetW * 0.16f, targetH * 0.12f),
                         radius = orbRadius * 0.82f
                     )
-                )
-                // 左下柔和天青漫反射，呼应底部液态玻璃浮岛
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0x6692BEF2).atMix(lightMix), Color(0x20D0E3F7).atMix(lightMix), Color.Transparent
-                        ),
-                        center = Offset(targetW * 0.18f, targetH * 0.84f),
-                        radius = orbRadius * 0.90f
+                }
+                cachedOrb3 = orb3Colors?.let { colors ->
+                    Brush.radialGradient(
+                        colors = colors,
+                        center = Offset(targetW * t.mix(0.18f, 0.20f), targetH * t.mix(0.84f, 0.82f)),
+                        radius = orbRadius * t.mix(0.90f, 0.85f)
                     )
-                )
+                }
             }
-            val darkMix = 1f - lightMix
-            if (darkMix > 0.001f) {
-                // 暗色主光源：深海星蓝光晕
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0x94345780).atMix(darkMix), Color(0x3A102038).atMix(darkMix), Color.Transparent
-                        ),
-                        center = Offset(targetW * 0.84f, targetH * 0.22f),
-                        radius = orbRadius
-                    )
-                )
-                // 左下微弱渊蓝辉光，衬托底部液态玻璃浮岛折射
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0x5221426B).atMix(darkMix), Color(0x1C0D1B30).atMix(darkMix), Color.Transparent
-                        ),
-                        center = Offset(targetW * 0.20f, targetH * 0.82f),
-                        radius = orbRadius * 0.85f
-                    )
-                )
-            }
+
+            cachedBase?.let { drawRect(brush = it) }
+            cachedOrb1?.let { drawRect(brush = it) }
+            cachedOrb2?.let { drawRect(brush = it) }
+            cachedOrb3?.let { drawRect(brush = it) }
         }
         draw
     }
 }
-
-/** 按权重缩放光晕颜色的透明度（用于浅/深色光场交叉淡入淡出） */
-private fun Color.atMix(weight: Float): Color = copy(alpha = alpha * weight)
 
 /** 便捷修饰符：为二级详情页和独立预览绘制统一液态玻璃静态光学背景。 */
 @Composable

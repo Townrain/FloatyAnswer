@@ -261,8 +261,7 @@ private fun Body(t: com.hwb.aianswerer.ui.theme.Th, text: String) {
     val sections = remember(text) { parseSections(text) }
     val bodyShape = RoundedCornerShape(topStart = 0.dp, topEnd = 0.dp, bottomStart = FWDims.cardCornerRadius, bottomEnd = FWDims.cardCornerRadius)
     val bg = when {
-        t.isLiquidGlass && t.isLight -> Color.White.copy(alpha = 0.68f)
-        t.isLiquidGlass -> Color.White.copy(alpha = 0.05f)
+        t.isLiquidGlass -> t.ch.body
         t.isLight -> Color(0xFFF7F7F9)
         else -> Color.White.copy(alpha = 0.04f)
     }

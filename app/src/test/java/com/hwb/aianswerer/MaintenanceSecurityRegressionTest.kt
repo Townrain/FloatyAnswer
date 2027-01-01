@@ -2,7 +2,9 @@ package com.hwb.aianswerer
 
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.providers.DynamicApiClient
+import com.hwb.aianswerer.ui.theme.ThChrome
 import com.hwb.aianswerer.ui.theme.ThemePresets
+import com.hwb.aianswerer.ui.theme.blend
 import com.hwb.aianswerer.utils.ImageCropUtil
 import org.junit.Assert.*
 import org.junit.Test
@@ -51,23 +53,50 @@ class MaintenanceSecurityRegressionTest {
     }
 
     @Test
-    fun `single static Liquid Glass theme migrates all legacy preset IDs cleanly`() {
-        assertEquals(setOf(ThemePresets.LIQUID_GLASS), ThemePresets.BUILT_IN.keys)
+    fun `built in themes migrate legacy preset IDs cleanly`() {
+        assertEquals(
+            setOf(ThemePresets.LIQUID_GLASS, ThemePresets.ANTHROPIC, ThemePresets.LINEAR),
+            ThemePresets.BUILT_IN.keys
+        )
         assertEquals("liquid_glass", AppConfig.DEFAULT_THEME_PRESET)
         assertTrue(ThemePresets.LiquidGlassLight.isLight)
         assertTrue(ThemePresets.LiquidGlassLight.isLiquidGlass)
         assertFalse(ThemePresets.LiquidGlassDark.isLight)
         assertTrue(ThemePresets.LiquidGlassDark.isLiquidGlass)
 
-        // 所有已移除旧主题 ID（含历史 8 套与临时 ksu_miuix）均平滑迁移至唯一液态玻璃主题
         val legacyIds = listOf(
             "ksu_miuix", "deep_cream", "aurora_flux", "soft_coral", "ocean_depths",
             "forest_calm", "rose_gold", "claude_warm", "midnight_slate", "", null
         )
         for (legacy in legacyIds) {
-            assertEquals("旧主题 $legacy 应平滑迁移到液态玻璃", ThemePresets.LIQUID_GLASS, ThemePresets.normalizePresetId(legacy))
+            val expected = when (legacy) {
+                "claude_warm" -> ThemePresets.ANTHROPIC
+                "midnight_slate" -> ThemePresets.LINEAR
+                else -> ThemePresets.LIQUID_GLASS
+            }
+            assertEquals("旧主题 $legacy 应平滑迁移到现有主题", expected, ThemePresets.normalizePresetId(legacy))
         }
         assertEquals(ThemePresets.LIQUID_GLASS, ThemePresets.normalizePresetId(ThemePresets.LIQUID_GLASS))
+    }
+
+    @Test
+    fun `theme presets keep liquid glass chrome and blend across presets`() {
+        assertEquals(ThChrome.LIQUID_GLASS_LIGHT, ThemePresets.LiquidGlassLight.ch)
+        assertEquals(ThChrome.LIQUID_GLASS_DARK, ThemePresets.LiquidGlassDark.ch)
+        for (spec in ThemePresets.BUILT_IN.values) {
+            assertTrue("${spec.id} light 必须为浅色", spec.light.isLight)
+            assertFalse("${spec.id} dark 必须为深色", spec.dark.isLight)
+        }
+        assertTrue(ThemePresets.AnthropicLight.ch.serif)
+        assertEquals(0f, ThemePresets.AnthropicLight.ch.specT.alpha)
+
+        val a = ThemePresets.LiquidGlassLight
+        val b = ThemePresets.LinearDark
+        assertTrue(a.blend(b, 0f) === a)
+        assertTrue(a.blend(b, 1f) === b)
+        val mid = a.blend(b, 0.5f)
+        assertEquals(0.5f, mid.lightMix, 1e-5f)
+        assertEquals(0.5f * (a.ch.glow + b.ch.glow), mid.ch.glow, 1e-5f)
     }
 
     @Test

@@ -561,7 +561,7 @@ fun ModelsTabPage(
                                         val iconRes = providerIconRes(ps.def.id)
                                         val iconTint = providerIconTint(ps.def.id, ps.enabled, t)
                                         val dotBorderColor = if (t.isLiquidGlass) {
-                                            t.mix(Color(0xFFF5F8FC), Color(0xFF111E32))
+                                            t.ch.dotB
                                         } else {
                                             t.gt
                                         }

@@ -8,7 +8,9 @@ import com.hwb.aianswerer.ui.components.SHEET_MIN_CLOSE_MILLIS
 import com.hwb.aianswerer.ui.components.iosBottomSheetCloseDurationMs
 import com.hwb.aianswerer.ui.components.iosBottomSheetScrimAlpha
 import com.hwb.aianswerer.ui.components.liquidGlassCardElevation
+import com.hwb.aianswerer.ui.components.resolveQuickPanelVisual
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -93,5 +95,45 @@ class ThemeBlendAndMotionTest {
         assertEquals(SHEET_MIN_CLOSE_MILLIS, iosBottomSheetCloseDurationMs(currentOffsetPx = 450f, sheetHeightPx = h))
         assertEquals(0, iosBottomSheetCloseDurationMs(currentOffsetPx = h, sheetHeightPx = h))
         assertEquals(0, iosBottomSheetCloseDurationMs(currentOffsetPx = h + 120f, sheetHeightPx = h))
+    }
+
+    @Test
+    fun `AnthropicLight keeps zero shadow and specular tokens while blending smoothly`() {
+        val ant = ThemePresets.AnthropicLight
+        assertEquals(0f, ant.ch.shd.alpha, 1e-5f)
+        assertEquals(0f, ant.ch.specT.alpha, 1e-5f)
+        assertEquals(0f, ant.ch.specB.alpha, 1e-5f)
+
+        val dark = ThemePresets.LiquidGlassDark
+        assertTrue(ant.blend(dark, -0.2f) === ant)
+        assertTrue(ant.blend(dark, 1.2f) === dark)
+        val mid = ant.blend(dark, 0.5f)
+        assertTrue("mid shadow alpha should interpolate smoothly", mid.ch.shd.alpha in 0.05f..0.40f)
+    }
+
+    @Test
+    fun `all built in presets produce valid M3 schemes and smooth QuickToggles visuals`() {
+        for (spec in ThemePresets.BUILT_IN.values) {
+            for (preset in listOf(spec.light, spec.dark)) {
+                val scheme = preset.toColorScheme()
+                assertEquals(preset.p, scheme.primary)
+                assertEquals(preset.bg1, scheme.background)
+                assertEquals(1f, scheme.surface.alpha, 1e-4f)
+
+                val visual = resolveQuickPanelVisual(preset)
+                assertTrue("${spec.id} panelTop alpha >= 0.90", visual.panelTop.alpha >= 0.90f)
+                assertTrue("${spec.id} panelBottom alpha >= 0.90", visual.panelBottom.alpha >= 0.90f)
+                assertTrue("${spec.id} idleBtnBg alpha >= 0.95", visual.idleBtnBg.alpha >= 0.95f)
+                assertTrue("${spec.id} idleIconTint alpha >= 0.80", visual.idleIconTint.alpha >= 0.80f)
+                assertEquals(1f, visual.enabledIconTint.alpha, 1e-4f)
+            }
+            val lightVisual = resolveQuickPanelVisual(spec.light)
+            val darkVisual = resolveQuickPanelVisual(spec.dark)
+            val midVisual = resolveQuickPanelVisual(spec.light.blend(spec.dark, 0.5f))
+            assertNotEquals(lightVisual.idleIconTint, midVisual.idleIconTint)
+            assertNotEquals(darkVisual.idleIconTint, midVisual.idleIconTint)
+            assertNotEquals(lightVisual.idleBtnBorder, midVisual.idleBtnBorder)
+            assertNotEquals(darkVisual.idleBtnBorder, midVisual.idleBtnBorder)
+        }
     }
 }

@@ -83,14 +83,11 @@ import kotlin.math.sin
 // Shared tonal helpers derived from Th (so every theme stays consistent)
 // =============================================================================
 
-internal fun Th.subtleSurface(): Color =
-    mix(Color.White.copy(alpha = 0.44f), Color.White.copy(alpha = 0.08f))
+internal fun Th.subtleSurface(): Color = ch.sub
 
-internal fun Th.hairlineBorder(): Color =
-    mix(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.22f))
+internal fun Th.hairlineBorder(): Color = ch.hair
 
-internal fun Th.solidCardSurface(): Color =
-    mix(Color(0xEBFFFFFF), Color(0xEB152338))
+internal fun Th.solidCardSurface(): Color = ch.solid
 
 internal fun Th.warnColor(): Color = ac
 
@@ -116,53 +113,69 @@ private fun Modifier.v19CardChrome(
     }
 
     if (t.isLiquidGlass) {
-        val shadowTint = t.mix(Color(0xFF1D3557).copy(alpha = 0.20f), Color.Black.copy(alpha = 0.42f))
+        val shadowTint = t.ch.shd
         val effectiveBorder = borderColor ?: t.gb
         val topSpec = t.topSpecularHighlight()
         val botSpec = t.bottomSpecularRim()
-        return this
-            .shadow(
+        val hasTopSpec = topSpec.alpha > 0.001f
+        val hasBotSpec = botSpec.alpha > 0.001f
+        val shadowMod = if (shadowTint.alpha > 0.001f) {
+            Modifier.shadow(
                 elevation = liquidGlassCardElevation(t.lightMix),
                 shape = shape,
                 ambientColor = shadowTint,
                 spotColor = shadowTint
             )
-            .clip(shape)
-            .then(bgModifier)
-            .drawWithContent {
+        } else {
+            Modifier
+        }
+        val specularMod = if (hasTopSpec || hasBotSpec) {
+            Modifier.drawWithContent {
                 drawContent()
                 val insetX = cornerRadius.toPx() * 0.55f
                 if (size.width > insetX * 2f) {
-                    // 顶边 1px 镜面高光线（CY Liquid Glass inset 0 1px 0 white）
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            0.18f to topSpec,
-                            0.82f to topSpec,
-                            1f to Color.Transparent,
-                            startX = insetX * 0.35f,
-                            endX = size.width - insetX * 0.35f
-                        ),
-                        start = Offset(insetX * 0.35f, 1.dp.toPx()),
-                        end = Offset(size.width - insetX * 0.35f, 1.dp.toPx()),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                    // 底边微弱内反光
-                    drawLine(
-                        brush = Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            0.25f to botSpec,
-                            0.75f to botSpec,
-                            1f to Color.Transparent,
-                            startX = insetX * 0.5f,
-                            endX = size.width - insetX * 0.5f
-                        ),
-                        start = Offset(insetX * 0.5f, size.height - 0.75.dp.toPx()),
-                        end = Offset(size.width - insetX * 0.5f, size.height - 0.75.dp.toPx()),
-                        strokeWidth = 0.75.dp.toPx()
-                    )
+                    if (hasTopSpec) {
+                        // 顶边 1px 镜面高光线（CY Liquid Glass inset 0 1px 0 white）
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.Transparent,
+                                0.18f to topSpec,
+                                0.82f to topSpec,
+                                1f to Color.Transparent,
+                                startX = insetX * 0.35f,
+                                endX = size.width - insetX * 0.35f
+                            ),
+                            start = Offset(insetX * 0.35f, 1.dp.toPx()),
+                            end = Offset(size.width - insetX * 0.35f, 1.dp.toPx()),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                    if (hasBotSpec) {
+                        // 底边微弱内反光
+                        drawLine(
+                            brush = Brush.horizontalGradient(
+                                0f to Color.Transparent,
+                                0.25f to botSpec,
+                                0.75f to botSpec,
+                                1f to Color.Transparent,
+                                startX = insetX * 0.5f,
+                                endX = size.width - insetX * 0.5f
+                            ),
+                            start = Offset(insetX * 0.5f, size.height - 0.75.dp.toPx()),
+                            end = Offset(size.width - insetX * 0.5f, size.height - 0.75.dp.toPx()),
+                            strokeWidth = 0.75.dp.toPx()
+                        )
+                    }
                 }
             }
+        } else {
+            Modifier
+        }
+        return this
+            .then(shadowMod)
+            .clip(shape)
+            .then(bgModifier)
+            .then(specularMod)
             .border(1.dp, effectiveBorder, shape)
     }
 
@@ -321,9 +334,9 @@ internal fun <T> V19SegmentedBar(
     val innerShape = RoundedCornerShape(if (compact) 8.dp else 9.dp)
     val pad = if (compact) 2.5.dp else 3.dp
     val indicatorColor = when {
-        usePrimaryContainer && t.isLiquidGlass -> t.mix(Color(0xD8FFFFFF), Color(0xCC1E385D))
+        usePrimaryContainer && t.isLiquidGlass -> t.ch.segIPc
         usePrimaryContainer -> t.pc
-        t.isLiquidGlass -> t.mix(Color(0xE0FFFFFF), Color(0xCC1B2E4B))
+        t.isLiquidGlass -> t.ch.segI
         else -> t.mix(Color.White, Color(0xFF3A3A3D))
     }
     val trackBorderMod = if (t.isLiquidGlass) {
@@ -351,7 +364,7 @@ internal fun <T> V19SegmentedBar(
         )
         if (rowHeightPx > 0) {
             val thumbBorderColor = when {
-                t.isLiquidGlass -> t.mix(Color.White.copy(alpha = 0.92f), Color.White.copy(alpha = 0.28f))
+                t.isLiquidGlass -> t.ch.segB
                 usePrimaryContainer -> t.p.copy(alpha = 0.35f)
                 else -> Color.Transparent
             }
@@ -791,7 +804,7 @@ internal fun V19ActionButton(
         else -> t.subtleSurface()
     }
     val border = when {
-        primary && t.isLiquidGlass -> Color.White.copy(alpha = 0.32f)
+        primary && t.isLiquidGlass -> t.ch.rimOnP
         primary -> Color.Transparent
         danger -> t.err.copy(alpha = 0.30f)
         t.isLiquidGlass -> t.hairlineBorder()
@@ -803,8 +816,9 @@ internal fun V19ActionButton(
         danger -> t.err
         else -> t.ob
     }
-    val shadowMod = if (primary && enabled && t.isLiquidGlass) {
-        Modifier.shadow(8.dp, shape, ambientColor = t.p.copy(alpha = 0.35f), spotColor = t.p.copy(alpha = 0.42f))
+    val glow = t.ch.glow
+    val shadowMod = if (primary && enabled && t.isLiquidGlass && glow > 0.01f) {
+        Modifier.shadow(8.dp, shape, ambientColor = t.p.copy(alpha = 0.35f * glow), spotColor = t.p.copy(alpha = 0.42f * glow))
     } else {
         Modifier
     }

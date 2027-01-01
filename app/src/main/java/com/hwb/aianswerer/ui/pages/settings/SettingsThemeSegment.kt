@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -72,10 +73,12 @@ import com.hwb.aianswerer.ui.theme.DH
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.ThemeManager
 import com.hwb.aianswerer.ui.theme.ThemePresets
 import com.hwb.aianswerer.ui.theme.ThemeState
 import com.hwb.aianswerer.ui.theme.Themed
 import com.hwb.aianswerer.ui.theme.contrastOnColor
+import com.hwb.aianswerer.ui.theme.displayFont
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
@@ -97,6 +100,8 @@ internal fun SettingsThemeSegment(
         else -> !isSystemInDarkTheme()
     }
     val supportsPredictiveBack = isPreview || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    val currentPresetId = if (isPreview) ThemePresets.LIQUID_GLASS else ThemeManager.currentPresetId
+    val spec = ThemePresets.spec(currentPresetId)
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         V19Card(t = t, modifier = Modifier.tabEntrance(2).subTabEntrance(0)) {
@@ -106,42 +111,81 @@ internal fun SettingsThemeSegment(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "液态玻璃外观",
+                    text = "主题风格",
                     style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 )
                 V19MicroBadge(
-                    text = "Liquid Glass",
+                    text = "${ThemePresets.BUILT_IN.size} 套内置",
+                    t = t,
+                    tone = BadgeTone.NEUTRAL
+                )
+            }
+
+            // 三套内置主题并排预览（按当前深浅色展示对应调色板），点选后整套调色板柔和渐变切换
+            V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ThemePresets.BUILT_IN.values.forEach { preset ->
+                    LiquidGlassModePreviewCard(
+                        title = preset.displayName,
+                        subtitle = preset.subtitle,
+                        previewTh = if (isLightActive) preset.light else preset.dark,
+                        selected = preset.id == currentPresetId,
+                        hostTheme = t,
+                        onSelect = {
+                            if (!isPreview && preset.id != currentPresetId) {
+                                ThemeManager.selectPreset(preset.id)
+                                onToast("已切换至「${preset.displayName}」主题")
+                            }
+                        },
+                        compact = true,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
+            }
+        }
+
+        V19Card(t = t, modifier = Modifier.tabEntrance(3).subTabEntrance(1)) {
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "${spec.displayName}外观",
+                    style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                )
+                V19MicroBadge(
+                    text = spec.badge,
                     t = t,
                     tone = BadgeTone.ACCENT
                 )
             }
 
-            // 亮色 / 暗色两套静态光学预览卡片，点选即可直接切换
+            // 当前主题的亮色 / 暗色两套预览卡片，点选即可直接切换
             V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LiquidGlassModePreviewCard(
                     title = "浅色",
-                    subtitle = "透亮白玻 · 冰蓝柔光",
-                    previewTh = ThemePresets.LiquidGlassLight,
+                    subtitle = spec.lightSubtitle,
+                    previewTh = spec.light,
                     selected = isLightActive,
                     hostTheme = t,
                     onSelect = {
                         if (!isPreview) {
                             ThemeState.update(1)
-                            onToast("已切换至浅色液态玻璃")
+                            onToast("已切换至浅色${spec.displayName}")
                         }
                     },
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 LiquidGlassModePreviewCard(
                     title = "深色",
-                    subtitle = "深海晶玻 · 渊蓝柔光",
-                    previewTh = ThemePresets.LiquidGlassDark,
+                    subtitle = spec.darkSubtitle,
+                    previewTh = spec.dark,
                     selected = !isLightActive,
                     hostTheme = t,
                     onSelect = {
                         if (!isPreview) {
                             ThemeState.update(2)
-                            onToast("已切换至深色液态玻璃")
+                            onToast("已切换至深色${spec.displayName}")
                         }
                     },
                     modifier = Modifier.weight(1f).fillMaxHeight()
@@ -155,7 +199,7 @@ internal fun SettingsThemeSegment(
             SettingsSwitchRow(
                 title = "跟随系统深浅色",
                 subtitle = if (followSystem) {
-                    "已开启：随系统深色模式自动切换浅色/深色液态玻璃"
+                    "已开启：随系统深色模式自动切换浅色/深色外观"
                 } else {
                     "已手动锁定为${if (isLightActive) "浅色" else "深色"}外观"
                 },
@@ -185,7 +229,7 @@ internal fun SettingsThemeSegment(
 
             val toastOn = stringResource(R.string.predictive_back_toast_on)
             val toastOff = stringResource(R.string.predictive_back_toast_off)
-            V19Card(t = t, modifier = Modifier.tabEntrance(3).subTabEntrance(1)) {
+            V19Card(t = t, modifier = Modifier.tabEntrance(4).subTabEntrance(2)) {
                 CardTitleRow(stringResource(R.string.predictive_back_section_title), t)
                 SettingsSwitchRow(
                     title = stringResource(R.string.predictive_back_title),
@@ -214,9 +258,10 @@ private fun LiquidGlassModePreviewCard(
     selected: Boolean,
     hostTheme: Th,
     onSelect: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
 ) {
-    val outerShape = RoundedCornerShape(18.dp)
+    val outerShape = RoundedCornerShape(if (compact) 16.dp else 18.dp)
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -301,23 +346,64 @@ private fun LiquidGlassModePreviewCard(
                 color = borderColor,
                 shape = outerShape
             )
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .padding(if (compact) 6.dp else 8.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)
     ) {
-        LiquidGlassMiniPreviewStage(previewTh = previewTh, emphasis = emphasisProvider)
+        val radioBadge: @Composable (Modifier) -> Unit = { badgeMod ->
+            val badgeFill = if (compact) {
+                lerp(previewTh.solidCardSurface().copy(alpha = 0.72f), hostTheme.p, sel)
+            } else {
+                indicatorFill
+            }
+            val badgeStroke = if (compact) {
+                lerp(previewTh.hairlineBorder(), hostTheme.p, sel)
+            } else {
+                indicatorStroke
+            }
+            Box(
+                badgeMod
+                    .size(if (compact) 16.dp else 20.dp)
+                    .graphicsLayer {
+                        scaleX = radioPop.value
+                        scaleY = radioPop.value
+                    }
+                    .clip(CircleShape)
+                    .background(badgeFill)
+                    .border(if (compact) 1.dp else 1.5.dp, badgeStroke, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                // ✓ 用路径按进度描出，而不是整块淡入；lambda 推迟到 Canvas 绘制阶段读取避免每帧重组卡片
+                DrawnCheckTick(
+                    progress = tickProgressProvider,
+                    color = hostTheme.p.contrastOnColor(),
+                    modifier = Modifier.size(if (compact) 10.dp else 12.dp)
+                )
+            }
+        }
+
+        if (compact) {
+            // 3 列紧凑卡把选中圆点叠放于预览图右上角，释放下方整行宽度避免 360dp 屏截断主题名
+            Box(Modifier.fillMaxWidth()) {
+                LiquidGlassMiniPreviewStage(previewTh = previewTh, emphasis = emphasisProvider, compact = true)
+                radioBadge(Modifier.align(Alignment.TopEnd).padding(5.dp))
+            }
+        } else {
+            LiquidGlassMiniPreviewStage(previewTh = previewTh, emphasis = emphasisProvider, compact = false)
+        }
 
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 2.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(Modifier.weight(1f).padding(end = 4.dp)) {
+            Column(Modifier.weight(1f).padding(end = if (compact) 0.dp else 4.dp)) {
                 Text(
                     text = title,
                     style = DW.LabelMedium.copy(
                         color = titleColor,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
+                        fontSize = if (compact) 12.sp else 13.sp,
+                        fontFamily = if (compact) previewTh.displayFont else FontFamily.SansSerif
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -327,32 +413,16 @@ private fun LiquidGlassModePreviewCard(
                     text = subtitle,
                     style = DW.LabelSmall.copy(
                         color = hostTheme.osv,
-                        fontSize = 9.5.sp,
-                        lineHeight = 13.sp,
+                        fontSize = if (compact) 9.sp else 9.5.sp,
+                        lineHeight = if (compact) 12.sp else 13.sp,
                         letterSpacing = 0.sp
                     ),
-                    maxLines = 1,
+                    maxLines = if (compact) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Box(
-                Modifier
-                    .size(20.dp)
-                    .graphicsLayer {
-                        scaleX = radioPop.value
-                        scaleY = radioPop.value
-                    }
-                    .clip(CircleShape)
-                    .background(indicatorFill)
-                    .border(1.5.dp, indicatorStroke, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                // ✓ 用路径按进度描出，而不是整块淡入；lambda 推迟到 Canvas 绘制阶段读取避免每帧重组卡片
-                DrawnCheckTick(
-                    progress = tickProgressProvider,
-                    color = hostTheme.p.contrastOnColor(),
-                    modifier = Modifier.size(12.dp)
-                )
+            if (!compact) {
+                radioBadge(Modifier)
             }
         }
     }
@@ -405,17 +475,18 @@ private fun DrawnCheckTick(
     }
 }
 
-/** 液态玻璃迷你骨架预览：静态光学柔光底板 + 亮白/深海磨砂玻璃 + 1px 镜面高光边 */
+/** 主题迷你骨架预览：背景光晕 + 卡片表面 + 主色标题条，全部取自预览主题的调色板与材质 token */
 @Composable
-private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = { 1f }) {
-    val stageShape = RoundedCornerShape(13.dp)
+private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = { 1f }, compact: Boolean = false) {
+    val stageShape = RoundedCornerShape(if (compact) 11.dp else 13.dp)
     val linePrimary = previewTh.ob.copy(alpha = 0.30f)
     val lineSecondary = previewTh.ob.copy(alpha = 0.14f)
+    val ch = previewTh.ch
 
     Box(
         Modifier
             .fillMaxWidth()
-            .height(126.dp)
+            .height(if (compact) 92.dp else 126.dp)
             .clip(stageShape)
             // 未选中时轻微压暗 + 去饱和，选中过程中由暗到亮（推迟到绘制阶段读取，避免每帧重组预览子树）
             .drawWithContent {
@@ -427,6 +498,7 @@ private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = {
                 }
             }
             .drawBehind {
+                if (size.width <= 0f || size.height <= 0f) return@drawBehind
                 drawRect(
                     brush = Brush.linearGradient(
                         colors = listOf(previewTh.bg1, previewTh.bg3, previewTh.bg5),
@@ -434,63 +506,68 @@ private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = {
                         end = Offset(size.width, size.height)
                     )
                 )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = if (previewTh.isLight) {
-                            listOf(Color(0xBB6EA2E0), Color(0x40B5D5F6), Color.Transparent)
-                        } else {
-                            listOf(Color(0xAA3A6699), Color(0x38152C4C), Color.Transparent)
-                        },
-                        center = Offset(size.width * 0.80f, size.height * 0.24f),
-                        radius = size.maxDimension * 0.72f
-                    ),
-                    radius = size.maxDimension * 0.72f,
-                    center = Offset(size.width * 0.80f, size.height * 0.24f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = if (previewTh.isLight) {
-                            listOf(Color(0xCCFFFFFF), Color.Transparent)
-                        } else {
-                            listOf(Color(0x456BB8FF), Color.Transparent)
-                        },
-                        center = Offset(size.width * 0.22f, size.height * 0.75f),
-                        radius = size.maxDimension * 0.55f
-                    ),
-                    radius = size.maxDimension * 0.55f,
-                    center = Offset(size.width * 0.22f, size.height * 0.75f)
-                )
+                val maxDim = size.maxDimension.coerceAtLeast(1f)
+                if (ch.o1.alpha > 0.001f || ch.o1m.alpha > 0.001f) {
+                    val r1 = maxDim * 0.72f
+                    val c1 = Offset(size.width * 0.80f, size.height * 0.24f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(ch.o1, ch.o1m, Color.Transparent),
+                            center = c1,
+                            radius = r1
+                        ),
+                        radius = r1,
+                        center = c1
+                    )
+                }
+                val secondOrb = if (ch.o2.alpha > 0.001f) ch.o2 else ch.o3
+                if (secondOrb.alpha > 0.001f) {
+                    val r2 = maxDim * 0.55f
+                    val c2 = Offset(size.width * 0.22f, size.height * 0.75f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(secondOrb, Color.Transparent),
+                            center = c2,
+                            radius = r2
+                        ),
+                        radius = r2,
+                        center = c2
+                    )
+                }
             }
             .border(0.75.dp, previewTh.gb, stageShape)
-            .padding(8.dp)
+            .padding(if (compact) 6.dp else 8.dp)
     ) {
+        val headerShape = RoundedCornerShape(if (compact) 7.dp else 9.dp)
+        val hasRimOnP = ch.rimOnP.alpha > 0.001f
         Column(
             Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 6.dp)
         ) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(26.dp)
-                    .clip(RoundedCornerShape(9.dp))
+                    .height(if (compact) 18.dp else 26.dp)
+                    .clip(headerShape)
                     .background(Brush.linearGradient(listOf(previewTh.p, previewTh.pe)))
-                    .border(0.75.dp, Color.White.copy(alpha = 0.42f), RoundedCornerShape(9.dp))
-                    .padding(horizontal = 7.dp),
+                    .then(if (hasRimOnP) Modifier.border(0.75.dp, ch.rimOnP, headerShape) else Modifier)
+                    .padding(horizontal = if (compact) 5.dp else 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.width(46.dp).height(4.5.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.90f)))
-                Box(Modifier.width(16.dp).height(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.28f)))
+                val onP = previewTh.p.contrastOnColor()
+                Box(Modifier.width(if (compact) 28.dp else 46.dp).height(if (compact) 3.5.dp else 4.5.dp).clip(CircleShape).background(onP.copy(alpha = 0.90f)))
+                Box(Modifier.width(if (compact) 10.dp else 16.dp).height(if (compact) 6.dp else 8.dp).clip(CircleShape).background(onP.copy(alpha = 0.28f)))
             }
 
             Column(
                 Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clip(RoundedCornerShape(10.dp))
+                    .clip(RoundedCornerShape(if (compact) 8.dp else 10.dp))
                     .background(Brush.verticalGradient(listOf(previewTh.gt, previewTh.gdp)))
-                    .border(1.dp, previewTh.gb, RoundedCornerShape(10.dp))
-                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                    .border(1.dp, previewTh.gb, RoundedCornerShape(if (compact) 8.dp else 10.dp))
+                    .padding(horizontal = if (compact) 5.dp else 7.dp, vertical = if (compact) 5.dp else 6.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
@@ -499,15 +576,15 @@ private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.width(48.dp).height(4.dp).clip(CircleShape).background(linePrimary))
-                        Box(Modifier.width(32.dp).height(3.dp).clip(CircleShape).background(lineSecondary))
+                        Box(Modifier.width(if (compact) 30.dp else 48.dp).height(4.dp).clip(CircleShape).background(linePrimary))
+                        Box(Modifier.width(if (compact) 20.dp else 32.dp).height(3.dp).clip(CircleShape).background(lineSecondary))
                     }
                     Box(
                         Modifier
-                            .size(12.dp)
+                            .size(if (compact) 9.dp else 12.dp)
                             .clip(CircleShape)
                             .background(previewTh.p.copy(alpha = 0.85f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.65f), CircleShape)
+                            .then(if (hasRimOnP) Modifier.border(0.75.dp, ch.rimOnP, CircleShape) else Modifier)
                     )
                 }
                 Box(
@@ -516,14 +593,14 @@ private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = {
                         .height(1.dp)
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Color.Transparent, previewTh.p.copy(alpha = 0.35f), Color.White.copy(alpha = 0.8f), Color.Transparent)
+                                listOf(Color.Transparent, ch.shn, previewTh.p.copy(alpha = 0.35f), ch.iri, Color.Transparent)
                             )
                         )
                 )
-                Box(Modifier.width(40.dp).height(3.5.dp).clip(CircleShape).background(lineSecondary))
+                Box(Modifier.width(if (compact) 26.dp else 40.dp).height(3.5.dp).clip(CircleShape).background(lineSecondary))
             }
 
-            Box(
+            if (!compact) Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
                     .fillMaxWidth(0.74f)

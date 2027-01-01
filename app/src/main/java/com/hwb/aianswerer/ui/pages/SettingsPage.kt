@@ -83,11 +83,11 @@ import kotlinx.coroutines.flow.collectLatest
 private enum class SettingsSegment(val label: String, private val baseBlockCount: Int) {
     OUTPUT("呈现", 2),
     FLOAT("悬浮窗", 4),
-    THEME("外观", 1),
+    THEME("外观", 2),
     ADVANCED("进阶", 5);
 
     fun effectiveBlockCount(supportsPredictiveBack: Boolean): Int =
-        if (this == THEME && supportsPredictiveBack) 2 else baseBlockCount
+        if (this == THEME && supportsPredictiveBack) baseBlockCount + 1 else baseBlockCount
 }
 
 // =============================================================================
@@ -235,13 +235,13 @@ fun SettingsPage(
 @Composable
 internal fun Sep(t: Th) {
     if (t.isLiquidGlass) {
-        // CY Liquid Glass 柔和光学虹彩分割细线
+        // 主题分割细线：两端光泽色 + 中段主色 / 虹彩（液态玻璃为光学虹彩，扁平主题为发丝线 + 一点主色）
         val sheen = listOf(
             Color.Transparent,
-            t.mix(Color(0x88FFFFFF), Color(0x28FFFFFF)),
+            t.ch.shn,
             t.p.copy(alpha = 0.24f + 0.10f * (1f - t.lightMix)),
-            t.mix(Color(0x557CE2FF), Color(0x3866D9FF)),
-            t.mix(Color(0x88FFFFFF), Color(0x28FFFFFF)),
+            t.ch.iri,
+            t.ch.shn,
             Color.Transparent
         )
         Box(

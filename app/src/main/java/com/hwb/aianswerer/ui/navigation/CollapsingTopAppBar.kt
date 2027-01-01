@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
+import com.hwb.aianswerer.ui.theme.displayFont
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.drawBackdrop
@@ -284,7 +285,8 @@ internal fun CollapsingTopAppBar(
                                         color = t.ob,
                                         fontSize = 19.sp,
                                         lineHeight = 25.sp,
-                                        fontWeight = if (t.isMiuix) FontWeight.Medium else FontWeight.SemiBold
+                                        fontWeight = if (t.isMiuix || t.ch.serif) FontWeight.Medium else FontWeight.SemiBold,
+                                        fontFamily = t.displayFont
                                     ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -345,8 +347,9 @@ internal fun CollapsingTopAppBar(
                                             color = t.ob,
                                             fontSize = if (t.isMiuix) 34.sp else 32.sp,
                                             lineHeight = if (t.isMiuix) 42.sp else 40.sp,
-                                            fontWeight = if (t.isMiuix) FontWeight.Normal else FontWeight.SemiBold,
-                                            letterSpacing = if (t.isMiuix) (-0.4).sp else (-0.5).sp
+                                            fontWeight = if (t.isMiuix || t.ch.serif) FontWeight.Medium else FontWeight.SemiBold,
+                                            letterSpacing = if (t.isMiuix || t.ch.serif) (-0.4).sp else (-0.5).sp,
+                                            fontFamily = t.displayFont
                                         )
                                     )
                                 }

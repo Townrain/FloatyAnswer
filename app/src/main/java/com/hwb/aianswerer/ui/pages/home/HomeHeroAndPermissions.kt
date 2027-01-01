@@ -117,8 +117,8 @@ internal fun HomeHeroCard(
         t.isMiuix -> 0.dp
         else -> 14.dp
     }
-    val heroBorderMod = if (t.isLiquidGlass) {
-        Modifier.border(1.dp, Color.White.copy(alpha = 0.34f), shape)
+    val heroBorderMod = if (t.isLiquidGlass && t.ch.rimOnP.alpha > 0.001f) {
+        Modifier.border(1.dp, t.ch.rimOnP, shape)
     } else {
         Modifier
     }
@@ -126,7 +126,12 @@ internal fun HomeHeroCard(
     Row(
         modifier
             .fillMaxWidth()
-            .shadow(heroShadow, shape, ambientColor = t.p.copy(alpha = 0.32f), spotColor = t.p.copy(alpha = 0.38f))
+            .shadow(
+                heroShadow * t.ch.glow.coerceIn(0f, 1f),
+                shape,
+                ambientColor = t.p.copy(alpha = 0.32f),
+                spotColor = t.p.copy(alpha = 0.38f)
+            )
             .clip(shape)
             .background(bgBrush)
             .then(heroBorderMod)

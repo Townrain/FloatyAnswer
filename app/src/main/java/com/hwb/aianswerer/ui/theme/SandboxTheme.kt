@@ -52,11 +52,20 @@ data class Th(
      * 切换外观时由 [ThemeManager.getCurrentTheme] 连续插值，所有 isLight 硬分支请改用 [mix] 取色，
      * 这样过渡过程中不会在某一帧突然跳色。
      */
-    val lightMix: Float = if (isLight) 1f else 0f
+    val lightMix: Float = if (isLight) 1f else 0f,
+    /** 表面材质 token（玻璃高光 / 投影 / 细线 / 背景光晕等），随主题预设与深浅色一起插值 */
+    val ch: ThChrome = if (isLight) ThChrome.LIQUID_GLASS_LIGHT else ThChrome.LIQUID_GLASS_DARK
 ) {
     val isMiuix: Boolean get() = false
+    /**
+     * 所有内置主题共用「描边式表面」组件结构（卡片 1dp 描边 + 可选高光 / 投影），
+     * 各主题的质感差异全部由 [ch] 材质 token 决定（扁平主题把高光、彩色光晕设为透明 / 0）。
+     */
     val isLiquidGlass: Boolean get() = true
 }
+
+/** 大标题 / 品牌字标字体：Anthropic 等编辑风主题使用衬线体 */
+val Th.displayFont: FontFamily get() = if (ch.serif) FontFamily.Serif else FontFamily.SansSerif
 
 /** 按当前过渡进度在浅色/深色取色之间插值 */
 fun Th.mix(light: Color, dark: Color): Color = lerp(dark, light, lightMix.coerceIn(0f, 1f))
@@ -65,12 +74,10 @@ fun Th.mix(light: Color, dark: Color): Color = lerp(dark, light, lightMix.coerce
 fun Th.mix(light: Float, dark: Float): Float = dark + (light - dark) * lightMix.coerceIn(0f, 1f)
 
 /** 悬浮窗 / 模态弹窗的高对比不透明底板顶色（跨第三方浅/深色应用保持清晰可读） */
-fun Th.floatingPanelTop(): Color =
-    mix(Color(0xF5F4F8FD), Color(0xF2101B2E))
+fun Th.floatingPanelTop(): Color = ch.pTop
 
 /** 悬浮窗 / 模态弹窗的高对比不透明底板底色 */
-fun Th.floatingPanelBottom(): Color =
-    mix(Color(0xF0E8F1FC), Color(0xF00B1424))
+fun Th.floatingPanelBottom(): Color = ch.pBot
 
 /** 悬浮窗 / 模态弹窗的高对比背景笔刷 */
 fun Th.floatingPanelBrush(): Brush = Brush.verticalGradient(
@@ -79,16 +86,13 @@ fun Th.floatingPanelBrush(): Brush = Brush.verticalGradient(
 )
 
 /** 悬浮窗 / 模态弹窗边框色 */
-fun Th.floatingPanelBorder(): Color =
-    mix(Color(0xD8FFFFFF), Color(0x45FFFFFF))
+fun Th.floatingPanelBorder(): Color = ch.pBdr
 
 /** Liquid Glass 卡片顶边 1px 镜面高光色 */
-fun Th.topSpecularHighlight(): Color =
-    mix(Color(0xF2FFFFFF), Color(0x4AFFFFFF))
+fun Th.topSpecularHighlight(): Color = ch.specT
 
 /** Liquid Glass 卡片底边微弱内反光色 */
-fun Th.bottomSpecularRim(): Color =
-    mix(Color(0x59FFFFFF), Color(0x1AFFFFFF))
+fun Th.bottomSpecularRim(): Color = ch.specB
 
 val LH by lazy { ThemePresets.LiquidGlassLight }
 

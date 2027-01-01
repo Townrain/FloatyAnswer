@@ -102,12 +102,12 @@ internal fun LiquidGlassTabBar(
     val isLightTheme = t.isLight
     val accentColor = t.p
     val containerColor = when {
-        t.isLiquidGlass -> t.mix(Color.White.copy(alpha = 0.56f), Color(0xFF0E1A2E).copy(alpha = 0.54f))
+        t.isLiquidGlass -> t.ch.tabC
         isLightTheme -> Color(0xFFFAFAFA).copy(alpha = 0.62f)
         else -> Color(0xFF18181A).copy(alpha = 0.68f)
     }
     val pillIndicatorRestColor = when {
-        t.isLiquidGlass -> t.mix(t.p.copy(alpha = 0.13f), Color.White.copy(alpha = 0.14f))
+        t.isLiquidGlass -> t.ch.tabI
         isLightTheme -> Color.Black.copy(alpha = 0.07f)
         else -> Color.White.copy(alpha = 0.12f)
     }

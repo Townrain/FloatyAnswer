@@ -42,7 +42,7 @@ val LocalIsDarkMode = compositionLocalOf { false }
  * 深色模式发光轮廓 Indication — 点击时显示柔和紫色光晕边框。
  * 使用 Animatable 实现平滑的按下/释放过渡动画。
  */
-private class GlowOutlineIndication(
+private data class GlowOutlineIndication(
     private val glowColor: Color,
     private val cornerRadiusPx: Float
 ) : Indication {
@@ -66,7 +66,7 @@ private class GlowOutlineIndication(
             }
         }
 
-        return remember {
+        return remember(glowColor, cornerRadiusPx) {
             object : IndicationInstance {
                 override fun ContentDrawScope.drawIndication() {
                     drawContent()
@@ -93,39 +93,45 @@ private class GlowOutlineIndication(
     }
 }
 
-private val LightColors = lightColorScheme(
-    primary = LightPrimary, onPrimary = LightOnPrimary,
-    primaryContainer = LightPrimaryContainer, onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = LightSecondary, onSecondary = LightOnSecondary,
-    secondaryContainer = LightSecondaryContainer, onSecondaryContainer = LightOnSecondaryContainer,
-    tertiary = LightTertiary, onTertiary = LightOnTertiary,
-    tertiaryContainer = LightTertiaryContainer, onTertiaryContainer = LightOnTertiaryContainer,
-    error = LightError, onError = LightOnError,
-    errorContainer = LightErrorContainer, onErrorContainer = LightOnErrorContainer,
-    background = LightBackground, onBackground = LightOnBackground,
-    surface = LightSurface, onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceVariant, onSurfaceVariant = LightOnSurfaceVariant,
-    outline = LightOutline, outlineVariant = LightOutlineVariant,
-    scrim = LightScrim, inverseSurface = LightInverseSurface,
-    inverseOnSurface = LightInverseOnSurface, inversePrimary = LightInversePrimary,
-)
-
-private val DarkColors = darkColorScheme(
-    primary = DarkPrimary, onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer, onPrimaryContainer = DarkOnPrimaryContainer,
-    secondary = DarkSecondary, onSecondary = DarkOnSecondary,
-    secondaryContainer = DarkSecondaryContainer, onSecondaryContainer = DarkOnSecondaryContainer,
-    tertiary = DarkTertiary, onTertiary = DarkOnTertiary,
-    tertiaryContainer = DarkTertiaryContainer, onTertiaryContainer = DarkOnTertiaryContainer,
-    error = DarkError, onError = DarkOnError,
-    errorContainer = DarkErrorContainer, onErrorContainer = DarkOnErrorContainer,
-    background = DarkBackground, onBackground = DarkOnBackground,
-    surface = DarkSurface, onSurface = DarkOnSurface,
-    surfaceVariant = DarkSurfaceVariant, onSurfaceVariant = DarkOnSurfaceVariant,
-    outline = DarkOutline, outlineVariant = DarkOutlineVariant,
-    scrim = DarkScrim, inverseSurface = DarkInverseSurface,
-    inverseOnSurface = DarkInverseOnSurface, inversePrimary = DarkInversePrimary,
-)
+/** 由主题调色板派生 Material3 配色，保证浮窗 / 裁剪页等使用 M3 默认组件时也跟随当前主题 */
+internal fun Th.toColorScheme(): androidx.compose.material3.ColorScheme {
+    val onP = p.contrastOnColor()
+    return if (isLight) {
+        lightColorScheme(
+            primary = p, onPrimary = onP,
+            primaryContainer = pc, onPrimaryContainer = opc,
+            secondary = osv, onSecondary = Color.White,
+            secondaryContainer = ch.sub, onSecondaryContainer = ob,
+            tertiary = ac, onTertiary = Color.White,
+            tertiaryContainer = ch.sub, onTertiaryContainer = ob,
+            error = err, onError = Color.White,
+            errorContainer = err.copy(alpha = 0.14f), onErrorContainer = err,
+            background = bg1, onBackground = ob,
+            surface = ch.solid.copy(alpha = 1f), onSurface = ob,
+            surfaceVariant = ch.sub, onSurfaceVariant = osv,
+            outline = to, outlineVariant = ch.hair,
+            scrim = Color.Black, inverseSurface = ob,
+            inverseOnSurface = bg1, inversePrimary = ual,
+        )
+    } else {
+        darkColorScheme(
+            primary = p, onPrimary = onP,
+            primaryContainer = pc, onPrimaryContainer = opc,
+            secondary = osv, onSecondary = bg1,
+            secondaryContainer = ch.sub, onSecondaryContainer = ob,
+            tertiary = ac, onTertiary = bg1,
+            tertiaryContainer = ch.sub, onTertiaryContainer = ob,
+            error = err, onError = bg1,
+            errorContainer = err.copy(alpha = 0.18f), onErrorContainer = err,
+            background = bg1, onBackground = ob,
+            surface = ch.solid.copy(alpha = 1f), onSurface = ob,
+            surfaceVariant = ch.sub, onSurfaceVariant = osv,
+            outline = to, outlineVariant = ch.hair,
+            scrim = Color.Black, inverseSurface = ob,
+            inverseOnSurface = bg1, inversePrimary = pd,
+        )
+    }
+}
 
 @Composable
 fun AIAnswererTheme(
@@ -146,21 +152,24 @@ fun AIAnswererTheme(
         )
         onDispose {}
     }
+    val spec = ThemePresets.spec(ThemeManager.currentPresetId)
+    val th = if (isDark) spec.dark else spec.light
     val scheme = when {
         dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        isDark -> DarkColors
-        else -> LightColors
+        else -> remember(th) { th.toColorScheme() }
     }
     val density = LocalContext.current.resources.displayMetrics.density
     val indication: Indication = if (isDark) {
-        GlowOutlineIndication(
-            glowColor = Color(0xFFB8B0F8),
-            cornerRadiusPx = 12f * density
-        )
+        remember(th.pe, density) {
+            GlowOutlineIndication(
+                glowColor = th.pe,
+                cornerRadiusPx = 12f * density
+            )
+        }
     } else {
         rememberRipple(
-            color = Color(0xFF6C5CE7).copy(alpha = 0.08f),
+            color = th.p.copy(alpha = 0.08f),
             bounded = true
         )
     }

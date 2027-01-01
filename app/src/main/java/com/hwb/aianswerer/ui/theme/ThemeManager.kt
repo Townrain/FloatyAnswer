@@ -1,7 +1,7 @@
 package com.hwb.aianswerer.ui.theme
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -17,29 +17,31 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.config.AppConfig
 
 /**
- * 全局主题管理器 — 单例，统一管理唯一内置主题「液态玻璃」（亮色 / 暗色 / 跟随系统）。
+ * 全局主题管理器 — 单例，管理内置主题预设（液态玻璃 / Anthropic / Linear 夜幕）
+ * 与深浅色外观（亮色 / 暗色 / 跟随系统）。
  */
 object ThemeManager {
 
-    /** 当前生效的主题预设 ID（固定收敛至 [ThemePresets.LIQUID_GLASS]） */
+    /** 当前生效的主题预设 ID（始终是 [ThemePresets.BUILT_IN] 中的合法 ID） */
     var currentPresetId by mutableStateOf(ThemePresets.LIQUID_GLASS)
         private set
 
     private var initialized = false
 
-    /** 初始化：平滑迁移任何旧版存储的主题 ID 到 [ThemePresets.LIQUID_GLASS] */
+    /** 初始化：读取已保存的主题 ID，旧版 / 非法 ID 平滑迁移到现有主题 */
     fun init() {
         if (initialized) return
         initialized = true
@@ -51,7 +53,7 @@ object ThemeManager {
         }
     }
 
-    /** 选择主题预设（非合法 ID 自动收敛至 [ThemePresets.LIQUID_GLASS]） */
+    /** 选择主题预设（非合法 ID 自动收敛至 [ThemePresets.LIQUID_GLASS]），切换时整套调色板柔和渐变 */
     fun selectPreset(presetId: String) {
         val normalized = ThemePresets.normalizePresetId(presetId)
         currentPresetId = normalized
@@ -59,13 +61,16 @@ object ThemeManager {
     }
 
     /** 获取当前主题显示名 */
-    fun getCurrentThemeName(): String = "液态玻璃"
+    fun getCurrentThemeName(): String = ThemePresets.spec(currentPresetId).displayName
+
+    /** 当前主题预设定义 */
+    fun getCurrentSpec(): ThemePresets.ThemePresetSpec = ThemePresets.spec(currentPresetId)
 
     /** 获取内置主题列表 */
     fun getAllThemes(): List<ThemePresets.ThemePresetSpec> =
         ThemePresets.BUILT_IN.values.toList()
 
-    /** 深浅色外观切换时整套调色板的渐变时长（ease-in-out，与 demo 的 520ms 一致） */
+    /** 深浅色外观 / 主题预设切换时整套调色板的渐变时长（ease-in-out，与 demo 的 520ms 一致） */
     const val THEME_TRANSITION_MS = 520
 
     /** 获取当前生效的 [Th] —— 实时响应深浅色外观切换，切换时整套调色板柔和渐变 */
@@ -83,43 +88,42 @@ object ThemeManager {
             2 -> true
             else -> isSystemInDarkTheme()
         }
-        return if (isDark) ThemePresets.LiquidGlassDark else ThemePresets.LiquidGlassLight
+        val spec = ThemePresets.spec(currentPresetId)
+        return if (isDark) spec.dark else spec.light
     }
 
     /**
-     * 调色板渐变动画：一个 [Th.lightMix] 进度同时驱动全部颜色 token 与 isLight 混合，
-     * 背景、文字、玻璃卡片、主色在同一段 ease-in-out 里一起过渡。
+     * 调色板渐变动画：一个进度同时驱动全部颜色 token、材质 token 与 lightMix，
+     * 深浅色切换、主题预设切换（甚至两者叠加、或在过渡途中再次切换）都在同一段 ease-in-out 里连续过渡。
      * 首次组合直接返回目标主题（不闪），动画结束后也返回原预设单例，保持 remember(t) 稳定。
+     *
+     * 不在组合期写入非快照字段，且每帧无条件读取 [progress.value]，避免父容器无关重组或快速连点
+     * 导致 Compose 取消快照订阅而把界面锁死在旧主题。
      */
     @Composable
     private fun animateThPalette(target: Th): Th {
-        val light = ThemePresets.LiquidGlassLight
-        val dark = ThemePresets.LiquidGlassDark
-        if (target !== light && target !== dark) return target
-        val mix by animateFloatAsState(
-            targetValue = if (target === light) 1f else 0f,
-            animationSpec = tween(durationMillis = THEME_TRANSITION_MS, easing = FastOutSlowInEasing),
-            label = "themeLightMix"
-        )
-        if (mix >= 1f && target === light) return light
-        if (mix <= 0f && target === dark) return dark
-        return Th(
-            bg1 = lerp(dark.bg1, light.bg1, mix), bg2 = lerp(dark.bg2, light.bg2, mix),
-            bg3 = lerp(dark.bg3, light.bg3, mix), bg4 = lerp(dark.bg4, light.bg4, mix),
-            bg5 = lerp(dark.bg5, light.bg5, mix),
-            p = lerp(dark.p, light.p, mix), pe = lerp(dark.pe, light.pe, mix),
-            pd = lerp(dark.pd, light.pd, mix), pc = lerp(dark.pc, light.pc, mix),
-            opc = lerp(dark.opc, light.opc, mix), ok = lerp(dark.ok, light.ok, mix),
-            ob = lerp(dark.ob, light.ob, mix), osv = lerp(dark.osv, light.osv, mix),
-            gt = lerp(dark.gt, light.gt, mix), gb = lerp(dark.gb, light.gb, mix),
-            gdp = lerp(dark.gdp, light.gdp, mix),
-            ht = lerp(dark.ht, light.ht, mix), hdp = lerp(dark.hdp, light.hdp, mix),
-            ac = lerp(dark.ac, light.ac, mix), ua = lerp(dark.ua, light.ua, mix),
-            ual = lerp(dark.ual, light.ual, mix), to = lerp(dark.to, light.to, mix),
-            err = lerp(dark.err, light.err, mix), w = lerp(dark.w, light.w, mix),
-            isLight = mix >= 0.5f,
-            lightMix = mix
-        )
+        val progress = remember { Animatable(1f) }
+        var from by remember { mutableStateOf(target) }
+        var activeTo by remember { mutableStateOf(target) }
+
+        LaunchedEffect(target) {
+            if (activeTo === target) return@LaunchedEffect
+            // 以当前实际呈现的中间帧作为新起点，保证中途再次切换也不跳色
+            from = from.blend(activeTo, progress.value)
+            progress.snapTo(0f)
+            activeTo = target
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = THEME_TRANSITION_MS, easing = FastOutSlowInEasing)
+            )
+        }
+
+        val p = progress.value
+        return if (p >= 1f && activeTo === target) {
+            target
+        } else {
+            from.blend(activeTo, p)
+        }
     }
 }
 
