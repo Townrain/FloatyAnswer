@@ -19,6 +19,7 @@ object Constants {
     // 通知渠道配置
     const val NOTIFICATION_CHANNEL_ID = "ai_answerer_service_v2"
     const val NOTIFICATION_ID = 1001
+    const val STEALTH_PROBE_NOTIFICATION_ID = 1002
 
     // ── 悬浮窗隐身模式常量 ──
     /** 隐身模式下的窗口透明度（接近可见但截图/录屏时显示空白） */

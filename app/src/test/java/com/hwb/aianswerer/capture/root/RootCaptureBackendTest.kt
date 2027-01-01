@@ -379,4 +379,75 @@ class RootCaptureBackendTest {
         serverThread.join(1_000)
         assertEquals("在途期间不得并发向同一输出流写入 STOP", listOf("CAPTURE"), commands.toList())
     }
+
+    @Test
+    fun `temporary probe backend with revokeGrantOnRelease false preserves active RootCaptureAccess grant`() = runBlocking {
+        val ctx = RuntimeEnvironment.getApplication()
+        RootCaptureAccess.setAuthorizedForTest(true)
+        val primary = RootCaptureBackend(ctx, sdkIntProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE })
+        val probe = RootCaptureBackend(
+            context = ctx,
+            sdkIntProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            revokeGrantOnRelease = false
+        )
+        val png = encodePng(Color.WHITE)
+        val probeStopped = CountDownLatch(1)
+        probe.sessionOpener = {
+            object : RootCaptureBackend.ActiveSessionHandle {
+                override val isConnected: Boolean = true
+                override fun capturePngBytes(): ByteArray = png
+                override fun stopAndClose() { probeStopped.countDown() }
+                override fun closeNow() {}
+            }
+        }
+        try {
+            val bmp = probe.captureScreen()
+            bmp.recycle()
+            probe.releaseAll()
+            assertTrue("临时探测后端应释放自身会话", probeStopped.await(2, TimeUnit.SECONDS))
+            assertFalse("已释放的探测后端不再就绪", probe.isReady)
+            assertTrue("临时探测后端释放不得撤销全局 Root 授权", RootCaptureAccess.isAuthorized)
+            assertTrue("正在运行的主服务 Root 后端应保持就绪", primary.isReady)
+        } finally {
+            primary.releaseAll()
+        }
+        assertFalse("主服务释放后才应撤销全局 Root 授权", RootCaptureAccess.isAuthorized)
+    }
+
+    @Test
+    fun `probeIfNotAuthorized runs probe once when unauthorized and preserves active backend grant when already authorized`() = runBlocking {
+        val ctx = RuntimeEnvironment.getApplication()
+        val probeCalls = AtomicInteger(0)
+        RootCaptureAccess.accessProbe = {
+            probeCalls.incrementAndGet()
+            true
+        }
+
+        // 1. 未授权时执行轻量探测并发布授权态
+        assertFalse(RootCaptureAccess.isAuthorized)
+        assertTrue(RootCaptureAccess.probeIfNotAuthorized())
+        assertTrue(RootCaptureAccess.isAuthorized)
+        assertEquals(1, probeCalls.get())
+
+        // 2. 已授权时再次调用不得重复执行 su，也不得推进 generation 导致运行中后端失效
+        val activeBackend = RootCaptureBackend(ctx, sdkIntProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE })
+        try {
+            assertTrue(activeBackend.isReady)
+            assertTrue(RootCaptureAccess.probeIfNotAuthorized())
+            assertEquals("已授权时不应再次调用 su 探测", 1, probeCalls.get())
+            assertTrue("已授权时探活不得使运行中主后端失活", activeBackend.isReady)
+        } finally {
+            activeBackend.releaseAll()
+        }
+
+        // 3. 超时后安全返回 false 且不发布授权态
+        val entered = CountDownLatch(1)
+        RootCaptureAccess.accessProbe = {
+            entered.countDown()
+            CountDownLatch(1).await(5, TimeUnit.SECONDS)
+        }
+        assertFalse(RootCaptureAccess.probeIfNotAuthorized(timeoutMs = 120L))
+        assertTrue(entered.await(2, TimeUnit.SECONDS))
+        assertFalse(RootCaptureAccess.isAuthorized)
+    }
 }

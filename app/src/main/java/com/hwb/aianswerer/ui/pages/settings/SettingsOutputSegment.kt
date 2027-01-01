@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.ui.pages.settings
 
+import android.os.Build
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,13 +25,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.overlay.AntiScreenshotHelper
+import com.hwb.aianswerer.overlay.StealthSelfTestCache
+import com.hwb.aianswerer.overlay.StealthVerdict
+import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SheetDialog
 import com.hwb.aianswerer.ui.components.V19ToggleChip
@@ -41,6 +47,64 @@ import com.hwb.aianswerer.ui.pages.Sep
 import com.hwb.aianswerer.ui.pages.SheetChoiceRow
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.Th
+
+internal data class StealthSettingsBadge(
+    val text: String,
+    val tone: BadgeTone,
+    val hint: String? = null
+)
+
+internal fun resolveStealthSettingsBadge(
+    sdkInt: Int,
+    currentOsFingerprint: String,
+    cache: StealthSelfTestCache?
+): StealthSettingsBadge {
+    if (sdkInt < Build.VERSION_CODES.S) {
+        return StealthSettingsBadge(
+            text = "本机策略：黑块隐身",
+            tone = BadgeTone.OK,
+            hint = "Android 10–11 使用 FLAG_SECURE 遮黑保护"
+        )
+    }
+    val validCache = cache?.takeIf { it.isValidFor(currentOsFingerprint, sdkInt) }
+        ?: return StealthSettingsBadge(
+            text = "未实测",
+            tone = BadgeTone.NEUTRAL,
+            hint = "可在首页「可用性自检」实测本机效果"
+        )
+    val channelNote = "实测通道：${validCache.channel.displayLabel}"
+    return when (validCache.verdict) {
+        StealthVerdict.OMITTED_NO_BLACK_BOX -> StealthSettingsBadge(
+            text = "本机实测：完全隐身",
+            tone = BadgeTone.OK,
+            hint = channelNote
+        )
+
+        StealthVerdict.MASKED_BLACK_BOX -> StealthSettingsBadge(
+            text = "本机实测：黑块隐身",
+            tone = BadgeTone.WARN,
+            hint = channelNote
+        )
+
+        StealthVerdict.API_UNSUPPORTED -> StealthSettingsBadge(
+            text = "本机实测：仅黑块隐身",
+            tone = BadgeTone.WARN,
+            hint = "系统不支持无痕隐藏，由 FLAG_SECURE 遮黑"
+        )
+
+        StealthVerdict.EXPOSED_VISIBLE -> StealthSettingsBadge(
+            text = "可能被截到",
+            tone = BadgeTone.ERR,
+            hint = "$channelNote · 建议检查系统或通道限制"
+        )
+
+        StealthVerdict.INCONCLUSIVE -> StealthSettingsBadge(
+            text = "实测未完成",
+            tone = BadgeTone.WARN,
+            hint = "可在首页「可用性自检」重新实测"
+        )
+    }
+}
 
 private val OUTPUT_LANGUAGES = listOf(
     "中文", "English", "Français", "Deutsch", "Español", "Português",
@@ -66,6 +130,7 @@ internal fun SettingsOutputSegment(
     var visionEnabled by remember { mutableStateOf(if (isPreview) true else AppConfig.isVisionEnabled()) }
     var autoCopy by remember { mutableStateOf(if (isPreview) true else AppConfig.getAutoCopy()) }
     var stealthMode by remember { mutableStateOf(if (isPreview) true else AppConfig.isStealthModeEnabled()) }
+    var stealthSelfTestCache by remember { mutableStateOf(if (isPreview) null else AppConfig.getStealthSelfTestCache()) }
     var autoExpandAnswer by remember { mutableStateOf(if (isPreview) true else AppConfig.isAutoExpandAnswerEnabled()) }
     var showQuestion by remember { mutableStateOf(if (isPreview) true else AppConfig.getShowAnswerCardQuestion()) }
     var showOptions by remember { mutableStateOf(if (isPreview) true else AppConfig.getShowAnswerCardOptions()) }
@@ -91,6 +156,7 @@ internal fun SettingsOutputSegment(
         visionEnabled = AppConfig.isVisionEnabled()
         autoCopy = AppConfig.getAutoCopy()
         stealthMode = AppConfig.isStealthModeEnabled()
+        stealthSelfTestCache = AppConfig.getStealthSelfTestCache()
         autoExpandAnswer = AppConfig.isAutoExpandAnswerEnabled()
         showQuestion = AppConfig.getShowAnswerCardQuestion()
         showOptions = AppConfig.getShowAnswerCardOptions()
@@ -185,7 +251,7 @@ internal fun SettingsOutputSegment(
             )
             Sep(t)
             val stealthDesc = if (isPreview || AntiScreenshotHelper.isSupported()) {
-                "保护悬浮窗并隐藏通知内容。Android 12+ 会尝试从截屏和录屏中省略悬浮窗，部分设备可能显示黑块"
+                "保护悬浮窗并隐藏通知内容。Android 12+ 会尝试实现完全隐身（无黑块），部分设备回退为黑块隐身"
             } else {
                 "隐藏悬浮窗和通知内容"
             }
@@ -199,6 +265,31 @@ internal fun SettingsOutputSegment(
                     writeOutputConfig { AppConfig.saveStealthMode(it) }
                 }
             )
+            if (stealthMode) {
+                val badge = resolveStealthSettingsBadge(
+                    sdkInt = if (isPreview) Build.VERSION_CODES.UPSIDE_DOWN_CAKE else Build.VERSION.SDK_INT,
+                    currentOsFingerprint = if (isPreview) "" else Build.VERSION.INCREMENTAL.orEmpty(),
+                    cache = stealthSelfTestCache
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    V19MicroBadge(text = badge.text, t = t, tone = badge.tone)
+                    if (!badge.hint.isNullOrBlank()) {
+                        Text(
+                            text = badge.hint,
+                            style = DW.LabelSmall.copy(color = t.osv, fontSize = 10.5.sp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
 
         V19Card(t = t, modifier = Modifier.tabEntrance(3).subTabEntrance(1)) {

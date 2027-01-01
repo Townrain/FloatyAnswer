@@ -9,12 +9,18 @@ import com.hwb.aianswerer.api.diagnostics.ExtensionAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.LocalBankAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.ModelAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.PermissionAvailabilityChecker
+import com.hwb.aianswerer.api.diagnostics.StealthProtectionAvailabilityChecker
 import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpToolDefinition
 import com.hwb.aianswerer.mcp.McpTransport
+import com.hwb.aianswerer.overlay.StealthProbeChannel
+import com.hwb.aianswerer.overlay.StealthSelfTestCache
+import com.hwb.aianswerer.overlay.StealthVerdict
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.ResolvedModelRoute
+import com.hwb.aianswerer.ui.components.BadgeTone
+import com.hwb.aianswerer.ui.pages.settings.resolveStealthSettingsBadge
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -532,5 +538,282 @@ class AvailabilityDiagnosticsTest {
         assertEquals(AvailabilityStatus.SKIPPED, offlineWithCloudConfigured.items.first { it.id == AvailabilityCheckId.WEB_SEARCH }.status)
         assertEquals(AvailabilityStatus.SKIPPED, offlineWithCloudConfigured.items.first { it.id == AvailabilityCheckId.MCP }.status)
         assertEquals(AvailabilityStatus.OK, offlineWithCloudConfigured.items.first { it.id == AvailabilityCheckId.LOCAL_BANK }.status)
+    }
+
+    @Test
+    fun `stealth protection checker covers all statuses, verdicts, and OS invalidation`() {
+        val fp = "20260101.001"
+        fun cache(
+            verdict: StealthVerdict,
+            channel: StealthProbeChannel = StealthProbeChannel.MEDIA_PROJECTION,
+            osFingerprint: String = fp,
+            sdkInt: Int = 34,
+            reason: String? = null
+        ) = StealthSelfTestCache(
+            verdict = verdict,
+            channel = channel,
+            osFingerprint = osFingerprint,
+            sdkInt = sdkInt,
+            testedAtMs = 1_700_000_000_000L,
+            detailReason = reason
+        )
+
+        // 1. Stealth OFF -> SKIPPED
+        val off = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = false,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = null
+        )
+        assertEquals(AvailabilityCheckId.STEALTH_PROTECTION, off.id)
+        assertEquals(AvailabilityStatus.SKIPPED, off.status)
+        assertEquals("未开启", off.badgeText)
+        assertEquals(AvailabilityRemediation.NONE, off.remediation)
+
+        // 2. API < 31 -> OK (FLAG_SECURE black box)
+        val legacy = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 30,
+            overlayGranted = false,
+            currentOsFingerprint = fp,
+            cache = null
+        )
+        assertEquals(AvailabilityStatus.OK, legacy.status)
+        assertEquals("黑块隐身", legacy.badgeText)
+        assertEquals(AvailabilityRemediation.NONE, legacy.remediation)
+
+        // 3. API >= 31 without overlay permission -> MISSING + PERMISSIONS
+        val noOverlay = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = false,
+            currentOsFingerprint = fp,
+            cache = cache(StealthVerdict.OMITTED_NO_BLACK_BOX)
+        )
+        assertEquals(AvailabilityStatus.MISSING, noOverlay.status)
+        assertEquals("缺悬浮窗权限", noOverlay.badgeText)
+        assertEquals(AvailabilityRemediation.PERMISSIONS, noOverlay.remediation)
+
+        // 4. API >= 31 untested -> MISSING + STEALTH_SELF_TEST
+        val untested = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = null
+        )
+        assertEquals(AvailabilityStatus.MISSING, untested.status)
+        assertEquals("待实测", untested.badgeText)
+        assertEquals(AvailabilityRemediation.STEALTH_SELF_TEST, untested.remediation)
+
+        // 5. OMITTED_NO_BLACK_BOX -> OK with retest remediation
+        val omitted = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = cache(StealthVerdict.OMITTED_NO_BLACK_BOX, StealthProbeChannel.MEDIA_PROJECTION)
+        )
+        assertEquals(AvailabilityStatus.OK, omitted.status)
+        assertEquals("完全隐身", omitted.badgeText)
+        assertTrue(omitted.detail.contains("MediaProjection"))
+        assertEquals(AvailabilityRemediation.STEALTH_SELF_TEST, omitted.remediation)
+
+        val omittedShizuku = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = cache(StealthVerdict.OMITTED_NO_BLACK_BOX, StealthProbeChannel.SHIZUKU)
+        )
+        assertEquals(AvailabilityStatus.OK, omittedShizuku.status)
+        assertTrue(omittedShizuku.detail.contains("Shizuku"))
+        assertTrue(omittedShizuku.detail.contains("差异"))
+
+        // 6. MASKED_BLACK_BOX -> MISSING (yellow warning, not FAILED)
+        val masked = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = cache(StealthVerdict.MASKED_BLACK_BOX)
+        )
+        assertEquals(AvailabilityStatus.MISSING, masked.status)
+        assertEquals("黑块隐身", masked.badgeText)
+        assertEquals(AvailabilityRemediation.STEALTH_SELF_TEST, masked.remediation)
+
+        // 7. EXPOSED_VISIBLE -> FAILED (red error)
+        val exposed = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = cache(StealthVerdict.EXPOSED_VISIBLE, StealthProbeChannel.ROOT)
+        )
+        assertEquals(AvailabilityStatus.FAILED, exposed.status)
+        assertEquals("可能被截到", exposed.badgeText)
+        assertTrue(exposed.detail.contains("Root"))
+        assertEquals(AvailabilityRemediation.STEALTH_SELF_TEST, exposed.remediation)
+
+        // 8. API_UNSUPPORTED -> MISSING with failure reason
+        val apiUnsupported = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = cache(StealthVerdict.API_UNSUPPORTED, reason = "NoSuchMethodException")
+        )
+        assertEquals(AvailabilityStatus.MISSING, apiUnsupported.status)
+        assertEquals("仅黑块隐身", apiUnsupported.badgeText)
+        assertTrue(apiUnsupported.detail.contains("NoSuchMethodException"))
+
+        // 9. INCONCLUSIVE -> MISSING ("实测未完成")
+        val inconclusive = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = cache(StealthVerdict.INCONCLUSIVE, reason = "实测超时")
+        )
+        assertEquals(AvailabilityStatus.MISSING, inconclusive.status)
+        assertEquals("实测未完成", inconclusive.badgeText)
+        assertTrue(inconclusive.detail.contains("实测超时"))
+
+        // 10. OS INCREMENTAL or SDK change invalidates cache back to "待实测"
+        val afterOta = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = "20260201.002",
+            cache = cache(StealthVerdict.OMITTED_NO_BLACK_BOX)
+        )
+        assertEquals(AvailabilityStatus.MISSING, afterOta.status)
+        assertEquals("待实测", afterOta.badgeText)
+
+        val afterSdkUpgrade = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 35,
+            overlayGranted = true,
+            currentOsFingerprint = fp,
+            cache = cache(StealthVerdict.OMITTED_NO_BLACK_BOX, sdkInt = 34)
+        )
+        assertEquals(AvailabilityStatus.MISSING, afterSdkUpgrade.status)
+        assertEquals("待实测", afterSdkUpgrade.badgeText)
+    }
+
+    @Test
+    fun `coordinator integrates stealth check after environment without skewing health for SKIPPED or legacy API`() = runBlocking {
+        // 1. Stealth OFF (SKIPPED) -> report remains allHealthy
+        val offReport = AvailabilityCheckCoordinator.runFullCheck(
+            snapshot = baseSnapshot().copy(
+                stealthModeEnabled = false,
+                sdkInt = 34,
+                overlayGranted = true,
+                currentOsFingerprint = "fp1"
+            ),
+            probeModel = { Result.success(50L) }
+        )
+        assertTrue(offReport.allHealthy)
+        assertEquals(AvailabilityCheckId.ENVIRONMENT, offReport.items[0].id)
+        assertEquals(AvailabilityCheckId.STEALTH_PROTECTION, offReport.items[1].id)
+        assertEquals(AvailabilityStatus.SKIPPED, offReport.items[1].status)
+
+        // 2. API < 31 with stealth ON -> OK, allHealthy remains true
+        val legacyReport = AvailabilityCheckCoordinator.runFullCheck(
+            snapshot = baseSnapshot().copy(
+                stealthModeEnabled = true,
+                sdkInt = 30,
+                overlayGranted = true,
+                currentOsFingerprint = "fp1"
+            ),
+            probeModel = { Result.success(50L) }
+        )
+        assertTrue(legacyReport.allHealthy)
+        assertEquals(AvailabilityStatus.OK, legacyReport.items[1].status)
+
+        // 3. API 34 with MASKED_BLACK_BOX -> missingCount=1, failedCount=0, allHealthy=false
+        val maskedReport = AvailabilityCheckCoordinator.runFullCheck(
+            snapshot = baseSnapshot().copy(
+                stealthModeEnabled = true,
+                sdkInt = 34,
+                overlayGranted = true,
+                currentOsFingerprint = "fp1",
+                stealthSelfTestCache = StealthSelfTestCache(
+                    verdict = StealthVerdict.MASKED_BLACK_BOX,
+                    channel = StealthProbeChannel.MEDIA_PROJECTION,
+                    osFingerprint = "fp1",
+                    sdkInt = 34,
+                    testedAtMs = 1L
+                )
+            ),
+            probeModel = { Result.success(50L) }
+        )
+        assertFalse(maskedReport.allHealthy)
+        assertEquals(1, maskedReport.missingCount)
+        assertEquals(0, maskedReport.failedCount)
+
+        // 4. In-place replacement updates only STEALTH_PROTECTION item
+        val updatedOmitted = StealthProtectionAvailabilityChecker.check(
+            stealthModeEnabled = true,
+            sdkInt = 34,
+            overlayGranted = true,
+            currentOsFingerprint = "fp1",
+            cache = StealthSelfTestCache(
+                verdict = StealthVerdict.OMITTED_NO_BLACK_BOX,
+                channel = StealthProbeChannel.MEDIA_PROJECTION,
+                osFingerprint = "fp1",
+                sdkInt = 34,
+                testedAtMs = 2L
+            )
+        )
+        val patched = maskedReport.copy(
+            items = StealthProtectionAvailabilityChecker.replaceInItems(maskedReport.items, updatedOmitted)
+        )
+        assertTrue(patched.allHealthy)
+        assertEquals(maskedReport.items.size, patched.items.size)
+        assertEquals("完全隐身", patched.items[1].badgeText)
+    }
+
+    @Test
+    fun `settings stealth badge reflects legacy API, cache verdicts, and OS invalidation`() {
+        val legacy = resolveStealthSettingsBadge(sdkInt = 30, currentOsFingerprint = "fp", cache = null)
+        assertEquals(BadgeTone.OK, legacy.tone)
+
+        val untested = resolveStealthSettingsBadge(sdkInt = 34, currentOsFingerprint = "fp", cache = null)
+        assertEquals("未实测", untested.text)
+        assertEquals(BadgeTone.NEUTRAL, untested.tone)
+
+        val omitted = resolveStealthSettingsBadge(
+            sdkInt = 34,
+            currentOsFingerprint = "fp",
+            cache = StealthSelfTestCache(StealthVerdict.OMITTED_NO_BLACK_BOX, StealthProbeChannel.MEDIA_PROJECTION, "fp", 34, 1L)
+        )
+        assertEquals("本机实测：完全隐身", omitted.text)
+        assertEquals(BadgeTone.OK, omitted.tone)
+
+        val masked = resolveStealthSettingsBadge(
+            sdkInt = 34,
+            currentOsFingerprint = "fp",
+            cache = StealthSelfTestCache(StealthVerdict.MASKED_BLACK_BOX, StealthProbeChannel.SHIZUKU, "fp", 34, 1L)
+        )
+        assertEquals("本机实测：黑块隐身", masked.text)
+        assertEquals(BadgeTone.WARN, masked.tone)
+
+        val exposed = resolveStealthSettingsBadge(
+            sdkInt = 34,
+            currentOsFingerprint = "fp",
+            cache = StealthSelfTestCache(StealthVerdict.EXPOSED_VISIBLE, StealthProbeChannel.ROOT, "fp", 34, 1L)
+        )
+        assertEquals("可能被截到", exposed.text)
+        assertEquals(BadgeTone.ERR, exposed.tone)
+
+        val stale = resolveStealthSettingsBadge(
+            sdkInt = 34,
+            currentOsFingerprint = "fp-new",
+            cache = StealthSelfTestCache(StealthVerdict.OMITTED_NO_BLACK_BOX, StealthProbeChannel.MEDIA_PROJECTION, "fp-old", 34, 1L)
+        )
+        assertEquals("未实测", stale.text)
+        assertEquals(BadgeTone.NEUTRAL, stale.tone)
     }
 }

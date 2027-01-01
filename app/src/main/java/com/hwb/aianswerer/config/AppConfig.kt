@@ -1,6 +1,7 @@
 package com.hwb.aianswerer.config
 
 import android.content.Context
+import com.hwb.aianswerer.overlay.StealthSelfTestCache
 import com.hwb.aianswerer.providers.ResolvedModelRoute
 import java.util.concurrent.atomic.AtomicLong
 
@@ -153,6 +154,8 @@ object AppConfig {
     fun getShowAnswerCardOptions(): Boolean = CaptureConfig.getShowAnswerCardOptions()
     fun saveStealthMode(enabled: Boolean) = write { UIConfig.saveStealthMode(enabled) }
     fun isStealthModeEnabled(): Boolean = UIConfig.isStealthModeEnabled()
+    fun saveStealthSelfTestCache(cache: StealthSelfTestCache?) = write { UIConfig.saveStealthSelfTestCache(cache) }
+    fun getStealthSelfTestCache(): StealthSelfTestCache? = UIConfig.getStealthSelfTestCache()
     fun saveAutoExpandAnswer(enabled: Boolean) = write { UIConfig.saveAutoExpandAnswer(enabled) }
     fun isAutoExpandAnswerEnabled(): Boolean = UIConfig.isAutoExpandAnswerEnabled()
 

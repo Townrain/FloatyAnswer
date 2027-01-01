@@ -3,6 +3,8 @@ package com.hwb.aianswerer
 import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -128,6 +130,7 @@ class MainActivity : BaseActivity() {
     private var modeSyncVersion by mutableIntStateOf(0)
     private var screenCaptureResultCode: Int? = null
     private var screenCaptureData: Intent? = null
+    private var pendingStealthProjectionCallback: ((Int, Intent?) -> Unit)? = null
     private var rootAuthJob: Job? = null
     private var selectedQuestionTypes by mutableStateOf<Set<String>>(emptySet())
     private var cropMode by mutableStateOf(AppConfig.CROP_MODE_FULL)
@@ -166,6 +169,14 @@ class MainActivity : BaseActivity() {
         } else {
             Toast.makeText(this, getString(R.string.toast_permission_capture_required), Toast.LENGTH_LONG).show()
         }
+    }
+
+    private val stealthProbeCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = pendingStealthProjectionCallback
+        pendingStealthProjectionCallback = null
+        callback?.invoke(result.resultCode, result.data)
     }
 
     private val notificationPermissionLauncher = registerForActivityResult(
@@ -361,7 +372,8 @@ class MainActivity : BaseActivity() {
                                     onNavigateTab = { onAppTabSelected(it) },
                                     bottomInset = bottomInset,
                                     modeSyncVersion = modeSyncVersion,
-                                    onLeaveRootMode = ::cancelRootAuthorization
+                                    onLeaveRootMode = ::cancelRootAuthorization,
+                                    onRequestStealthMediaProjection = ::requestStealthProbeMediaProjection
                                 )
                                 AppTab.MODELS -> ModelsTabPage(
                                     t = pageT,
@@ -612,6 +624,32 @@ class MainActivity : BaseActivity() {
     private fun requestScreenCapturePermission() {
         val screenCaptureManager = ScreenCaptureManager(this)
         screenCaptureLauncher.launch(screenCaptureManager.createScreenCaptureIntent())
+    }
+
+    /** 单次防截屏实测专用 MediaProjection 授权（Android 14+ 锁定整屏捕获，避免单应用模式漏测悬浮层）。 */
+    private fun requestStealthProbeMediaProjection(onResult: (Int, Intent?) -> Unit) {
+        pendingStealthProjectionCallback?.invoke(RESULT_CANCELED, null)
+        pendingStealthProjectionCallback = onResult
+        try {
+            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                projectionManager.createScreenCaptureIntent(
+                    MediaProjectionConfig.createConfigForDefaultDisplay()
+                )
+            } else {
+                projectionManager.createScreenCaptureIntent()
+            }
+            stealthProbeCaptureLauncher.launch(intent)
+        } catch (e: Exception) {
+            AppLog.e("MainActivity", "Failed to launch stealth MediaProjection consent", e)
+            pendingStealthProjectionCallback = null
+            onResult(RESULT_CANCELED, null)
+        }
+    }
+
+    override fun onDestroy() {
+        pendingStealthProjectionCallback = null
+        super.onDestroy()
     }
 
     private fun startAnswerMode(channel: CaptureChannel = CaptureChannel.STANDARD) {

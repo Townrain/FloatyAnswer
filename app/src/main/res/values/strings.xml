@@ -485,4 +485,11 @@
     <string name="home_root_pipeline_vlm_hint">Root 截图将直接交由 VLM 视觉模型识别，失败时自动降级至本地 OCR。</string>
     <string name="home_root_pipeline_ocr_hint">Root 截图将交由本地 OCR 提取文字后再作答。</string>
     <string name="float_toggle_vlm_capture_unauthorized">当前会话未授权截图，请返回主页重新进入答题模式</string>
+
+    <!-- 悬浮窗隐身防截屏实测 -->
+    <string name="stealth_probe_notification_content">正在执行防截屏隐身实测…</string>
+    <string name="stealth_self_test_title">防截屏隐身实测</string>
+    <string name="stealth_self_test_running_channel">正在通过 %1$s 实测本机防截屏效果…</string>
+    <string name="stealth_self_test_cancelled">已取消防截屏实测</string>
+    <string name="stealth_self_test_overlay_required">需要开启悬浮窗权限才能实测防截屏效果</string>
 </resources>

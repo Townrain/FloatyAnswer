@@ -1,6 +1,8 @@
 package com.hwb.aianswerer.ui.pages
 
 import android.Manifest
+import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
@@ -53,13 +55,16 @@ import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.hwb.aianswerer.FloatingWindowService
 import com.hwb.aianswerer.R
 import com.hwb.aianswerer.ScreenReaderService
 import com.hwb.aianswerer.api.diagnostics.AvailabilityCheckCoordinator
 import com.hwb.aianswerer.api.diagnostics.AvailabilityRemediation
 import com.hwb.aianswerer.api.diagnostics.AvailabilitySnapshotCollector
+import com.hwb.aianswerer.api.diagnostics.StealthProtectionAvailabilityChecker
 import com.hwb.aianswerer.api.search.WebSearchSelection
 import com.hwb.aianswerer.bank.BankRepository
+import com.hwb.aianswerer.capture.root.RootCaptureAccess
 import com.hwb.aianswerer.capture.shizuku.ShizukuManager
 import com.hwb.aianswerer.capture.shizuku.ShizukuStatus
 import com.hwb.aianswerer.config.AppConfig
@@ -68,6 +73,8 @@ import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.config.ConfigRevision
 import com.hwb.aianswerer.models.ModelCapabilityChecker
+import com.hwb.aianswerer.overlay.StealthProbeChannel
+import com.hwb.aianswerer.overlay.StealthSelfTestCache
 import com.hwb.aianswerer.providers.LocalProviderConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.ProviderConfigResolver
@@ -76,6 +83,8 @@ import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.HomeBrandTitle
 import com.hwb.aianswerer.ui.components.hairlineBorder
 import com.hwb.aianswerer.ui.components.subtleSurface
+import com.hwb.aianswerer.ui.dialogs.StealthSelfTestDialog
+import com.hwb.aianswerer.ui.dialogs.StealthSelfTestRequest
 import com.hwb.aianswerer.ui.navigation.AppTab
 import com.hwb.aianswerer.ui.navigation.CollapsingTopAppBar
 import com.hwb.aianswerer.ui.navigation.CollapsingTopBarState
@@ -128,7 +137,8 @@ internal fun HomePage(
     onNavigateTab: (AppTab) -> Unit = {},
     bottomInset: Dp = 0.dp,
     modeSyncVersion: Int = 0,
-    onLeaveRootMode: () -> Unit = {}
+    onLeaveRootMode: () -> Unit = {},
+    onRequestStealthMediaProjection: ((Int, Intent?) -> Unit) -> Unit = { cb -> cb(Activity.RESULT_CANCELED, null) }
 ) {
     val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
@@ -142,6 +152,7 @@ internal fun HomePage(
     val checkScope = rememberCoroutineScope()
     var availabilityTesting by remember { mutableStateOf(false) }
     var checkedAvailability by remember { mutableStateOf<CheckedHomeAvailability?>(null) }
+    var activeStealthTestRequest by remember { mutableStateOf<StealthSelfTestRequest?>(null) }
 
     val scrollState = rememberScrollState()
     val topBarState = rememberCollapsingTopBarState(scrollState, estimatedLargeTitleHeight = 56.dp)
@@ -546,12 +557,30 @@ internal fun HomePage(
                         val testedVersion = HomeAvailabilityVersion(
                             ConfigRevision.current, currentReadiness
                         )
+                        val shouldProbeRoot = channel == CaptureChannel.ROOT && rootSupportedOnDevice
                         checkScope.launch {
                             try {
+                                val rootGranted = if (shouldProbeRoot) {
+                                    RootCaptureAccess.probeIfNotAuthorized {
+                                        AppConfig.isRootCaptureModeEnabled()
+                                    }
+                                } else {
+                                    false
+                                }
+                                val effectiveMissingTitles = if (shouldProbeRoot && !rootGranted) {
+                                    missingTitles + "Root 权限（未授权）"
+                                } else {
+                                    missingTitles
+                                }
+                                val effectiveReadyCount = currentReadiness.readyCount +
+                                    if (shouldProbeRoot && rootGranted) 1 else 0
+                                val effectiveTotalCount = currentReadiness.totalCount +
+                                    if (shouldProbeRoot) 1 else 0
                                 val snapshot = AvailabilitySnapshotCollector.collect(
-                                    missingPermissionTitles = missingTitles,
-                                    readyPermissionCount = currentReadiness.readyCount,
-                                    totalPermissionCount = currentReadiness.totalCount
+                                    missingPermissionTitles = effectiveMissingTitles,
+                                    readyPermissionCount = effectiveReadyCount,
+                                    totalPermissionCount = effectiveTotalCount,
+                                    overlayGranted = overlayGranted
                                 )
                                 checkedAvailability = CheckedHomeAvailability(
                                     AvailabilityCheckCoordinator.runFullCheck(snapshot), testedVersion
@@ -577,6 +606,63 @@ internal fun HomePage(
                                     handleReadinessItemAction(context, firstActionable.id, shizukuStatus)
                                 } else {
                                     permissionExpandSignal++
+                                }
+                            }
+                            AvailabilityRemediation.STEALTH_SELF_TEST -> {
+                                if (isPreview || activeStealthTestRequest != null) return@HomeAvailabilityCheckCard
+                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@HomeAvailabilityCheckCard
+                                val canDraw = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(false)
+                                overlayGranted = canDraw
+                                if (!canDraw) {
+                                    Toast.makeText(
+                                        context,
+                                        R.string.stealth_self_test_overlay_required,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    handleReadinessItemAction(context, ReadinessItemId.OVERLAY, shizukuStatus)
+                                    return@HomeAvailabilityCheckCard
+                                }
+                                val currentChannel = AppConfig.getCaptureChannel()
+                                when {
+                                    currentChannel == CaptureChannel.SHIZUKU &&
+                                        ShizukuManager.getStatus(context) == ShizukuStatus.READY -> {
+                                        activeStealthTestRequest = StealthSelfTestRequest(
+                                            channel = StealthProbeChannel.SHIZUKU
+                                        )
+                                    }
+
+                                    currentChannel == CaptureChannel.ROOT &&
+                                        RootCaptureAccess.isAuthorized -> {
+                                        activeStealthTestRequest = StealthSelfTestRequest(
+                                            channel = StealthProbeChannel.ROOT
+                                        )
+                                    }
+
+                                    FloatingWindowService.isRunning &&
+                                        FloatingWindowService.isScreenCaptureAuthorized -> {
+                                        activeStealthTestRequest = StealthSelfTestRequest(
+                                            channel = StealthProbeChannel.MEDIA_PROJECTION,
+                                            useActiveServiceProjection = true
+                                        )
+                                    }
+
+                                    else -> {
+                                        onRequestStealthMediaProjection { resultCode, data ->
+                                            if (resultCode == Activity.RESULT_OK && data != null) {
+                                                activeStealthTestRequest = StealthSelfTestRequest(
+                                                    channel = StealthProbeChannel.MEDIA_PROJECTION,
+                                                    mediaProjectionResultCode = resultCode,
+                                                    mediaProjectionData = data
+                                                )
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    R.string.stealth_self_test_cancelled,
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
                                 }
                             }
                             AvailabilityRemediation.NONE -> Unit
@@ -658,6 +744,56 @@ internal fun HomePage(
             },
             onDismiss = { activeSheet = null }
         )
+
+        // ── Stealth Protection Self-Test Dialog ──
+        activeStealthTestRequest?.let { request ->
+            StealthSelfTestDialog(
+                t = t,
+                request = request,
+                onCompleted = { probeResult ->
+                    activeStealthTestRequest = null
+                    val osFingerprint = Build.VERSION.INCREMENTAL.orEmpty()
+                    val sdkInt = Build.VERSION.SDK_INT
+                    val cache = StealthSelfTestCache(
+                        verdict = probeResult.verdict,
+                        channel = probeResult.channel,
+                        osFingerprint = osFingerprint,
+                        sdkInt = sdkInt,
+                        testedAtMs = System.currentTimeMillis(),
+                        detailReason = probeResult.detailReason
+                    )
+                    val wasStale = checkedAvailability?.isStale(
+                        HomeAvailabilityVersion(ConfigRevision.current, readiness)
+                    ) == true
+                    AppConfig.saveStealthSelfTestCache(cache)
+                    handledRevision.intValue = ConfigRevision.current
+
+                    val liveOverlay = runCatching { Settings.canDrawOverlays(context) }.getOrDefault(overlayGranted)
+                    overlayGranted = liveOverlay
+                    checkedAvailability?.let { existing ->
+                        val updatedItem = StealthProtectionAvailabilityChecker.check(
+                            stealthModeEnabled = AppConfig.isStealthModeEnabled(),
+                            sdkInt = sdkInt,
+                            overlayGranted = liveOverlay,
+                            currentOsFingerprint = osFingerprint,
+                            cache = cache
+                        )
+                        val updatedItems = StealthProtectionAvailabilityChecker.replaceInItems(
+                            existing.report.items,
+                            updatedItem
+                        )
+                        checkedAvailability = existing.copy(
+                            report = existing.report.copy(items = updatedItems),
+                            version = if (wasStale) {
+                                existing.version
+                            } else {
+                                existing.version.copy(configRevision = ConfigRevision.current)
+                            }
+                        )
+                    }
+                }
+            )
+        }
     }
 }
 

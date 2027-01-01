@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.api.diagnostics
 
+import android.os.Build
 import com.hwb.aianswerer.bank.BankRepository
 import com.hwb.aianswerer.bank.rag.LocalBankRagEngine
 import com.hwb.aianswerer.config.AppConfig
@@ -16,7 +17,10 @@ internal object AvailabilitySnapshotCollector {
     fun collect(
         missingPermissionTitles: List<String> = emptyList(),
         readyPermissionCount: Int = 0,
-        totalPermissionCount: Int = 0
+        totalPermissionCount: Int = 0,
+        overlayGranted: Boolean = true,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        currentOsFingerprint: String = Build.VERSION.INCREMENTAL.orEmpty()
     ): AvailabilitySnapshot {
         val enabledSearch = runCatching { WebSearchStorage.getEnabledProviders() }
             .getOrDefault(emptyList())
@@ -48,7 +52,12 @@ internal object AvailabilitySnapshotCollector {
             enabledBankCount = enabledBanks.size,
             enabledBankQuestionCount = enabledBanks.sumOf { it.questionCount },
             bankRagEnabled = bankRagEnabled,
-            bankRagTarget = bankRagTarget
+            bankRagTarget = bankRagTarget,
+            stealthModeEnabled = runCatching { AppConfig.isStealthModeEnabled() }.getOrDefault(false),
+            sdkInt = sdkInt,
+            overlayGranted = overlayGranted,
+            currentOsFingerprint = currentOsFingerprint,
+            stealthSelfTestCache = runCatching { AppConfig.getStealthSelfTestCache() }.getOrNull()
         )
     }
 }

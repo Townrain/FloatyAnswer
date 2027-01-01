@@ -102,8 +102,14 @@ object AntiScreenshotHelper {
 
     /** Returns `null` on success, or a short diagnostic reason on failure. */
     @SuppressLint("DiscouragedPrivateApi", "PrivateApi", "SoonBlockedPrivateApi", "BlockedPrivateApi")
-    private fun applyImmediateWithReason(view: View, skipScreenshot: Boolean): String? {
+    internal fun applyImmediateWithReason(
+        view: View,
+        skipScreenshot: Boolean,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): String? {
         immediateApplier?.let { return it.invoke(view, skipScreenshot) }
+        if (!isSupported(sdkInt)) return "Android 12+ required"
+        initialize(sdkInt)
         return try {
             val getVri = View::class.java.getDeclaredMethod("getViewRootImpl")
             getVri.isAccessible = true

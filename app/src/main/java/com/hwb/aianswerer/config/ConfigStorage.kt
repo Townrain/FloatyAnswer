@@ -52,6 +52,7 @@ internal object ConfigStorage {
     internal const val KEY_ROOT_CAPTURE_MODE = "root_capture_mode"
     internal const val KEY_SHIZUKU_FORCE_VISION = "shizuku_force_vision"
     internal const val KEY_STEALTH_MODE = "stealth_mode"
+    internal const val KEY_STEALTH_SELF_TEST_CACHE = "stealth_self_test_cache"
     internal const val KEY_AUTO_EXPAND_ANSWER = "auto_expand_answer"
     internal const val KEY_WEB_SEARCH_PROVIDER = "web_search_provider"
     internal const val KEY_OUTPUT_LANGUAGE = "output_language"

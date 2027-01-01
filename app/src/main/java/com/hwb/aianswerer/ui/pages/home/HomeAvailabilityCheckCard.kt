@@ -80,7 +80,7 @@ internal fun HomeAvailabilityCheckCard(
                     )
                     V19HelpHint(
                         title = "可用性检测",
-                        message = "一键并行检查运行权限、当前 LLM、视觉 VLM、默认搜索源和已启用扩展的可用状态。检测结果可帮助区分配置缺失与连接异常，并提供对应的修复入口。修改模型或扩展配置后可以重新测试刷新结果。",
+                        message = "一键并行检查运行权限、隐身防截屏状态、当前 LLM、视觉 VLM、默认搜索源和已启用扩展的可用状态。一键测试不弹系统录屏窗；开启隐身模式且为 Android 12+ 时，可点击「隐身防截屏」右侧按钮执行真帧实测。修改模型或扩展配置后可以重新测试刷新结果。",
                         t = t
                     )
                     val (badgeText, badgeTone) = when {
@@ -243,7 +243,7 @@ private fun AvailabilityResultRow(
                         lineHeight = 14.5.sp,
                         letterSpacing = 0.sp
                     ),
-                    maxLines = 2,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -281,5 +281,10 @@ private fun remediationButtonLabel(item: AvailabilityCheckItem): String? = when 
     AvailabilityRemediation.EXTENSION_CONFIG -> when (item.status) {
         AvailabilityStatus.FAILED -> "去检查"
         else -> "去配置"
+    }
+    AvailabilityRemediation.STEALTH_SELF_TEST -> when (item.badgeText) {
+        "待实测" -> "实测"
+        "实测未完成" -> "重试"
+        else -> "重测"
     }
 }

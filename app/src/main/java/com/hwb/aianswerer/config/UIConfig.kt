@@ -1,5 +1,7 @@
 package com.hwb.aianswerer.config
 
+import com.hwb.aianswerer.overlay.StealthSelfTestCache
+
 /**
  * UI / Theme / Language 配置
  */
@@ -129,6 +131,24 @@ internal object UIConfig {
 
     fun saveStealthMode(enabled: Boolean) {
         ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_STEALTH_MODE, enabled)
+    }
+
+    /** 读取首页/设置页共享的防截屏实测缓存。 */
+    fun getStealthSelfTestCache(): StealthSelfTestCache? = try {
+        val raw = ConfigStorage.requireMmkv().decodeString(ConfigStorage.KEY_STEALTH_SELF_TEST_CACHE, null)
+        StealthSelfTestCache.fromJson(raw)
+    } catch (_: IllegalStateException) {
+        null
+    }
+
+    /** 保存防截屏实测缓存（传 null 清除）。 */
+    fun saveStealthSelfTestCache(cache: StealthSelfTestCache?) {
+        val mmkv = ConfigStorage.requireMmkv()
+        if (cache == null) {
+            mmkv.removeValueForKey(ConfigStorage.KEY_STEALTH_SELF_TEST_CACHE)
+        } else {
+            mmkv.encode(ConfigStorage.KEY_STEALTH_SELF_TEST_CACHE, cache.toJson())
+        }
     }
 
     /** 答案到达后是否自动展开大卡片（关闭后默认仅显示收起态摘要，更安静） */

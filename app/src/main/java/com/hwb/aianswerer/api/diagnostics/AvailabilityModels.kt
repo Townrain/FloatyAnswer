@@ -2,11 +2,13 @@ package com.hwb.aianswerer.api.diagnostics
 
 import com.hwb.aianswerer.config.BankMode
 import com.hwb.aianswerer.mcp.McpServerConfig
+import com.hwb.aianswerer.overlay.StealthSelfTestCache
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.ResolvedModelRoute
 
 enum class AvailabilityCheckId {
     ENVIRONMENT,
+    STEALTH_PROTECTION,
     LLM,
     VLM,
     WEB_SEARCH,
@@ -28,7 +30,8 @@ enum class AvailabilityRemediation {
     NONE,
     PERMISSIONS,
     MODEL_CONFIG,
-    EXTENSION_CONFIG
+    EXTENSION_CONFIG,
+    STEALTH_SELF_TEST
 }
 
 data class AvailabilityCheckItem(
@@ -72,5 +75,10 @@ internal data class AvailabilitySnapshot(
     val enabledBankCount: Int = 0,
     val enabledBankQuestionCount: Int = 0,
     val bankRagEnabled: Boolean = false,
-    val bankRagTarget: ResolvedModelRoute? = null
+    val bankRagTarget: ResolvedModelRoute? = null,
+    val stealthModeEnabled: Boolean = false,
+    val sdkInt: Int = 0,
+    val overlayGranted: Boolean = true,
+    val currentOsFingerprint: String = "",
+    val stealthSelfTestCache: StealthSelfTestCache? = null
 )

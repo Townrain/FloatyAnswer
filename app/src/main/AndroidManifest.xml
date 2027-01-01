@@ -69,6 +69,13 @@
                 android:value="screenshot_capture_persistent" />
         </service>
 
+        <!-- 防截屏隐身实测临时服务（单次抓帧后立即释放并退出，与主悬浮窗服务解耦） -->
+        <service
+            android:name=".StealthProbeService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
         <!-- 无障碍屏幕读取服务 -->
         <service
             android:name=".ScreenReaderService"

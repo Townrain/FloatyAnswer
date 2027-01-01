@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -41,7 +42,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class RootCaptureBackend(
     private val context: Context,
-    private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT }
+    private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
+    private val revokeGrantOnRelease: Boolean = true
 ) : ScreenCaptureBackend {
 
     class ProtectedScreenException(message: String) : IllegalStateException(message)
@@ -139,7 +141,9 @@ class RootCaptureBackend(
             testHandleToStop = testSession
             testSession = null
         }
-        RootCaptureAccess.invalidateGrant(grant)
+        if (revokeGrantOnRelease) {
+            RootCaptureAccess.invalidateGrant(grant)
+        }
         if (sessionToStop == null && testHandleToStop == null) return
         cleanupExecutor.execute {
             runCatching { testHandleToStop?.stopAndClose() }
@@ -212,7 +216,7 @@ class RootCaptureBackend(
         val process = try {
             ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
         } catch (e: Exception) {
-            RootCaptureAccess.invalidateGrant(grant)
+            if (revokeGrantOnRelease) RootCaptureAccess.invalidateGrant(grant)
             throw IllegalStateException(
                 str(R.string.root_capture_launch_failed, "无法启动 Root 截屏服务") +
                     e.message?.takeIf { it.isNotBlank() }?.let { "：$it" }.orEmpty(),
@@ -228,7 +232,7 @@ class RootCaptureBackend(
                 ensurePreconditions()
                 if (!process.isAlive) {
                     val exitCode = runCatching { process.exitValue() }.getOrDefault(-1)
-                    if (exitCode != 0) RootCaptureAccess.invalidateGrant(grant)
+                    if (exitCode != 0 && revokeGrantOnRelease) RootCaptureAccess.invalidateGrant(grant)
                     val detail = outputBuffer.snapshot()
                     throw IllegalStateException(
                         str(R.string.root_capture_launch_failed, "无法启动 Root 截屏服务") +
@@ -519,6 +523,22 @@ object RootCaptureAccess {
     internal fun setAuthorizedForTest(granted: Boolean) {
         generation++
         authorized.value = granted
+    }
+
+    /**
+     * 轻量校验 Root 授权（供首页「一键测试」使用）：
+     * - 若当前已处于授权状态（例如答题模式运行中），直接返回 true 且不推进 generation，
+     *   避免破坏运行中 [RootCaptureBackend] 持有的授权句柄；
+     * - 否则在 [timeoutMs] 内执行一次可取消的 `su -c id -u` 探测，通过后即发布授权态。
+     */
+    suspend fun probeIfNotAuthorized(
+        timeoutMs: Long = 10_000L,
+        isCurrent: () -> Boolean = { true }
+    ): Boolean {
+        if (isAuthorized) return true
+        return withTimeoutOrNull(timeoutMs) {
+            checkAccessCancellable(isCurrent)
+        } ?: false
     }
 
     /**

@@ -15,12 +15,14 @@ object AvailabilityCheckCoordinator {
     suspend fun runCurrentCheck(
         missingPermissionTitles: List<String>,
         readyPermissionCount: Int,
-        totalPermissionCount: Int
+        totalPermissionCount: Int,
+        overlayGranted: Boolean = true
     ): AvailabilityReport {
         val snapshot = AvailabilitySnapshotCollector.collect(
             missingPermissionTitles = missingPermissionTitles,
             readyPermissionCount = readyPermissionCount,
-            totalPermissionCount = totalPermissionCount
+            totalPermissionCount = totalPermissionCount,
+            overlayGranted = overlayGranted
         )
         return runFullCheck(snapshot)
     }
@@ -34,6 +36,7 @@ object AvailabilityCheckCoordinator {
         probeBankRag: (suspend (ResolvedModelRoute) -> Result<Long>)? = null
     ): AvailabilityReport = coroutineScope {
         val envItem = PermissionAvailabilityChecker.check(snapshot)
+        val stealthItem = StealthProtectionAvailabilityChecker.check(snapshot)
         val llmSupportsTools = snapshot.llmTarget?.supportsTools == true
 
         val modelsDeferred = async {
@@ -53,6 +56,7 @@ object AvailabilityCheckCoordinator {
         AvailabilityReport(
             items = listOf(
                 envItem,
+                stealthItem,
                 modelBundle.llmItem,
                 modelBundle.vlmItem,
                 searchDeferred.await(),

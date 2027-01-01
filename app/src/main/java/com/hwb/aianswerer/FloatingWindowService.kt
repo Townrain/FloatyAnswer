@@ -110,6 +110,19 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         var isScreenCaptureAuthorized = false
             private set
 
+        @Volatile
+        private var activeInstance: FloatingWindowService? = null
+
+        /**
+         * 借用运行中主服务已授权的 MediaProjection 抓取单帧用于防截屏实测（不改动现有悬浮窗状态）。
+         */
+        internal suspend fun captureSingleFrameForSelfTest(): Bitmap? {
+            val service = activeInstance ?: return null
+            val mgr = service.screenCaptureManager ?: return null
+            if (!isRunning || !isScreenCaptureAuthorized || !mgr.isReady) return null
+            return mgr.captureScreen()
+        }
+
         const val ACTION_CROP_RESULT = "com.hwb.aianswerer.ACTION_CROP_RESULT"
         const val ACTION_STOP = "com.hwb.aianswerer.ACTION_STOP"
         const val EXTRA_IMAGE_PATH = "image_path"
@@ -211,6 +224,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         isRunning = true
         isScreenCaptureAuthorized = false
         windowState.destroyed = false
@@ -457,6 +471,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     override fun onDestroy() {
         windowState.destroyed = true
+        if (activeInstance === this) activeInstance = null
         isRunning = false
         isScreenCaptureAuthorized = false
         try {

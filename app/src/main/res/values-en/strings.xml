@@ -484,4 +484,11 @@ Try: check API config, restart app, or export logs</string>
     <string name="home_root_pipeline_vlm_hint">Root frames are sent directly to your VLM, falling back to local OCR on failure.</string>
     <string name="home_root_pipeline_ocr_hint">Root frames are processed with local OCR before querying the answer model.</string>
     <string name="float_toggle_vlm_capture_unauthorized">Screen capture is not authorized for this session. Return to Home and restart Answer Mode</string>
+
+    <!-- Overlay stealth protection self-test -->
+    <string name="stealth_probe_notification_content">Testing overlay screenshot protection…</string>
+    <string name="stealth_self_test_title">Stealth Protection Self-Test</string>
+    <string name="stealth_self_test_running_channel">Testing anti-screenshot protection via %1$s…</string>
+    <string name="stealth_self_test_cancelled">Stealth protection self-test cancelled</string>
+    <string name="stealth_self_test_overlay_required">Overlay permission is required to run the stealth self-test</string>
 </resources>
