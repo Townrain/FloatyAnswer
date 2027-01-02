@@ -63,10 +63,10 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /** 圆形波纹主题切换动画时长（ms） */
-internal const val THEME_REVEAL_DURATION_MS = 560
+internal const val THEME_REVEAL_DURATION_MS = 440
 
-/** 圆形波纹揭幕曲线：指尖起势干脆，扫向远角舒缓收尾 */
-internal val ThemeRevealEasing = CubicBezierEasing(0.22f, 0f, 0.16f, 1f)
+/** 圆形波纹揭幕曲线：指尖起势利落，快速掠过顶排卡片后舒缓收尾 */
+internal val ThemeRevealEasing = CubicBezierEasing(0.18f, 0f, 0.12f, 1f)
 
 private const val PIXEL_COPY_TIMEOUT_MS = 180L
 private const val REVEAL_FEATHER_DP = 10f

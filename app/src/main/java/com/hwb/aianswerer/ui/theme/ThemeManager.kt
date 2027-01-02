@@ -1,7 +1,7 @@
 package com.hwb.aianswerer.ui.theme
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -71,8 +71,9 @@ object ThemeManager {
     fun getAllThemes(): List<ThemePresets.ThemePresetSpec> =
         ThemePresets.BUILT_IN.values.toList()
 
-    /** 深浅色外观 / 主题预设切换时整套调色板的渐变时长（ease-in-out，与 demo 的 520ms 一致） */
-    const val THEME_TRANSITION_MS = 520
+    /** 深浅色外观 / 主题预设兜底渐变时长（280ms 快出缓收，快速掠过中间灰区，切暗/切亮更干脆） */
+    const val THEME_TRANSITION_MS = 280
+    private val ThemePaletteEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
     /**
      * 获取当前生效的 [Th] —— 实时响应深浅色外观与预设切换。
@@ -139,7 +140,7 @@ object ThemeManager {
                     .toInt().coerceAtLeast(1)
                 progress.animateTo(
                     targetValue = 1f,
-                    animationSpec = tween(durationMillis = remainingMs, easing = FastOutSlowInEasing)
+                    animationSpec = tween(durationMillis = remainingMs, easing = ThemePaletteEasing)
                 )
                 return@LaunchedEffect
             }
@@ -149,7 +150,7 @@ object ThemeManager {
             activeTo = target
             progress.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = THEME_TRANSITION_MS, easing = FastOutSlowInEasing)
+                animationSpec = tween(durationMillis = THEME_TRANSITION_MS, easing = ThemePaletteEasing)
             )
         }
 

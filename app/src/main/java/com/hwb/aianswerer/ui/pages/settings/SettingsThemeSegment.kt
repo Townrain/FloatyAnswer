@@ -108,18 +108,16 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sin
 
-private const val APPEARANCE_CARD_SWITCH_MS = 440
-private const val APPEARANCE_CARD_FADE_IN_MS = 340
-private const val APPEARANCE_CARD_EXIT_MS = 260
-private const val APPEARANCE_HEADER_ENTER_MS = 260
-private const val APPEARANCE_HEADER_ENTER_DELAY_MS = 90
-private const val APPEARANCE_HEADER_EXIT_MS = 120
-private const val PRESET_PREVIEW_MORPH_MS = 460
-private const val PRESET_PREVIEW_STAGGER_MS = 35
-private const val PRESET_PREVIEW_BREATH_DIP = 0.028f
-private const val SELECTION_FRAME_MAX_STRETCH = 0.06f
-private const val SELECTION_FRAME_STRETCH_KNEE = 6f
-private val ThemeCardTransitionEasing = CubicBezierEasing(0.22f, 0f, 0.14f, 1f)
+private const val APPEARANCE_CARD_SWITCH_MS = 340
+private const val APPEARANCE_CARD_FADE_IN_MS = 260
+private const val APPEARANCE_CARD_EXIT_MS = 190
+private const val APPEARANCE_HEADER_ENTER_MS = 220
+private const val APPEARANCE_HEADER_ENTER_DELAY_MS = 70
+private const val APPEARANCE_HEADER_EXIT_MS = 100
+private const val PRESET_PREVIEW_MORPH_MS = 260
+private const val PRESET_PREVIEW_STAGGER_MS = 20
+private const val PRESET_PREVIEW_BREATH_DIP = 0.020f
+private val ThemeCardTransitionEasing = CubicBezierEasing(0.2f, 0f, 0.1f, 1f)
 
 internal data class SelectionFrameRect(
     val left: Float,
@@ -128,12 +126,10 @@ internal data class SelectionFrameRect(
 
 /**
  * 计算滑动选中「框框」的水平几何：
- * - 静止时与目标卡片槽位像素级对齐
- * - 滑动途中随速度轻微弹性拉长（最多 +6%），落位时自然收束，且始终钳制在容器边界内
+ * 始终保持与单张卡片一致的净宽（不做拉宽变形），并严格钳制在容器边界内。
  */
 internal fun computeSelectionFrameRect(
     animatedIndex: Float,
-    velocitySlotsPerSec: Float,
     count: Int,
     totalWidth: Float,
     gapPx: Float,
@@ -144,28 +140,9 @@ internal fun computeSelectionFrameRect(
     val slotW = ((totalWidth - (count - 1) * safeGap) / count).coerceAtLeast(0f)
     val step = slotW + safeGap
     val visualIndex = if (isRtl) (count - 1) - animatedIndex else animatedIndex
-    val centerX = visualIndex * step + slotW * 0.5f
-    val speed = abs(velocitySlotsPerSec)
-    val stretchFactor = if (speed > 0.01f) {
-        SELECTION_FRAME_MAX_STRETCH * (speed / (speed + SELECTION_FRAME_STRETCH_KNEE))
-    } else {
-        0f
-    }
-    val frameW = (slotW * (1f + stretchFactor)).coerceAtMost(totalWidth)
-    val maxLeft = (totalWidth - frameW).coerceAtLeast(0f)
-    val left = (centerX - frameW * 0.5f).coerceIn(0f, maxLeft)
-    return SelectionFrameRect(left = left, width = frameW)
-}
-
-/** 选中「框框」移动活跃度（0 = 静止落位，1 = 滑动中），用于驱动滑行途中的柔和主色光晕 */
-internal fun selectionFrameTravelIntensity(
-    animatedIndex: Float,
-    targetIndex: Int,
-    velocitySlotsPerSec: Float
-): Float {
-    val fromDist = (abs(targetIndex.toFloat() - animatedIndex) / 0.35f).coerceIn(0f, 1f)
-    val fromVel = (abs(velocitySlotsPerSec) / 5f).coerceIn(0f, 1f)
-    return maxOf(fromDist, fromVel)
+    val maxLeft = (totalWidth - slotW).coerceAtLeast(0f)
+    val left = (visualIndex * step).coerceIn(0f, maxLeft)
+    return SelectionFrameRect(left = left, width = slotW)
 }
 
 /**
@@ -515,8 +492,8 @@ internal fun SettingsThemeSegment(
 }
 
 /**
- * 等宽卡片行 + 共享弹性滑动选中「框框」覆盖层：
- * 切换卡片时，2dp 主色高亮边框带轻微速度拉伸与柔和外晕，直接从旧卡片平滑滑移并弹落到新卡片上。
+ * 等宽卡片行 + 利落滑动选中「框框」覆盖层：
+ * 切换卡片时，单层 2dp 主色细框以紧致阻尼弹簧快速滑移落位，不做模糊外晕、遮罩和拉宽变形。
  */
 @Composable
 private fun SlidingSelectionFrameRow(
@@ -535,8 +512,8 @@ private fun SlidingSelectionFrameRow(
             animatedIndex.animateTo(
                 targetValue = safeTarget.toFloat(),
                 animationSpec = spring(
-                    dampingRatio = 0.74f,
-                    stiffness = 240f
+                    dampingRatio = 0.90f,
+                    stiffness = 620f
                 )
             )
         }
@@ -546,7 +523,6 @@ private fun SlidingSelectionFrameRow(
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val gapPx = with(density) { gap.toPx() }
     val strokePx = with(density) { 2.dp.toPx() }
-    val haloStrokePx = with(density) { 5.dp.toPx() }
     val cornerRadiusPx = with(density) { cornerRadius.toPx() }
 
     Box(modifier.fillMaxWidth()) {
@@ -556,11 +532,8 @@ private fun SlidingSelectionFrameRow(
         )
         Canvas(Modifier.matchParentSize()) {
             if (count <= 0 || size.width <= 0f || size.height <= 0f) return@Canvas
-            val cur = animatedIndex.value
-            val vel = animatedIndex.velocity
             val rect = computeSelectionFrameRect(
-                animatedIndex = cur,
-                velocitySlotsPerSec = vel,
+                animatedIndex = animatedIndex.value,
                 count = count,
                 totalWidth = size.width,
                 gapPx = gapPx,
@@ -568,32 +541,12 @@ private fun SlidingSelectionFrameRow(
             )
             if (rect.width <= strokePx || size.height <= strokePx) return@Canvas
 
-            val travel = selectionFrameTravelIntensity(cur, safeTarget, vel)
             val inset = strokePx * 0.5f
             val innerCorner = (cornerRadiusPx - inset).coerceAtLeast(0f)
-            val frameTopLeft = Offset(rect.left + inset, inset)
-            val frameSize = Size(rect.width - strokePx, size.height - strokePx)
-
-            // 滑行途中在框框周围补一层柔和主色微光与极淡内洗色，静止落位时自然消散为利落 2dp 边框
-            if (travel > 0.01f) {
-                drawRoundRect(
-                    color = hostTheme.p.copy(alpha = 0.07f * travel),
-                    topLeft = frameTopLeft,
-                    size = frameSize,
-                    cornerRadius = CornerRadius(innerCorner)
-                )
-                drawRoundRect(
-                    color = hostTheme.p.copy(alpha = 0.22f * travel),
-                    topLeft = frameTopLeft,
-                    size = frameSize,
-                    cornerRadius = CornerRadius(innerCorner),
-                    style = Stroke(width = haloStrokePx)
-                )
-            }
             drawRoundRect(
                 color = hostTheme.p,
-                topLeft = frameTopLeft,
-                size = frameSize,
+                topLeft = Offset(rect.left + inset, inset),
+                size = Size(rect.width - strokePx, size.height - strokePx),
                 cornerRadius = CornerRadius(innerCorner),
                 style = Stroke(width = strokePx)
             )
@@ -619,22 +572,20 @@ private fun LiquidGlassModePreviewCard(
     val originTracker = remember { RevealTapOriginTracker() }
     val pressed by interactionSource.collectIsPressedAsState()
 
-    // 按压回弹：按下约 90ms 轻缩到 0.955，松手用弹簧回弹（带一点过冲），对应 demo 的 90ms / 340ms
+    // 按压反馈：仅在点击未选中卡片时轻微按压并快速回弹，避免已选中卡片内缩与外层 2dp 框框脱离产生缝隙
+    val activePressShrink = pressed && (drawSelectedBorder || !selected)
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.955f else 1f,
-        animationSpec = if (pressed) {
-            tween(durationMillis = 90, easing = CubicBezierEasing(0.2f, 0.7f, 0.3f, 1f))
+        targetValue = if (activePressShrink) 0.972f else 1f,
+        animationSpec = if (activePressShrink) {
+            tween(durationMillis = 70, easing = CubicBezierEasing(0.2f, 0.7f, 0.3f, 1f))
         } else {
-            spring(dampingRatio = 0.55f, stiffness = 520f)
+            spring(dampingRatio = 0.75f, stiffness = 900f)
         },
         label = "lgModeCardPress"
     )
-    // 选中态进度（约 240ms）：只负责"选中/取消选中"这一步的过渡，同时驱动预览图由暗到亮。
-    // 颜色端点全部直接取正在随主题渐变的 hostTheme，不再用颜色 tween 去追主题动画——
-    // 否则边框、标题、圆点会比整屏底色慢半拍（之前感觉"有延迟"的主因）。
     val selState = animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
         label = "lgModeCardSelected"
     )
     val sel = selState.value
@@ -659,20 +610,20 @@ private fun LiquidGlassModePreviewCard(
             return@LaunchedEffect
         }
         if (selected) {
-            radioPop.snapTo(0.7f)
-            launch { radioPop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 600f)) }
+            radioPop.snapTo(0.75f)
+            launch { radioPop.animateTo(1f, spring(dampingRatio = 0.52f, stiffness = 700f)) }
             tickProgress.snapTo(0f)
             tickProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
-                    durationMillis = 300,
-                    delayMillis = 110,
+                    durationMillis = 220,
+                    delayMillis = 60,
                     easing = CubicBezierEasing(0.35f, 0f, 0.2f, 1f)
                 )
             )
         } else {
             radioPop.snapTo(1f)
-            tickProgress.animateTo(targetValue = 0f, animationSpec = tween(durationMillis = 140))
+            tickProgress.animateTo(targetValue = 0f, animationSpec = tween(durationMillis = 100))
         }
     }
 
