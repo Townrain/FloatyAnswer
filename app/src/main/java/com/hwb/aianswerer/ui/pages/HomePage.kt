@@ -566,27 +566,19 @@ internal fun HomePage(
                         val testedVersion = HomeAvailabilityVersion(
                             ConfigRevision.current, currentReadiness, recordAudioPermissionGranted
                         )
-                        val shouldProbeRoot = channel == CaptureChannel.ROOT && rootSupportedOnDevice
+                        // Root 授权探测遵循「仅在用户启动 Root 答题模式时触发 su」约束，避免一键测试提前弹窗或留痕；
+                        // 若当前会话已授权 Root，则直接计入就绪项。
+                        val rootAlreadyAuthorized = channel == CaptureChannel.ROOT &&
+                            rootSupportedOnDevice &&
+                            RootCaptureAccess.isAuthorized
                         checkScope.launch {
                             try {
-                                val rootGranted = if (shouldProbeRoot) {
-                                    RootCaptureAccess.probeIfNotAuthorized {
-                                        AppConfig.isRootCaptureModeEnabled()
-                                    }
-                                } else {
-                                    false
-                                }
-                                val effectiveMissingTitles = if (shouldProbeRoot && !rootGranted) {
-                                    missingTitles + "Root 权限（未授权）"
-                                } else {
-                                    missingTitles
-                                }
                                 val effectiveReadyCount = currentReadiness.readyCount +
-                                    if (shouldProbeRoot && rootGranted) 1 else 0
+                                    if (rootAlreadyAuthorized) 1 else 0
                                 val effectiveTotalCount = currentReadiness.totalCount +
-                                    if (shouldProbeRoot) 1 else 0
+                                    if (rootAlreadyAuthorized) 1 else 0
                                 val snapshot = AvailabilitySnapshotCollector.collect(
-                                    missingPermissionTitles = effectiveMissingTitles,
+                                    missingPermissionTitles = missingTitles,
                                     readyPermissionCount = effectiveReadyCount,
                                     totalPermissionCount = effectiveTotalCount,
                                     overlayGranted = overlayGranted

@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.PointF
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.models.CropRect
 import com.hwb.aianswerer.ui.components.AnimatedButton
 import com.hwb.aianswerer.ui.components.ButtonVariant
@@ -93,18 +95,33 @@ class ImageCropActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        syncStealthWindowFlag()
         val filter = IntentFilter(ACTION_DISMISS_CROP).apply { addAction(ACTION_RESUME_CROP) }
         ContextCompat.registerReceiver(this, cropReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         showImage(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        syncStealthWindowFlag()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        syncStealthWindowFlag()
         // singleTask 可能在上一会话的关闭广播到达前就收到新一轮截图。
         if (intent.getStringExtra(EXTRA_IMAGE_PATH) == imagePath) return
         discardUnconfirmedImage()
         setIntent(intent)
         showImage(intent)
+    }
+
+    private fun syncStealthWindowFlag() {
+        if (AppConfig.isStealthModeEnabled()) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     private fun showImage(intent: Intent) {

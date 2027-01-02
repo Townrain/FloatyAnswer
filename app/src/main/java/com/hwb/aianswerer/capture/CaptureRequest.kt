@@ -5,6 +5,7 @@ import com.hwb.aianswerer.CaptureHandler
 import com.hwb.aianswerer.CaptureHandlerCallbacks
 import com.hwb.aianswerer.Constants
 import com.hwb.aianswerer.capture.root.RootCaptureBackend
+import com.hwb.aianswerer.capture.shizuku.ShizukuCaptureBackend
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.CaptureChannel
 import kotlinx.coroutines.CancellationException
@@ -53,9 +54,15 @@ internal class CaptureWindow(
             request.ensureCurrent()
             // 上一帧可能发现固定选区越界，已转入手动裁剪。
             if (hasPendingCrop()) throw CancellationException("Waiting for crop selection")
-            if (backend is RootCaptureBackend) {
-                withTimeout(timeout) { backend.prepareServer() }
-                request.ensureCurrent()
+            when (backend) {
+                is RootCaptureBackend -> {
+                    withTimeout(timeout) { backend.prepareServer() }
+                    request.ensureCurrent()
+                }
+                is ShizukuCaptureBackend -> {
+                    withTimeout(timeout) { backend.prepareService() }
+                    request.ensureCurrent()
+                }
             }
             var frame: Bitmap? = null
             try {

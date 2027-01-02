@@ -558,6 +558,7 @@ Try: check API config, restart app, or export logs</string>
     <string name="asr_detail_connection_success">Connected in %1$d ms</string>
     <string name="asr_detail_connection_failure">Connection failed: %1$s</string>
     <string name="audio_setup_title">Audio listening permission</string>
+    <string name="audio_setup_privileged_projection_warning">Note: You are using a silent Root/Shizuku channel, but Android playback audio capture still requires a temporary MediaProjection session, which displays the system screen-cast/recording indicator while listening. Switch the audio source to Microphone in Extensions if you want to avoid MediaProjection indicators.</string>
     <string name="audio_setup_starting">Starting…</string>
     <string name="audio_asr_disabled">Audio listening is disabled. Enable it in Extensions first.</string>
     <string name="audio_asr_not_configured">ASR configuration is incomplete or the current engine is unavailable</string>

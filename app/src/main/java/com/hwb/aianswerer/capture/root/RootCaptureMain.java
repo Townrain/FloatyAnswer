@@ -85,14 +85,19 @@ public final class RootCaptureMain {
                     output.flush();
                     return;
                 }
-                if (!"CAPTURE".equals(command)) {
+                boolean includeSystemOverlays;
+                if ("CAPTURE".equals(command)) {
+                    includeSystemOverlays = false;
+                } else if ("CAPTURE_WITH_OVERLAYS".equals(command)) {
+                    includeSystemOverlays = true;
+                } else {
                     output.writeUTF("ERROR:Unknown command");
                     output.flush();
                     continue;
                 }
                 Bitmap bitmap = null;
                 try {
-                    bitmap = captureDisplay();
+                    bitmap = captureDisplay(includeSystemOverlays);
                     ByteArrayOutputStream bytes = new ByteArrayOutputStream(512 * 1024);
                     if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, bytes)) {
                         throw new IllegalStateException("PNG encoding failed");
@@ -141,7 +146,7 @@ public final class RootCaptureMain {
         return type + ": " + clean;
     }
 
-    private static Bitmap captureDisplay() throws Exception {
+    private static Bitmap captureDisplay(boolean includeSystemOverlays) throws Exception {
         ensureDisplayCaptureAllowed();
         Class<?> displayControl = displayControlClass();
         long[] displayIds = (long[]) call(displayControl, "getPhysicalDisplayIds", new Class<?>[0]);
@@ -157,7 +162,7 @@ public final class RootCaptureMain {
         Class<?> argsType = Class.forName(prefix + "$DisplayCaptureArgs");
         Object builder = Class.forName(prefix + "$DisplayCaptureArgs$Builder")
                 .getConstructor(IBinder.class).newInstance(token);
-        try { call(builder, "setIncludeSystemOverlays", new Class<?>[]{boolean.class}, false); }
+        try { call(builder, "setIncludeSystemOverlays", new Class<?>[]{boolean.class}, includeSystemOverlays); }
         catch (NoSuchMethodException ignored) { }
         // Keep the platform's secure-content exclusion policy. Root capture is used to omit
         // this app's own overlay, and must not bypass FLAG_SECURE on the app being captured.

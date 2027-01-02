@@ -85,10 +85,13 @@ object NotificationHelper {
     }
 
     /** 构建防截屏实测临时前台服务通知（与主悬浮窗服务使用独立通知 ID，测完即销毁） */
-    fun buildStealthProbeNotification(context: Context): Notification {
+    fun buildStealthProbeNotification(context: Context, isStealth: Boolean = false): Notification {
         return NotificationCompat.Builder(context, Constants.NOTIFICATION_CHANNEL_ID)
             .setContentTitle(context.getString(R.string.app_name))
-            .setContentText(context.getString(R.string.stealth_probe_notification_content))
+            .setContentText(
+                if (isStealth) context.getString(R.string.app_name)
+                else context.getString(R.string.stealth_probe_notification_content)
+            )
             .setSmallIcon(R.drawable.ic_notification)
             .setSilent(true)
             .setOngoing(true)

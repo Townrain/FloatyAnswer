@@ -59,18 +59,45 @@ class FloatingWindowManager(
     private fun windowAlpha(requested: Float) = if (captureActive) 0f else requested
 
     internal fun setCaptureAlpha(alpha: Float) {
-        captureActive = alpha == 0f
-        if (!captureActive) stealthSuspendedForCapture = false
+        val entering = alpha == 0f
+        captureActive = entering
+        if (!entering) {
+            val wasSuspended = stealthSuspendedForCapture
+            stealthSuspendedForCapture = false
+            // 取帧结束时若已切回非隐身态（FLAG_SECURE 未重新施加），补撤此前为免黑块而保留的 skipScreenshot。
+            if (wasSuspended) {
+                revokePendingSkipScreenshotForNonStealth()
+            }
+        }
         setAllAlpha(alpha)
     }
 
     /**
-     * 取帧窗口专用的截屏保护切换：取帧前关闭保护并抑制中途挂载/设置刷新重新加锁，
-     * 取帧结束后按最新配置统一恢复。
+     * 取帧窗口专用的截屏保护切换：
+     * - 取帧前（!enabled && captureActive）仅临时撤除会导致自截图出现黑块的 FLAG_SECURE，
+     *   同时保留 Android 12+ 的 setSkipScreenshot(true) 不撤除，避免取帧恢复后出现短暂黑块闪烁窗口；
+     * - 取帧结束后按最新配置统一恢复保护（含取帧中途挂载的新窗口与 ROM 可能重建的 SurfaceControl）。
      */
     internal fun setCaptureStealthProtection(enabled: Boolean) {
         stealthSuspendedForCapture = !enabled && captureActive
+        if (stealthSuspendedForCapture) {
+            setAllFlagSecure(false)
+            return
+        }
         applyStealthProtectionInternal(enabled)
+    }
+
+    private fun revokePendingSkipScreenshotForNonStealth() {
+        if (!usesSkipScreenshotForStealth) return
+        slots.values.forEach { target ->
+            val view = target.view ?: return@forEach
+            val params = target.params ?: return@forEach
+            val isSecure = (params.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+            if (!isSecure && target.skipScreenshotApplied) {
+                target.skipScreenshotApplied = false
+                skipScreenshotApplier(view, false)
+            }
+        }
     }
 
     private fun findSlotByView(view: View?): WindowSlot? {

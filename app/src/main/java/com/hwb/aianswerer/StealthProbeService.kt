@@ -11,6 +11,7 @@ import android.os.IBinder
 import android.os.Looper
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
+import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.overlay.CapturedStealthFrame
 import com.hwb.aianswerer.overlay.StealthFrameCapturer
 import com.hwb.aianswerer.overlay.StealthProbeChannel
@@ -100,7 +101,8 @@ class StealthProbeService : Service() {
     private fun startProbeForeground() {
         NotificationHelper.createChannel(this)
         NotificationHelper.ensurePermission(this)
-        val notification = NotificationHelper.buildStealthProbeNotification(this)
+        val isStealth = runCatching { AppConfig.isStealthModeEnabled() }.getOrDefault(false)
+        val notification = NotificationHelper.buildStealthProbeNotification(this, isStealth = isStealth)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(
                 Constants.STEALTH_PROBE_NOTIFICATION_ID,

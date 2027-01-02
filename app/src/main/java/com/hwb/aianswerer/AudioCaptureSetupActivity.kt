@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.ResultReceiver
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.models.AudioSourceType
 import com.hwb.aianswerer.ui.components.V19ActionButton
 import com.hwb.aianswerer.ui.components.V19Card
@@ -85,10 +87,14 @@ class AudioCaptureSetupActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        syncStealthWindowFlag()
         if (!FloatingWindowService.isRunning) {
             finishWithMessage(R.string.audio_service_not_running)
             return
         }
+        val showPrivilegedProjectionNotice =
+            AppConfig.getCaptureChannel() != CaptureChannel.STANDARD &&
+                AppConfig.getAudioSourceType() == AudioSourceType.PLAYBACK_CAPTURE
         setContent {
             AIAnswererTheme {
                 val t = sandboxTheme()
@@ -116,6 +122,13 @@ class AudioCaptureSetupActivity : BaseActivity() {
                                 text = stringResource(R.string.audio_setup_explanation),
                                 style = DW.BodyMedium.copy(color = t.osv, lineHeight = 20.sp)
                             )
+                            if (showPrivilegedProjectionNotice) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = stringResource(R.string.audio_setup_privileged_projection_warning),
+                                    style = DW.BodySmall.copy(color = t.err, lineHeight = 18.sp)
+                                )
+                            }
                             Spacer(Modifier.height(18.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -164,7 +177,7 @@ class AudioCaptureSetupActivity : BaseActivity() {
 
     private fun continueSetup() {
         if (AppConfig.getAudioSourceType() == AudioSourceType.PLAYBACK_CAPTURE &&
-            !FloatingWindowService.isScreenCaptureAuthorized
+            !FloatingWindowService.isAudioProjectionAuthorized
         ) {
             val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             projectionLauncher.launch(manager.createScreenCaptureIntent())
@@ -194,6 +207,19 @@ class AudioCaptureSetupActivity : BaseActivity() {
         } catch (e: Exception) {
             isStartingAudio.value = false
             Toast.makeText(this, getString(R.string.audio_start_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncStealthWindowFlag()
+    }
+
+    private fun syncStealthWindowFlag() {
+        if (AppConfig.isStealthModeEnabled()) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 

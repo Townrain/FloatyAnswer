@@ -191,4 +191,50 @@ class ShizukuCaptureBackendTest {
         release.countDown()
         assertEquals(ScreenReadStatus.OK, first.await().status)
     }
+
+    @Test
+    fun `probe backend uses isolated user service tag and process suffix`() {
+        val mainBackend = ShizukuCaptureBackend()
+        val probeBackend = ShizukuCaptureBackend(
+            serviceTag = ShizukuCaptureBackend.PROBE_USER_SERVICE_TAG,
+            processNameSuffix = ShizukuCaptureBackend.PROBE_PROCESS_NAME_SUFFIX
+        )
+        try {
+            assertEquals(ShizukuCaptureBackend.DEFAULT_USER_SERVICE_TAG, mainBackend.userServiceTag)
+            assertEquals(ShizukuCaptureBackend.PROBE_USER_SERVICE_TAG, probeBackend.userServiceTag)
+            assertFalse(mainBackend.userServiceTag == probeBackend.userServiceTag)
+            assertFalse(mainBackend.userServiceProcessSuffix == probeBackend.userServiceProcessSuffix)
+        } finally {
+            mainBackend.releaseAll()
+            probeBackend.releaseAll()
+        }
+    }
+
+    @Test
+    fun `prepareService acquires service when ready and rejects unready or released backend`() = runBlocking {
+        val acquires = AtomicInteger(0)
+        backend = ShizukuCaptureBackend().apply {
+            readinessProvider = { true }
+            fakeService = mockk<IShizukuCaptureService>(relaxed = true)
+            serviceProvider = {
+                acquires.incrementAndGet()
+                fakeService
+            }
+        }
+
+        backend.prepareService()
+        assertEquals(1, acquires.get())
+
+        backend.readinessProvider = { false }
+        val unreadyError = runCatching { backend.prepareService() }.exceptionOrNull()
+        assertNotNull(unreadyError)
+
+        backend.readinessProvider = { true }
+        backend.releaseAll()
+        val releasedError = runCatching { backend.prepareService() }.exceptionOrNull()
+        assertNotNull(releasedError)
+
+        val captureAfterReleaseError = runCatching { backend.captureScreen() }.exceptionOrNull()
+        assertNotNull("releaseAll 后不得再触发截屏或重新绑定", captureAfterReleaseError)
+    }
 }

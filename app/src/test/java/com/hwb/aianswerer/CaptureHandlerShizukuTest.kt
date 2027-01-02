@@ -149,6 +149,40 @@ class CaptureHandlerShizukuTest {
     }
 
     @Test
+    fun `Shizuku mode warms up ShizukuCaptureBackend before dropping stealth protection`() = runBlocking {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.SHIZUKU
+        every { AppConfig.isShizukuForceVisionEnabled() } returns true
+        every { AppConfig.isVisionEnabled() } returns false
+        every { cb.isVisionEnabled() } returns false
+        every { cb.isStealthModeEnabled() } returns true
+        val realShizukuBackend = mockk<ShizukuCaptureBackend>(relaxed = true)
+        every { realShizukuBackend.isReady } returns true
+        coEvery { realShizukuBackend.prepareService() } just Runs
+        coEvery { realShizukuBackend.captureScreen() } returns bitmap
+        coEvery { pipeline.recognizeOcr(any()) } returns Result.success("Shizuku 隐身题目")
+
+        CaptureHandler(
+            screenCaptureManager = mediaBackend,
+            pipeline = pipeline,
+            recorder = recorder,
+            serviceScope = scope,
+            callbacks = cb,
+            context = context,
+            shizukuCaptureBackend = realShizukuBackend,
+            shizukuScreenReader = shizukuReader
+        ).handleCapture()
+        testScheduler.advanceUntilIdle()
+
+        coVerifyOrder {
+            realShizukuBackend.prepareService()
+            cb.setWindowAlpha(0f)
+            cb.setFlagSecure(false)
+            realShizukuBackend.captureScreen()
+            cb.setFlagSecure(true)
+        }
+    }
+
+    @Test
     fun `Root mode warms up RootCaptureBackend before dropping stealth protection`() = runBlocking {
         every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
         every { AppConfig.isAccessibilityCaptureMode() } returns false

@@ -125,6 +125,14 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         var isScreenCaptureAuthorized = false
             private set
 
+        /**
+         * 当前服务是否持有可用的 MediaProjection（包含 Root/Shizuku 模式下仅为语音内录临时申请的投影）。
+         * 避免将“仅用于语音内录的投影”误判为默认模式已授权截屏。
+         */
+        @Volatile
+        var isAudioProjectionAuthorized = false
+            private set
+
         @Volatile
         private var activeInstance: FloatingWindowService? = null
 
@@ -275,11 +283,15 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         activeInstance = this
         isRunning = true
         isScreenCaptureAuthorized = false
+        isAudioProjectionAuthorized = false
         windowState.destroyed = false
         overlayHost.onCreate()
 
         screenCaptureManager = ScreenCaptureManager(this) { ready ->
-            if (!windowState.destroyed) isScreenCaptureAuthorized = ready
+            if (!windowState.destroyed) {
+                isAudioProjectionAuthorized = ready
+                isScreenCaptureAuthorized = ready && !mediaProjectionOwnedByAudioOnly
+            }
         }
         shizukuCaptureBackend = ShizukuCaptureBackend()
         if (AppConfig.isRootCaptureModeEnabled()) rootCaptureBackend = RootCaptureBackend(this)
@@ -379,19 +391,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         autoAnswerScheduleJob = null
                         autoAnswerPending = false
                         lastAutoAnswerAtMs = null
-                        if (mediaProjectionOwnedByAudioOnly) {
-                            mediaProjectionOwnedByAudioOnly = false
-                            screenCaptureManager?.release()
-                        }
-                        if (!windowState.destroyed) {
-                            runCatching {
-                                updateForegroundServiceTypes(
-                                    includeMicrophone = false,
-                                    includeMediaProjection = screenCaptureManager?.isReady == true
-                                )
-                            }
-                                .onFailure { AppLog.w("FWS", "Failed to downgrade FGS after listening stopped: ${it.message}") }
-                        }
+                        releaseAudioOnlyProjectionAndDowngradeFgs()
                     }
                     if (!listening && (viewModel.statusMessage.value == getString(R.string.audio_listening_started) ||
                             viewModel.statusMessage.value == getString(R.string.audio_no_signal))) {
@@ -586,13 +586,17 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         )
                     }
                     if (screenCaptureManager?.isReady != true) {
+                        val audioOnly = it.action == ACTION_START_AUDIO
+                        // 必须在 initMediaProjection 之前设置归属标记，避免 onReadinessChanged 回调误置 isScreenCaptureAuthorized。
+                        mediaProjectionOwnedByAudioOnly = audioOnly
                         screenCaptureManager?.initMediaProjection(resultCode, data)
-                        mediaProjectionOwnedByAudioOnly =
-                            it.action == ACTION_START_AUDIO &&
-                            AppConfig.getCaptureChannel() != CaptureChannel.STANDARD
+                        if (screenCaptureManager?.isReady != true) {
+                            mediaProjectionOwnedByAudioOnly = false
+                        }
                     } else {
                         if (it.action != ACTION_START_AUDIO) {
                             mediaProjectionOwnedByAudioOnly = false
+                            isScreenCaptureAuthorized = true
                         }
                         AppLog.d("FWS", "onStartCommand: MediaProjection already ready, skip re-init")
                     }
@@ -604,6 +608,11 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             if (it.action == ACTION_START_AUDIO) {
                 val startError = startConfiguredAudioListening(allowPermissionHandoff = false)
                 val started = startError == null
+                if (!started) {
+                    // 任一前置校验或启动失败路径都必须立即回收本次临时 MediaProjection 并降级前台服务类型，
+                    // 避免 Root/Shizuku 模式下残留系统录屏标识。
+                    releaseAudioOnlyProjectionAndDowngradeFgs()
+                }
                 IntentCompat.getParcelableExtra(
                     it,
                     EXTRA_AUDIO_START_RESULT_RECEIVER,
@@ -715,15 +724,26 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             return null
         } else {
             activeAudioSource = null
-            if (mediaProjectionOwnedByAudioOnly) {
-                mediaProjectionOwnedByAudioOnly = false
-                screenCaptureManager?.release()
-            }
-            updateForegroundServiceTypes(
-                includeMicrophone = false,
-                includeMediaProjection = screenCaptureManager?.isReady == true
-            )
+            releaseAudioOnlyProjectionAndDowngradeFgs()
             return getString(R.string.audio_source_unavailable)
+        }
+    }
+
+    private fun releaseAudioOnlyProjectionAndDowngradeFgs() {
+        if (mediaProjectionOwnedByAudioOnly) {
+            mediaProjectionOwnedByAudioOnly = false
+            screenCaptureManager?.release()
+        }
+        if (!windowState.destroyed) {
+            runCatching {
+                updateForegroundServiceTypes(
+                    includeMicrophone = activeAudioSource == AudioSourceType.MICROPHONE &&
+                        viewModel.isAudioListening.value,
+                    includeMediaProjection = screenCaptureManager?.isReady == true
+                )
+            }.onFailure {
+                AppLog.w("FWS", "Failed to downgrade FGS after audio release: ${it.message}")
+            }
         }
     }
 
@@ -881,6 +901,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         if (activeInstance === this) activeInstance = null
         isRunning = false
         isScreenCaptureAuthorized = false
+        isAudioProjectionAuthorized = false
         try {
             if (::captureHandler.isInitialized) captureHandler.cancelPendingCaptures()
             if (::audioListenCoordinator.isInitialized) audioListenCoordinator.release()

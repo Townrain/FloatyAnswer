@@ -238,7 +238,17 @@ private suspend fun openProbeCapturer(
     val appCtx = context.applicationContext
     return when (request.channel) {
         StealthProbeChannel.SHIZUKU -> {
-            val backend = ShizukuCaptureBackend()
+            // 使用独立 tag 与进程后缀隔离临时实测服务，避免 releaseAll() 卸载运行中主服务的 UserService
+            val backend = ShizukuCaptureBackend(
+                serviceTag = ShizukuCaptureBackend.PROBE_USER_SERVICE_TAG,
+                processNameSuffix = ShizukuCaptureBackend.PROBE_PROCESS_NAME_SUFFIX
+            )
+            try {
+                backend.prepareService()
+            } catch (t: Throwable) {
+                backend.releaseAll()
+                throw t
+            }
             object : StealthFrameCapturer {
                 override val channel: StealthProbeChannel = StealthProbeChannel.SHIZUKU
                 override suspend fun captureFrame(): CapturedStealthFrame {
@@ -252,8 +262,13 @@ private suspend fun openProbeCapturer(
         }
 
         StealthProbeChannel.ROOT -> {
-            // revokeGrantOnRelease = false：仅释放本次临时 app_process，绝不撤销主服务正在使用的 Root 授权
-            val backend = RootCaptureBackend(appCtx, revokeGrantOnRelease = false)
+            // revokeGrantOnRelease = false：仅释放本次临时 app_process，绝不撤销主服务正在使用的 Root 授权；
+            // includeSystemOverlays = true：禁止通过 setIncludeSystemOverlays(false) 误跳过测试标记浮窗。
+            val backend = RootCaptureBackend(
+                context = appCtx,
+                revokeGrantOnRelease = false,
+                includeSystemOverlays = true
+            )
             try {
                 backend.prepareServer()
             } catch (t: Throwable) {

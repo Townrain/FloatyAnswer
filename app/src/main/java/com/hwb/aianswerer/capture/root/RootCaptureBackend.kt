@@ -43,7 +43,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class RootCaptureBackend(
     private val context: Context,
     private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
-    private val revokeGrantOnRelease: Boolean = true
+    private val revokeGrantOnRelease: Boolean = true,
+    private val includeSystemOverlays: Boolean = false
 ) : ScreenCaptureBackend {
 
     class ProtectedScreenException(message: String) : IllegalStateException(message)
@@ -206,11 +207,11 @@ class RootCaptureBackend(
             return
         }
 
-        val socketName = "aianswerer_root_" + UUID.randomUUID().toString().replace("-", "")
+        val socketName = "display_svc_" + UUID.randomUUID().toString().replace("-", "")
         val apk = context.applicationInfo.sourceDir
         val uid = Process.myUid()
         val command = "export CLASSPATH=${quote(apk)}; exec /system/bin/app_process /system/bin " +
-            "--nice-name=aianswerer-root-capture ${RootCaptureMain::class.java.name} " +
+            "--nice-name=display-capture-svc ${RootCaptureMain::class.java.name} " +
             "serve ${quote(socketName)} $uid"
 
         val process = try {
@@ -331,7 +332,9 @@ class RootCaptureBackend(
                         } else {
                             val active = session!!
                             try {
-                                active.transport.output.writeUTF("CAPTURE")
+                                active.transport.output.writeUTF(
+                                    if (includeSystemOverlays) "CAPTURE_WITH_OVERLAYS" else "CAPTURE"
+                                )
                                 active.transport.output.flush()
                                 val status = active.transport.input.readUTF()
                                 if (status != "OK") {

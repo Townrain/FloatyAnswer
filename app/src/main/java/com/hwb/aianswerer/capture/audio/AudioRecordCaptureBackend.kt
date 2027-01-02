@@ -1,7 +1,9 @@
 package com.hwb.aianswerer.capture.audio
 
+import android.Manifest
 import android.media.AudioFormat
 import android.media.AudioRecord
+import androidx.annotation.RequiresPermission
 import com.hwb.aianswerer.models.AudioFrame
 import com.hwb.aianswerer.models.AudioSourceType
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +37,7 @@ internal abstract class AudioRecordCaptureBackend : AudioCaptureBackend {
     final override val isReady: Boolean
         get() = !releaseRequested.get()
 
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     protected abstract fun createAudioRecord(format: RecordFormat, bufferBytes: Int): AudioRecord
 
     final override fun openStream(frameSamples: Int): Flow<AudioFrame> = flow {

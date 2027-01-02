@@ -135,11 +135,11 @@ class AntiScreenshotWindowManagerTest {
         wm.attachA(viewA, paramsA, applySkipScreenshot = true)
         applied.clear()
 
-        // 进入取帧窗口：隐藏透明度并临时撤除保护
+        // 进入取帧窗口：隐藏透明度并仅临时撤除 FLAG_SECURE，保留 setSkipScreenshot(true) 避免恢复黑块闪现
         wm.setCaptureAlpha(0f)
         wm.setCaptureStealthProtection(false)
         assertFalse(isSecure(paramsA))
-        assertEquals(listOf(viewA to false), applied)
+        assertTrue("取帧期间不应提前撤除 setSkipScreenshot(true)", applied.isEmpty())
 
         // 取帧中途设置观察器刷新隐身态或挂载新窗口，均不得重新施加 FLAG_SECURE
         wm.setAllStealthProtection(true)
@@ -149,7 +149,7 @@ class AntiScreenshotWindowManagerTest {
         wm.attachC(viewC, paramsC, applySkipScreenshot = true)
         assertFalse(isSecure(paramsC))
         assertEquals(0f, paramsC.alpha, 0f)
-        assertEquals(listOf(viewA to false), applied)
+        assertTrue(applied.isEmpty())
 
         // 取帧结束后先恢复保护再恢复透明度，既有窗口与中途挂载窗口均受保护
         wm.setCaptureStealthProtection(true)
@@ -158,7 +158,33 @@ class AntiScreenshotWindowManagerTest {
         assertTrue(isSecure(paramsC))
         assertEquals(0.99f, paramsA.alpha, 0f)
         assertEquals(0.99f, paramsC.alpha, 0f)
-        assertEquals(listOf(viewA to false, viewA to true, viewC to true), applied)
+        assertEquals(listOf(viewA to true, viewC to true), applied)
+    }
+
+    @Test
+    fun `capture revokes retained skipScreenshot when stealth mode is disabled before restore`() {
+        val (ctx, _) = createContext()
+        val applied = mutableListOf<Pair<View, Boolean>>()
+        val wm = FloatingWindowManager(
+            context = ctx,
+            sdkIntProvider = { 34 },
+            skipScreenshotApplier = { view, enabled -> applied.add(view to enabled) }
+        )
+        val viewA = mockk<View>(relaxed = true)
+        val paramsA = wm.createLayoutParams(FloatingWindowManager.WindowId.A, 40, isStealth = true)
+        wm.attachA(viewA, paramsA, applySkipScreenshot = true)
+        applied.clear()
+
+        wm.setCaptureAlpha(0f)
+        wm.setCaptureStealthProtection(false)
+        assertTrue("取帧期间保留 setSkipScreenshot(true)", applied.isEmpty())
+
+        // 取帧结束时用户已关闭隐身模式：在恢复可见度时补撤 skipScreenshot
+        wm.setCaptureStealthProtection(false)
+        wm.setCaptureAlpha(1.0f)
+        assertFalse(isSecure(paramsA))
+        assertEquals(1.0f, paramsA.alpha, 0f)
+        assertEquals(listOf(viewA to false), applied)
     }
 
     @Test

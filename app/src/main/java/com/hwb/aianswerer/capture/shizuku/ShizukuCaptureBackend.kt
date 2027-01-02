@@ -47,9 +47,16 @@ import kotlin.coroutines.resumeWithException
  *   不排队堆积；
  * - 监听 Shizuku Binder 死亡自动清缓存，断连后下一次操作自动尝试重连或清晰报错。
  */
-class ShizukuCaptureBackend : ScreenCaptureBackend, ShizukuScreenReader {
+class ShizukuCaptureBackend(
+    private val serviceTag: String = DEFAULT_USER_SERVICE_TAG,
+    private val processNameSuffix: String = DEFAULT_PROCESS_NAME_SUFFIX,
+    private val removeServiceOnRelease: Boolean = true
+) : ScreenCaptureBackend, ShizukuScreenReader {
 
     class ProtectedScreenException(message: String) : IllegalStateException(message)
+
+    internal val userServiceTag: String get() = serviceTag
+    internal val userServiceProcessSuffix: String get() = processNameSuffix
 
     private val bindMutex = Mutex()
     private val captureMutex = Mutex()
@@ -104,8 +111,8 @@ class ShizukuCaptureBackend : ScreenCaptureBackend, ShizukuScreenReader {
             ComponentName(BuildConfig.APPLICATION_ID, ShizukuCaptureUserService::class.java.name)
         )
             .daemon(false)
-            .processNameSuffix("shizuku_capture")
-            .tag("floaty_shizuku_capture")
+            .processNameSuffix(processNameSuffix)
+            .tag(serviceTag)
             .debuggable(BuildConfig.DEBUG)
             .version(BuildConfig.VERSION_CODE)
     }
@@ -129,8 +136,31 @@ class ShizukuCaptureBackend : ScreenCaptureBackend, ShizukuScreenReader {
         !Shizuku.isPreV11() &&
         Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
 
+    /**
+     * 预热 Shizuku UserService 绑定连接：
+     * - 正常截屏前在隐藏悬浮窗与撤除保护之前完成冷绑定，缩短去保护空窗；
+     * - 防截屏实测前预热临时通道，避免冷绑定占用 3 秒像素实测超时窗口。
+     */
+    suspend fun prepareService() = withContext(Dispatchers.IO) {
+        captureMutex.withLock {
+            if (released) {
+                throw IllegalStateException("Shizuku 截屏后端已释放")
+            }
+            if (serviceProvider != null) {
+                if (!isReady) throw IllegalStateException("Shizuku 未就绪")
+            } else {
+                ensureShizukuReady()
+            }
+            acquireService()
+            Unit
+        }
+    }
+
     override suspend fun captureScreen(): Bitmap = withContext(Dispatchers.IO) {
         captureMutex.withLock {
+            if (released) {
+                throw IllegalStateException("Shizuku 截屏后端已释放")
+            }
             ensureShizukuReady()
             val startMs = System.currentTimeMillis()
             val shm: SharedMemory = try {
@@ -246,7 +276,7 @@ class ShizukuCaptureBackend : ScreenCaptureBackend, ShizukuScreenReader {
     override fun releaseAll() {
         released = true
         runCatching { Shizuku.removeBinderDeadListener(binderDeadListener) }
-        invalidateBinding()
+        invalidateBinding(removeRemote = removeServiceOnRelease)
         readBusy.set(false)
         runCatching { dumpExecutor.shutdownNow() }
         runCatching { dumpExecutor.awaitTermination(500L, TimeUnit.MILLISECONDS) }
@@ -307,8 +337,14 @@ class ShizukuCaptureBackend : ScreenCaptureBackend, ShizukuScreenReader {
     }
 
     private suspend fun acquireService(): IShizukuCaptureService {
+        if (released) {
+            throw IllegalStateException("Shizuku 截屏后端已释放")
+        }
         serviceProvider?.let { return it.invoke() }
         return bindMutex.withLock {
+            if (released) {
+                throw IllegalStateException("Shizuku 截屏后端已释放")
+            }
             remoteService?.takeIf { it.asBinder().isBinderAlive }?.let { return it }
             remoteService = null
             ensureShizukuReady()
@@ -319,6 +355,14 @@ class ShizukuCaptureBackend : ScreenCaptureBackend, ShizukuScreenReader {
                     suspendCancellableCoroutine { continuation ->
                         val conn = object : ServiceConnection {
                             override fun onServiceConnected(name: ComponentName, service: IBinder) {
+                                if (released) {
+                                    AppLog.d(TAG, "ShizukuCaptureUserService connected after release; unbinding")
+                                    runCatching { Shizuku.unbindUserService(userServiceArgs, this, removeServiceOnRelease) }
+                                    if (continuation.isActive) {
+                                        continuation.resumeWithException(IllegalStateException("Shizuku 截屏后端已释放"))
+                                    }
+                                    return
+                                }
                                 AppLog.i(TAG, "ShizukuCaptureUserService connected: $name")
                                 val remote = IShizukuCaptureService.Stub.asInterface(service)
                                 remoteService = remote
@@ -343,7 +387,9 @@ class ShizukuCaptureBackend : ScreenCaptureBackend, ShizukuScreenReader {
                         }
 
                         continuation.invokeOnCancellation {
-                            runCatching { Shizuku.unbindUserService(userServiceArgs, conn, false) }
+                            val removeOnCancel = removeServiceOnRelease &&
+                                (released || serviceTag == PROBE_USER_SERVICE_TAG)
+                            runCatching { Shizuku.unbindUserService(userServiceArgs, conn, removeOnCancel) }
                         }
                     }
                 }
@@ -353,18 +399,22 @@ class ShizukuCaptureBackend : ScreenCaptureBackend, ShizukuScreenReader {
         }
     }
 
-    private fun invalidateBinding() {
+    private fun invalidateBinding(removeRemote: Boolean = true) {
         remoteService = null
         val conn = activeConnection
         activeConnection = null
         if (conn != null) {
-            runCatching { Shizuku.unbindUserService(userServiceArgs, conn, true) }
+            runCatching { Shizuku.unbindUserService(userServiceArgs, conn, removeRemote) }
         }
         runCatching { onBindingInvalidated?.invoke() }
     }
 
     companion object {
         private const val TAG = "ShizukuBackend"
+        internal const val DEFAULT_USER_SERVICE_TAG = "floaty_shizuku_capture"
+        internal const val DEFAULT_PROCESS_NAME_SUFFIX = "shizuku_capture"
+        internal const val PROBE_USER_SERVICE_TAG = "floaty_shizuku_probe"
+        internal const val PROBE_PROCESS_NAME_SUFFIX = "shizuku_probe"
         internal const val BIND_TIMEOUT_MS = 8_000L
         internal const val READ_TIMEOUT_MS = 4_000L
 

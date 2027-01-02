@@ -434,6 +434,79 @@ class FloatingWindowServiceTest {
         }
     }
 
+    @Test
+    fun `audio-only MediaProjection in Root mode keeps isScreenCaptureAuthorized false and releases on early startup failure`() {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        RootCaptureAccess.setAuthorizedForTest(true)
+        val service = createService()
+        try {
+            service.onStartCommand(Intent(), 0, 1)
+            val ownedField = FloatingWindowService::class.java
+                .getDeclaredField("mediaProjectionOwnedByAudioOnly").apply { isAccessible = true }
+            val scmField = FloatingWindowService::class.java
+                .getDeclaredField("screenCaptureManager").apply { isAccessible = true }
+            val scm = scmField.get(service) as ScreenCaptureManager
+            var ownedDuringInit: Boolean? = null
+            var audioAuthorizedDuringInit: Boolean? = null
+            var screenAuthorizedDuringInit: Boolean? = null
+            every { scm.isReady } returnsMany listOf(false, true, false)
+            every { scm.initMediaProjection(any(), any()) } answers {
+                ownedDuringInit = ownedField.getBoolean(service)
+                val callbackField = ScreenCaptureManager::class.java
+                    .getDeclaredField("onReadinessChanged").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST")
+                val cb = callbackField.get(scm) as (Boolean) -> Unit
+                cb(true)
+                audioAuthorizedDuringInit = FloatingWindowService.isAudioProjectionAuthorized
+                screenAuthorizedDuringInit = FloatingWindowService.isScreenCaptureAuthorized
+            }
+            every { scm.release() } answers {
+                val callbackField = ScreenCaptureManager::class.java
+                    .getDeclaredField("onReadinessChanged").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST")
+                val cb = callbackField.get(scm) as (Boolean) -> Unit
+                cb(false)
+            }
+
+            val audioIntent = Intent(FloatingWindowService.ACTION_START_AUDIO).apply {
+                putExtra("resultCode", Activity.RESULT_OK)
+                putExtra("data", Intent("projection"))
+            }
+            service.onStartCommand(audioIntent, 0, 2)
+
+            assertEquals(true, ownedDuringInit)
+            assertEquals("音频内录应标记投影已就绪", true, audioAuthorizedDuringInit)
+            assertEquals("音频独占投影不得误标为默认模式已授权截屏", false, screenAuthorizedDuringInit)
+            // ASR 未启用导致启动前置失败时，必须立即回收本次临时 MediaProjection
+            verify(exactly = 1) { scm.release() }
+            assertFalse(ownedField.getBoolean(service))
+            assertFalse(FloatingWindowService.isAudioProjectionAuthorized)
+            assertFalse(FloatingWindowService.isScreenCaptureAuthorized)
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `buildStealthProbeNotification hides probe description when stealth mode is enabled`() {
+        unmockkObject(NotificationHelper)
+        val ctx = RuntimeEnvironment.getApplication()
+        val appName = ctx.getString(R.string.app_name)
+        val probeDesc = ctx.getString(R.string.stealth_probe_notification_content)
+
+        val stealthNotification = NotificationHelper.buildStealthProbeNotification(ctx, isStealth = true)
+        val visibleNotification = NotificationHelper.buildStealthProbeNotification(ctx, isStealth = false)
+
+        assertEquals(
+            appName,
+            stealthNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+        )
+        assertEquals(
+            probeDesc,
+            visibleNotification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString()
+        )
+    }
+
     // ════ onDestroy cleanup ════
 
     @Test

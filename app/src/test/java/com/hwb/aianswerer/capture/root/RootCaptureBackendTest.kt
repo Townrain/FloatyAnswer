@@ -450,4 +450,75 @@ class RootCaptureBackendTest {
         assertTrue(entered.await(2, TimeUnit.SECONDS))
         assertFalse(RootCaptureAccess.isAuthorized)
     }
+
+    @Test
+    fun `probe backend with includeSystemOverlays true sends CAPTURE_WITH_OVERLAYS command`() = runBlocking {
+        val ctx = RuntimeEnvironment.getApplication()
+        RootCaptureAccess.setAuthorizedForTest(true)
+        val commands = CopyOnWriteArrayList<String>()
+        val png = encodePng(Color.WHITE)
+        val c2sIn = PipedInputStream()
+        val c2sOut = PipedOutputStream(c2sIn)
+        val s2cIn = PipedInputStream()
+        val s2cOut = PipedOutputStream(s2cIn)
+        val connected = AtomicBoolean(true)
+
+        val serverThread = Thread {
+            val serverIn = DataInputStream(c2sIn)
+            val serverOut = DataOutputStream(s2cOut)
+            try {
+                while (true) {
+                    val cmd = serverIn.readUTF()
+                    commands.add(cmd)
+                    when (cmd) {
+                        "CAPTURE_WITH_OVERLAYS" -> {
+                            serverOut.writeUTF("OK")
+                            serverOut.writeInt(png.size)
+                            serverOut.write(png)
+                            serverOut.flush()
+                        }
+                        "STOP" -> {
+                            serverOut.writeUTF("STOPPED")
+                            serverOut.flush()
+                            return@Thread
+                        }
+                    }
+                }
+            } catch (_: IOException) {
+                // pipe closed
+            }
+        }.apply { isDaemon = true; start() }
+
+        val backend = RootCaptureBackend(
+            context = ctx,
+            sdkIntProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            revokeGrantOnRelease = false,
+            includeSystemOverlays = true
+        )
+        backend.transportOpener = {
+            object : RootCaptureBackend.SessionTransport {
+                override val isConnected: Boolean get() = connected.get()
+                override val input = DataInputStream(s2cIn)
+                override val output = DataOutputStream(c2sOut)
+                override fun setSoTimeout(timeoutMs: Int) {}
+                override fun close() {
+                    connected.set(false)
+                    runCatching { c2sOut.close() }
+                    runCatching { s2cIn.close() }
+                    runCatching { c2sIn.close() }
+                    runCatching { s2cOut.close() }
+                }
+            }
+        }
+
+        try {
+            val bmp = backend.captureScreen()
+            bmp.recycle()
+        } finally {
+            backend.releaseAll()
+        }
+        serverThread.join(1_000)
+        assertEquals(listOf("CAPTURE_WITH_OVERLAYS", "STOP"), commands.toList())
+        assertTrue("临时实测释放不得撤销主授权", RootCaptureAccess.isAuthorized)
+    }
 }
