@@ -1,12 +1,23 @@
 package com.hwb.aianswerer.ui.pages.settings
 
 import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -39,22 +50,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hwb.aianswerer.R
@@ -72,15 +91,110 @@ import com.hwb.aianswerer.ui.pages.Sep
 import com.hwb.aianswerer.ui.theme.DH
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
+import com.hwb.aianswerer.ui.theme.LocalThemeRevealController
+import com.hwb.aianswerer.ui.theme.RevealTapOriginTracker
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.ThemeManager
 import com.hwb.aianswerer.ui.theme.ThemePresets
 import com.hwb.aianswerer.ui.theme.ThemeState
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.blend
 import com.hwb.aianswerer.ui.theme.contrastOnColor
 import com.hwb.aianswerer.ui.theme.displayFont
+import com.hwb.aianswerer.ui.theme.trackRevealTapOrigin
 import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.sin
+
+private const val APPEARANCE_CARD_SWITCH_MS = 440
+private const val APPEARANCE_CARD_FADE_IN_MS = 340
+private const val APPEARANCE_CARD_EXIT_MS = 260
+private const val APPEARANCE_HEADER_ENTER_MS = 260
+private const val APPEARANCE_HEADER_ENTER_DELAY_MS = 90
+private const val APPEARANCE_HEADER_EXIT_MS = 120
+private const val PRESET_PREVIEW_MORPH_MS = 460
+private const val PRESET_PREVIEW_STAGGER_MS = 35
+private const val PRESET_PREVIEW_BREATH_DIP = 0.028f
+private const val SELECTION_FRAME_MAX_STRETCH = 0.06f
+private const val SELECTION_FRAME_STRETCH_KNEE = 6f
+private val ThemeCardTransitionEasing = CubicBezierEasing(0.22f, 0f, 0.14f, 1f)
+
+internal data class SelectionFrameRect(
+    val left: Float,
+    val width: Float
+)
+
+/**
+ * 计算滑动选中「框框」的水平几何：
+ * - 静止时与目标卡片槽位像素级对齐
+ * - 滑动途中随速度轻微弹性拉长（最多 +6%），落位时自然收束，且始终钳制在容器边界内
+ */
+internal fun computeSelectionFrameRect(
+    animatedIndex: Float,
+    velocitySlotsPerSec: Float,
+    count: Int,
+    totalWidth: Float,
+    gapPx: Float,
+    isRtl: Boolean = false
+): SelectionFrameRect {
+    if (count <= 0 || totalWidth <= 0f) return SelectionFrameRect(0f, 0f)
+    val safeGap = gapPx.coerceAtLeast(0f)
+    val slotW = ((totalWidth - (count - 1) * safeGap) / count).coerceAtLeast(0f)
+    val step = slotW + safeGap
+    val visualIndex = if (isRtl) (count - 1) - animatedIndex else animatedIndex
+    val centerX = visualIndex * step + slotW * 0.5f
+    val speed = abs(velocitySlotsPerSec)
+    val stretchFactor = if (speed > 0.01f) {
+        SELECTION_FRAME_MAX_STRETCH * (speed / (speed + SELECTION_FRAME_STRETCH_KNEE))
+    } else {
+        0f
+    }
+    val frameW = (slotW * (1f + stretchFactor)).coerceAtMost(totalWidth)
+    val maxLeft = (totalWidth - frameW).coerceAtLeast(0f)
+    val left = (centerX - frameW * 0.5f).coerceIn(0f, maxLeft)
+    return SelectionFrameRect(left = left, width = frameW)
+}
+
+/** 选中「框框」移动活跃度（0 = 静止落位，1 = 滑动中），用于驱动滑行途中的柔和主色光晕 */
+internal fun selectionFrameTravelIntensity(
+    animatedIndex: Float,
+    targetIndex: Int,
+    velocitySlotsPerSec: Float
+): Float {
+    val fromDist = (abs(targetIndex.toFloat() - animatedIndex) / 0.35f).coerceIn(0f, 1f)
+    val fromVel = (abs(velocitySlotsPerSec) / 5f).coerceIn(0f, 1f)
+    return maxOf(fromDist, fromVel)
+}
+
+/**
+ * 切换主题预设时下方外观卡的方向判定：
+ * - 向右侧预设切换返回 +1（新卡自右滑入、旧卡向左滑出）
+ * - 向左侧预设切换返回 -1（新卡自左滑入、旧卡向右滑出）
+ */
+internal fun themePresetSlideDirection(fromPresetId: String, toPresetId: String): Int {
+    val ordered = ThemePresets.BUILT_IN.keys.toList()
+    val fromIdx = ordered.indexOf(ThemePresets.normalizePresetId(fromPresetId))
+    val toIdx = ordered.indexOf(ThemePresets.normalizePresetId(toPresetId))
+    return when {
+        toIdx > fromIdx -> 1
+        toIdx < fromIdx -> -1
+        else -> 0
+    }
+}
+
+/** 切深浅色时上方三张主题预览图的左到右微错峰延迟（ms） */
+internal fun presetPreviewStaggerDelayMs(index: Int): Int =
+    index.coerceAtLeast(0) * PRESET_PREVIEW_STAGGER_MS
+
+/** 切深浅色过程中迷你预览舞台的轻柔呼吸微缩：首尾严格为 1f，中段微收至 0.972f */
+internal fun presetPreviewBreathScale(lightMix: Float): Float {
+    val m = lightMix.coerceIn(0f, 1f)
+    if (m <= 0f || m >= 1f) return 1f
+    val dip = sin(PI * m).toFloat().coerceAtLeast(0f)
+    return 1f - PRESET_PREVIEW_BREATH_DIP * dip
+}
 
 @Composable
 internal fun SettingsThemeSegment(
@@ -89,22 +203,20 @@ internal fun SettingsThemeSegment(
     onToast: (String) -> Unit
 ) {
     val isPreview = LocalInspectionMode.current
+    val revealController = LocalThemeRevealController.current
     val darkMode = if (isPreview) 0 else ThemeState.darkMode
     val followSystem = darkMode == 0
-    // 选中态跟随"目标主题"立即切换：颜色还在渐变途中，卡片边框和 ✓ 就已经落到新卡片上
+    val systemIsDark = if (isPreview) !t.isLight else isSystemInDarkTheme()
+    // 选中态跟随"目标主题"立即切换：卡片边框和 ✓ 立即落位，与圆形波纹从点击处扩散同步衔接
     val isLightActive = if (isPreview) {
         t.isLight
     } else when (darkMode) {
         1 -> true
         2 -> false
-        else -> !isSystemInDarkTheme()
+        else -> !systemIsDark
     }
     val supportsPredictiveBack = isPreview || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val currentPresetId = if (isPreview) ThemePresets.LIQUID_GLASS else ThemeManager.currentPresetId
-    val spec = ThemePresets.spec(currentPresetId)
-    val activeSpecName = stringResource(spec.displayNameRes)
-    val toastSwitchedLight = stringResource(R.string.theme_toast_switched_light, activeSpecName)
-    val toastSwitchedDark = stringResource(R.string.theme_toast_switched_dark, activeSpecName)
     val toastFollowSystemOn = stringResource(R.string.theme_toast_follow_system_on)
     val toastManualMode = stringResource(R.string.theme_toast_manual_mode)
 
@@ -126,25 +238,62 @@ internal fun SettingsThemeSegment(
                 )
             }
 
-            // 三套内置主题并排预览（按当前深浅色展示对应调色板），点选后整套调色板柔和渐变切换
-            V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemePresets.BUILT_IN.values.forEach { preset ->
+            // 三套内置主题并排预览：选中框框在三张卡片间弹性滑移切换，点选触发全屏圆形波纹；切深浅色时三张迷你舞台按左→右轻错峰柔和渐变
+            val builtInPresets = remember { ThemePresets.BUILT_IN.values.toList() }
+            val selectedPresetIndex = builtInPresets.indexOfFirst { it.id == currentPresetId }.coerceAtLeast(0)
+            SlidingSelectionFrameRow(
+                count = builtInPresets.size,
+                selectedIndex = selectedPresetIndex,
+                cornerRadius = 16.dp,
+                gap = 8.dp,
+                hostTheme = t
+            ) {
+                builtInPresets.forEachIndexed { presetIndex, preset ->
                     val presetName = stringResource(preset.displayNameRes)
                     val presetSubtitle = stringResource(preset.subtitleRes)
                     val presetSwitchedToast = stringResource(R.string.theme_toast_switched_preset, presetName)
+                    val targetPresetTheme = if (isLightActive) preset.light else preset.dark
+                    val previewLightMixState = animateFloatAsState(
+                        targetValue = if (isLightActive) 1f else 0f,
+                        animationSpec = tween(
+                            durationMillis = PRESET_PREVIEW_MORPH_MS,
+                            delayMillis = presetPreviewStaggerDelayMs(presetIndex),
+                            easing = ThemeCardTransitionEasing
+                        ),
+                        label = "presetPreviewMorph_${preset.id}"
+                    )
+                    val animatedPreviewTh = remember(preset.id, previewLightMixState.value) {
+                        preset.dark.blend(preset.light, previewLightMixState.value)
+                    }
+                    val stageBreathProvider = remember(previewLightMixState) {
+                        { presetPreviewBreathScale(previewLightMixState.value) }
+                    }
                     LiquidGlassModePreviewCard(
                         title = presetName,
                         subtitle = presetSubtitle,
-                        previewTh = if (isLightActive) preset.light else preset.dark,
+                        previewTh = animatedPreviewTh,
                         selected = preset.id == currentPresetId,
                         hostTheme = t,
-                        onSelect = {
+                        onSelect = { origin ->
                             if (!isPreview && preset.id != currentPresetId) {
-                                ThemeManager.selectPreset(preset.id)
-                                onToast(presetSwitchedToast)
+                                val apply = {
+                                    ThemeManager.selectPreset(preset.id)
+                                    onToast(presetSwitchedToast)
+                                }
+                                if (revealController != null) {
+                                    revealController.switchWithReveal(
+                                        originInRoot = origin,
+                                        accentColor = targetPresetTheme.p,
+                                        applyThemeChange = apply
+                                    )
+                                } else {
+                                    apply()
+                                }
                             }
                         },
                         compact = true,
+                        drawSelectedBorder = false,
+                        stageScale = stageBreathProvider,
                         modifier = Modifier.weight(1f).fillMaxHeight()
                     )
                 }
@@ -152,52 +301,156 @@ internal fun SettingsThemeSegment(
         }
 
         V19Card(t = t, modifier = Modifier.tabEntrance(3).subTabEntrance(1)) {
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = stringResource(R.string.theme_appearance_section_title, activeSpecName),
-                    style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                )
-                V19MicroBadge(
-                    text = spec.badge,
-                    t = t,
-                    tone = BadgeTone.ACCENT
-                )
+            AnimatedContent(
+                targetState = currentPresetId,
+                transitionSpec = {
+                    val dir = themePresetSlideDirection(initialState, targetState)
+                    // 标题行采用先淡出再纵向微滑淡入（fade-through），避免左对齐文字横向错位重叠或裁切首字
+                    val enter = slideInVertically(
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_HEADER_ENTER_MS,
+                            delayMillis = APPEARANCE_HEADER_ENTER_DELAY_MS,
+                            easing = ThemeCardTransitionEasing
+                        ),
+                        initialOffsetY = { fullHeight -> (fullHeight * 0.35f * if (dir == 0) 1 else dir).toInt() }
+                    ) + fadeIn(
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_HEADER_ENTER_MS,
+                            delayMillis = APPEARANCE_HEADER_ENTER_DELAY_MS,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                    val exit = slideOutVertically(
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_HEADER_EXIT_MS,
+                            easing = FastOutSlowInEasing
+                        ),
+                        targetOffsetY = { fullHeight -> (-fullHeight * 0.30f * if (dir == 0) 1 else dir).toInt() }
+                    ) + fadeOut(
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_HEADER_EXIT_MS,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                label = "appearanceHeaderPresetSwitch"
+            ) { presetId ->
+                val headerSpec = ThemePresets.spec(presetId)
+                val headerSpecName = stringResource(headerSpec.displayNameRes)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stringResource(R.string.theme_appearance_section_title, headerSpecName),
+                        style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    )
+                    V19MicroBadge(
+                        text = headerSpec.badge,
+                        t = t,
+                        tone = BadgeTone.ACCENT
+                    )
+                }
             }
 
-            // 当前主题的亮色 / 暗色两套预览卡片，点选即可直接切换
-            V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                LiquidGlassModePreviewCard(
-                    title = stringResource(R.string.theme_mode_light),
-                    subtitle = stringResource(spec.lightSubtitleRes),
-                    previewTh = spec.light,
-                    selected = isLightActive,
-                    hostTheme = t,
-                    onSelect = {
-                        if (!isPreview) {
-                            ThemeState.update(1)
-                            onToast(toastSwitchedLight)
+            // 当前主题的亮色 / 暗色两套预览卡片：切主题预设时按方向平滑滑动淡入；切浅/深色走整屏柔和渐变 + 选中框框横向滑移（不触发全屏波纹）
+            AnimatedContent(
+                targetState = currentPresetId,
+                transitionSpec = {
+                    val dir = themePresetSlideDirection(initialState, targetState)
+                    val enter = slideInHorizontally(
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_CARD_SWITCH_MS,
+                            easing = ThemeCardTransitionEasing
+                        ),
+                        initialOffsetX = { fullWidth ->
+                            if (dir == 0) 0 else (fullWidth * 0.22f * dir).toInt()
                         }
-                    },
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                LiquidGlassModePreviewCard(
-                    title = stringResource(R.string.theme_mode_dark),
-                    subtitle = stringResource(spec.darkSubtitleRes),
-                    previewTh = spec.dark,
-                    selected = !isLightActive,
-                    hostTheme = t,
-                    onSelect = {
-                        if (!isPreview) {
-                            ThemeState.update(2)
-                            onToast(toastSwitchedDark)
+                    ) + fadeIn(
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_CARD_FADE_IN_MS,
+                            delayMillis = 40,
+                            easing = FastOutSlowInEasing
+                        )
+                    ) + scaleIn(
+                        initialScale = 0.965f,
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_CARD_SWITCH_MS,
+                            easing = ThemeCardTransitionEasing
+                        )
+                    )
+                    val exit = slideOutHorizontally(
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_CARD_EXIT_MS,
+                            easing = FastOutSlowInEasing
+                        ),
+                        targetOffsetX = { fullWidth ->
+                            if (dir == 0) 0 else (-fullWidth * 0.18f * dir).toInt()
                         }
-                    },
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
+                    ) + fadeOut(
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_CARD_EXIT_MS,
+                            easing = FastOutSlowInEasing
+                        )
+                    ) + scaleOut(
+                        targetScale = 0.97f,
+                        animationSpec = tween(
+                            durationMillis = APPEARANCE_CARD_EXIT_MS,
+                            easing = FastOutSlowInEasing
+                        )
+                    )
+                    (enter togetherWith exit).apply {
+                        targetContentZIndex = 1f
+                    }.using(SizeTransform(clip = false))
+                },
+                modifier = Modifier.fillMaxWidth().clipToBounds(),
+                label = "appearanceCardsPresetSwitch"
+            ) { presetId ->
+                val cardSpec = ThemePresets.spec(presetId)
+                val cardSpecName = stringResource(cardSpec.displayNameRes)
+                val cardToastLight = stringResource(R.string.theme_toast_switched_light, cardSpecName)
+                val cardToastDark = stringResource(R.string.theme_toast_switched_dark, cardSpecName)
+                SlidingSelectionFrameRow(
+                    count = 2,
+                    selectedIndex = if (isLightActive) 0 else 1,
+                    cornerRadius = 18.dp,
+                    gap = 10.dp,
+                    hostTheme = t
+                ) {
+                    LiquidGlassModePreviewCard(
+                        title = stringResource(R.string.theme_mode_light),
+                        subtitle = stringResource(cardSpec.lightSubtitleRes),
+                        previewTh = cardSpec.light,
+                        selected = isLightActive,
+                        hostTheme = t,
+                        drawSelectedBorder = false,
+                        onSelect = {
+                            if (!isPreview && presetId == currentPresetId) {
+                                ThemeState.update(1)
+                                onToast(cardToastLight)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                    LiquidGlassModePreviewCard(
+                        title = stringResource(R.string.theme_mode_dark),
+                        subtitle = stringResource(cardSpec.darkSubtitleRes),
+                        previewTh = cardSpec.dark,
+                        selected = !isLightActive,
+                        hostTheme = t,
+                        drawSelectedBorder = false,
+                        onSelect = {
+                            if (!isPreview && presetId == currentPresetId) {
+                                ThemeState.update(2)
+                                onToast(cardToastDark)
+                            }
+                        },
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    )
+                }
             }
 
             Spacer(Modifier.height(14.dp))
@@ -261,6 +514,93 @@ internal fun SettingsThemeSegment(
     }
 }
 
+/**
+ * 等宽卡片行 + 共享弹性滑动选中「框框」覆盖层：
+ * 切换卡片时，2dp 主色高亮边框带轻微速度拉伸与柔和外晕，直接从旧卡片平滑滑移并弹落到新卡片上。
+ */
+@Composable
+private fun SlidingSelectionFrameRow(
+    count: Int,
+    selectedIndex: Int,
+    cornerRadius: Dp,
+    gap: Dp,
+    hostTheme: Th,
+    modifier: Modifier = Modifier,
+    content: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit
+) {
+    val safeTarget = selectedIndex.coerceIn(0, (count - 1).coerceAtLeast(0))
+    val animatedIndex = remember(count) { Animatable(safeTarget.toFloat()) }
+    LaunchedEffect(safeTarget) {
+        if (animatedIndex.targetValue != safeTarget.toFloat() || abs(animatedIndex.value - safeTarget) > 0.001f) {
+            animatedIndex.animateTo(
+                targetValue = safeTarget.toFloat(),
+                animationSpec = spring(
+                    dampingRatio = 0.74f,
+                    stiffness = 240f
+                )
+            )
+        }
+    }
+
+    val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val gapPx = with(density) { gap.toPx() }
+    val strokePx = with(density) { 2.dp.toPx() }
+    val haloStrokePx = with(density) { 5.dp.toPx() }
+    val cornerRadiusPx = with(density) { cornerRadius.toPx() }
+
+    Box(modifier.fillMaxWidth()) {
+        V19EqualHeightRow(
+            horizontalArrangement = Arrangement.spacedBy(gap),
+            content = content
+        )
+        Canvas(Modifier.matchParentSize()) {
+            if (count <= 0 || size.width <= 0f || size.height <= 0f) return@Canvas
+            val cur = animatedIndex.value
+            val vel = animatedIndex.velocity
+            val rect = computeSelectionFrameRect(
+                animatedIndex = cur,
+                velocitySlotsPerSec = vel,
+                count = count,
+                totalWidth = size.width,
+                gapPx = gapPx,
+                isRtl = isRtl
+            )
+            if (rect.width <= strokePx || size.height <= strokePx) return@Canvas
+
+            val travel = selectionFrameTravelIntensity(cur, safeTarget, vel)
+            val inset = strokePx * 0.5f
+            val innerCorner = (cornerRadiusPx - inset).coerceAtLeast(0f)
+            val frameTopLeft = Offset(rect.left + inset, inset)
+            val frameSize = Size(rect.width - strokePx, size.height - strokePx)
+
+            // 滑行途中在框框周围补一层柔和主色微光与极淡内洗色，静止落位时自然消散为利落 2dp 边框
+            if (travel > 0.01f) {
+                drawRoundRect(
+                    color = hostTheme.p.copy(alpha = 0.07f * travel),
+                    topLeft = frameTopLeft,
+                    size = frameSize,
+                    cornerRadius = CornerRadius(innerCorner)
+                )
+                drawRoundRect(
+                    color = hostTheme.p.copy(alpha = 0.22f * travel),
+                    topLeft = frameTopLeft,
+                    size = frameSize,
+                    cornerRadius = CornerRadius(innerCorner),
+                    style = Stroke(width = haloStrokePx)
+                )
+            }
+            drawRoundRect(
+                color = hostTheme.p,
+                topLeft = frameTopLeft,
+                size = frameSize,
+                cornerRadius = CornerRadius(innerCorner),
+                style = Stroke(width = strokePx)
+            )
+        }
+    }
+}
+
 @Composable
 private fun LiquidGlassModePreviewCard(
     title: String,
@@ -268,12 +608,15 @@ private fun LiquidGlassModePreviewCard(
     previewTh: Th,
     selected: Boolean,
     hostTheme: Th,
-    onSelect: () -> Unit,
+    onSelect: (Offset?) -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    drawSelectedBorder: Boolean = true,
+    stageScale: () -> Float = { 1f }
 ) {
     val outerShape = RoundedCornerShape(if (compact) 16.dp else 18.dp)
     val interactionSource = remember { MutableInteractionSource() }
+    val originTracker = remember { RevealTapOriginTracker() }
     val pressed by interactionSource.collectIsPressedAsState()
 
     // 按压回弹：按下约 90ms 轻缩到 0.955，松手用弹簧回弹（带一点过冲），对应 demo 的 90ms / 340ms
@@ -338,13 +681,14 @@ private fun LiquidGlassModePreviewCard(
 
     Column(
         modifier
-            // selectable 置于 graphicsLayer 之前，确保按压缩放时命中热区不缩小
+            // 落点采样与 selectable 均置于 graphicsLayer 之前，确保按压缩放时命中热区与落点坐标不受缩放偏移
+            .trackRevealTapOrigin(originTracker)
             .selectable(
                 selected = selected,
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.RadioButton,
-                onClick = onSelect
+                onClick = { onSelect(originTracker.resolveOrigin()) }
             )
             .graphicsLayer {
                 scaleX = pressScale
@@ -353,8 +697,8 @@ private fun LiquidGlassModePreviewCard(
             .clip(outerShape)
             .background(surfaceBg)
             .border(
-                width = androidx.compose.ui.unit.lerp(1.dp, 2.dp, sel),
-                color = borderColor,
+                width = if (drawSelectedBorder) androidx.compose.ui.unit.lerp(1.dp, 2.dp, sel) else 1.dp,
+                color = if (drawSelectedBorder) borderColor else hostTheme.hairlineBorder(),
                 shape = outerShape
             )
             .padding(if (compact) 6.dp else 8.dp),
@@ -397,11 +741,21 @@ private fun LiquidGlassModePreviewCard(
         if (compact) {
             // 3 列紧凑卡把选中圆点叠放于预览图右上角，释放下方整行宽度避免 360dp 屏截断主题名
             Box(Modifier.fillMaxWidth()) {
-                LiquidGlassMiniPreviewStage(previewTh = previewTh, emphasis = emphasisProvider, compact = true)
+                LiquidGlassMiniPreviewStage(
+                    previewTh = previewTh,
+                    emphasis = emphasisProvider,
+                    stageScale = stageScale,
+                    compact = true
+                )
                 radioBadge(Modifier.align(Alignment.TopEnd).padding(5.dp))
             }
         } else {
-            LiquidGlassMiniPreviewStage(previewTh = previewTh, emphasis = emphasisProvider, compact = false)
+            LiquidGlassMiniPreviewStage(
+                previewTh = previewTh,
+                emphasis = emphasisProvider,
+                stageScale = stageScale,
+                compact = false
+            )
         }
 
         Row(
@@ -490,7 +844,12 @@ private fun DrawnCheckTick(
 
 /** 主题迷你骨架预览：背景光晕 + 卡片表面 + 主色标题条，全部取自预览主题的调色板与材质 token */
 @Composable
-private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = { 1f }, compact: Boolean = false) {
+private fun LiquidGlassMiniPreviewStage(
+    previewTh: Th,
+    emphasis: () -> Float = { 1f },
+    stageScale: () -> Float = { 1f },
+    compact: Boolean = false
+) {
     val stageShape = RoundedCornerShape(if (compact) 11.dp else 13.dp)
     val linePrimary = previewTh.ob.copy(alpha = 0.30f)
     val lineSecondary = previewTh.ob.copy(alpha = 0.14f)
@@ -500,6 +859,11 @@ private fun LiquidGlassMiniPreviewStage(previewTh: Th, emphasis: () -> Float = {
         Modifier
             .fillMaxWidth()
             .height(if (compact) 92.dp else 126.dp)
+            .graphicsLayer {
+                val s = stageScale()
+                scaleX = s
+                scaleY = s
+            }
             .clip(stageShape)
             // 未选中时轻微压暗 + 去饱和，选中过程中由暗到亮（推迟到绘制阶段读取，避免每帧重组预览子树）
             .drawWithContent {

@@ -1,6 +1,14 @@
 package com.hwb.aianswerer.ui.pages
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,10 +22,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,6 +47,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -73,9 +84,11 @@ import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.BadgeTone
 import com.hwb.aianswerer.ui.components.SegmentOption
 import com.hwb.aianswerer.ui.components.V19Card
+import com.hwb.aianswerer.ui.components.V19FlushCard
 import com.hwb.aianswerer.ui.components.V19MicroBadge
 import com.hwb.aianswerer.ui.components.V19SegmentedBar
 import com.hwb.aianswerer.ui.components.V19SheetDialog
+import com.hwb.aianswerer.ui.components.V19StatusDot
 import com.hwb.aianswerer.ui.components.V19Switch
 import com.hwb.aianswerer.ui.components.V19WarnBanner
 import com.hwb.aianswerer.ui.components.hairlineBorder
@@ -146,13 +159,99 @@ private fun buildRagModelOptions(isPreview: Boolean): List<RagModelOption> =
         }.getOrDefault(emptyList())
     }
 
-private data class SearchRowModel(
+internal data class SearchRowModel(
     val entry: WebSearchProviderEntry,
     val enabled: Boolean,
     val hasCredential: Boolean,
     /** 自建免鉴权实例（API Key 可选且留空，已配置非官方自建 Host） */
     val selfHostedKeyless: Boolean = false
 )
+
+internal enum class SearchSectionBadgeTone { OK, WARN, NEUTRAL }
+
+internal data class SearchSectionSummary(
+    val enabledCount: Int,
+    val totalCount: Int,
+    val effectiveDefaultId: String?,
+    val effectiveDefaultName: String?,
+    val headerBadgeText: String,
+    val headerBadgeTone: SearchSectionBadgeTone,
+    val defaultBadgeText: String?,
+    val defaultBadgeTone: SearchSectionBadgeTone,
+    val subtitle: String,
+    val defaultMissingCredential: Boolean
+)
+
+internal fun buildSearchSectionSummary(
+    rows: List<SearchRowModel>,
+    globalEnabled: Boolean,
+    defaultSearchName: String
+): SearchSectionSummary {
+    val totalCount = rows.size
+    val enabledRows = rows.filter { it.enabled }
+    val enabledCount = enabledRows.size
+    val defaultDisabled = defaultSearchName == WebSearchSelection.DISABLED_PROVIDER
+    val effectiveDefaultRow = when {
+        enabledRows.isEmpty() || defaultDisabled -> null
+        else -> enabledRows.firstOrNull { it.entry.name == defaultSearchName } ?: enabledRows.first()
+    }
+    val defaultMissingCredential = effectiveDefaultRow != null && !effectiveDefaultRow.hasCredential
+
+    val (headerBadgeText, headerBadgeTone) = when {
+        enabledCount == 0 -> "未启用" to SearchSectionBadgeTone.NEUTRAL
+        !globalEnabled -> "已暂停 · $enabledCount/$totalCount" to SearchSectionBadgeTone.NEUTRAL
+        defaultDisabled -> "已关闭 · $enabledCount/$totalCount" to SearchSectionBadgeTone.NEUTRAL
+        defaultMissingCredential -> "待配置 · $enabledCount/$totalCount" to SearchSectionBadgeTone.WARN
+        else -> "已启用 $enabledCount/$totalCount" to SearchSectionBadgeTone.OK
+    }
+
+    val (defaultBadgeText, defaultBadgeTone) = when {
+        effectiveDefaultRow == null -> null to SearchSectionBadgeTone.NEUTRAL
+        !globalEnabled -> "默认 · ${effectiveDefaultRow.entry.name}" to SearchSectionBadgeTone.NEUTRAL
+        defaultMissingCredential -> "默认 · ${effectiveDefaultRow.entry.name}" to SearchSectionBadgeTone.WARN
+        else -> "默认 · ${effectiveDefaultRow.entry.name}" to SearchSectionBadgeTone.OK
+    }
+
+    val subtitle = when {
+        enabledCount == 0 -> "暂未启用服务商 · 共 $totalCount 家可选"
+        !globalEnabled -> "已启用 $enabledCount/$totalCount 家 · 联网总开关已关闭"
+        defaultDisabled -> "已启用 $enabledCount/$totalCount 家 · 默认搜索源已关闭"
+        defaultMissingCredential -> "${effectiveDefaultRow!!.entry.name} 待配置凭据 · 共 $totalCount 家"
+        else -> {
+            val orderedNames = buildList {
+                effectiveDefaultRow?.let { add(it.entry.name) }
+                enabledRows.forEach { r ->
+                    if (r.entry.id != effectiveDefaultRow?.entry?.id) add(r.entry.name)
+                }
+            }
+            val namesPreview = if (orderedNames.size <= 3) {
+                orderedNames.joinToString("、")
+            } else {
+                orderedNames.take(2).joinToString("、") + " 等 ${orderedNames.size} 家"
+            }
+            "已启用：$namesPreview · 共 $totalCount 家"
+        }
+    }
+
+    return SearchSectionSummary(
+        enabledCount = enabledCount,
+        totalCount = totalCount,
+        effectiveDefaultId = effectiveDefaultRow?.entry?.id,
+        effectiveDefaultName = effectiveDefaultRow?.entry?.name,
+        headerBadgeText = headerBadgeText,
+        headerBadgeTone = headerBadgeTone,
+        defaultBadgeText = defaultBadgeText,
+        defaultBadgeTone = defaultBadgeTone,
+        subtitle = subtitle,
+        defaultMissingCredential = defaultMissingCredential
+    )
+}
+
+private fun SearchSectionBadgeTone.toBadgeTone(): BadgeTone = when (this) {
+    SearchSectionBadgeTone.OK -> BadgeTone.OK
+    SearchSectionBadgeTone.WARN -> BadgeTone.WARN
+    SearchSectionBadgeTone.NEUTRAL -> BadgeTone.NEUTRAL
+}
 
 private fun buildSearchRows(isPreview: Boolean): List<SearchRowModel> =
     if (isPreview) {
@@ -231,6 +330,7 @@ fun ExtensionsPage(
     }
     var localBanksGen by remember { mutableIntStateOf(0) }
     var scopeFilter by rememberSaveable { mutableStateOf(ExtScope.ALL) }
+    var searchProvidersExpanded by rememberSaveable { mutableStateOf(false) }
     var showAddMcpSheet by remember { mutableStateOf(false) }
     var showRagModelSheet by remember { mutableStateOf(false) }
     val subTabAnim = rememberSubTabEntranceState()
@@ -325,19 +425,44 @@ fun ExtensionsPage(
     val visibleSearch = if (scopeFilter == ExtScope.ENABLED) searchRows.filter { it.enabled } else searchRows
     val visibleMcp = if (scopeFilter == ExtScope.ENABLED) mcpServers.filter { it.enabled } else mcpServers
     val visibleBanks = if (scopeFilter == ExtScope.ENABLED) localBanks.filter { it.enabled } else localBanks
+    val searchSummary = remember(searchRows, searchGlobalEnabled, defaultSearchName) {
+        buildSearchSectionSummary(
+            rows = searchRows,
+            globalEnabled = searchGlobalEnabled,
+            defaultSearchName = defaultSearchName
+        )
+    }
+    val searchVisualItemCount = if (scopeFilter == ExtScope.ENABLED) visibleSearch.size.coerceAtLeast(1) else 1
 
-    // 子标签内容入场：联网搜索 + 外部 MCP + 本地题库，从上到下依次错峰。
+    // 子标签内容入场：联网搜索 + 外部 MCP + 本地题库 + 语音转写，从上到下依次错峰。
     fun subTabItemCount(scope: ExtScope): Int {
-        val searchCount = if (scope == ExtScope.ENABLED) searchRows.count { it.enabled } else searchRows.size
+        val searchCount = if (scope == ExtScope.ENABLED) searchRows.count { it.enabled }.coerceAtLeast(1) else 1
         val mcpCount = if (scope == ExtScope.ENABLED) mcpServers.count { it.enabled } else mcpServers.size
         val bankCount = if (scope == ExtScope.ENABLED) localBanks.count { it.enabled } else localBanks.size
         val audioCount = if (scope == ExtScope.ALL || audioAsrEnabled) 1 else 0
-        return 1 + searchCount.coerceAtLeast(1) + 1 + mcpCount.coerceAtLeast(1) + 1 + 1 + 1 + bankCount.coerceAtLeast(1) + 1 + audioCount
+        return 1 + searchCount + 1 + mcpCount.coerceAtLeast(1) + 1 + 1 + 1 + bankCount.coerceAtLeast(1) + 1 + audioCount
     }
-    val mcpHeaderIndex = 1 + visibleSearch.size.coerceAtLeast(1)
+    val mcpHeaderIndex = 1 + searchVisualItemCount
     val addMcpIndex = mcpHeaderIndex + 1 + visibleMcp.size.coerceAtLeast(1)
     val bankHeaderIndex = addMcpIndex + 1
     val addBankIndex = bankHeaderIndex + 2 + visibleBanks.size.coerceAtLeast(1)
+
+    fun toggleSearchProvider(row: SearchRowModel, enable: Boolean) {
+        if (isPreview) return
+        if (enable && !row.hasCredential) {
+            Toast.makeText(context, "请先为 ${row.entry.name} 填写 API Key 或 Host", Toast.LENGTH_SHORT).show()
+            onOpenSearchDetail(row.entry.id)
+            return
+        }
+        val saved = WebSearchStorage.getUserConfig(row.entry.id)
+        writeConfig {
+            WebSearchStorage.saveUserConfig(row.entry.id, saved.copy(enabled = enable))
+            if (enable && (defaultSearchName.isBlank() || defaultSearchName == WebSearchSelection.DISABLED_PROVIDER)) {
+                AppConfig.saveWebSearchProvider(row.entry.name)
+            }
+        }
+        reloadAll()
+    }
 
     val currentModel = if (isPreview) "deepseek-flash" else currentRoute?.modelId.orEmpty()
     val modelSupportsTools = isPreview || currentRoute?.supportsTools == true
@@ -437,139 +562,206 @@ fun ExtensionsPage(
                     Modifier.fillMaxWidth().tabEntrance(3),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        "联网搜索（内置 · ${visibleSearch.size}）",
-                        style = DW.LabelSmall.copy(color = t.osv, fontWeight = FontWeight.Bold, fontSize = 11.5.sp),
-                        modifier = Modifier.subTabEntrance(0).padding(horizontal = 4.dp)
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().subTabEntrance(0).padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "联网搜索（内置 · ${visibleSearch.size}）",
+                            style = DW.LabelSmall.copy(color = t.osv, fontWeight = FontWeight.Bold, fontSize = 11.5.sp)
+                        )
+                        V19MicroBadge(
+                            text = searchSummary.headerBadgeText,
+                            t = t,
+                            tone = searchSummary.headerBadgeTone.toBadgeTone()
+                        )
+                    }
 
-                    if (visibleSearch.isEmpty()) {
-                        V19Card(t = t, modifier = Modifier.subTabEntrance(1), contentPadding = 14.dp) {
-                            Text("暂未启用任何联网搜索服务，请切换至「全部扩展」点击进入配置。", style = DW.BodySmall.copy(color = t.osv))
-                        }
-                    } else {
-                        visibleSearch.forEachIndexed { rowIndex, row ->
-                            val isDefault = row.enabled && (defaultSearchName == row.entry.name || (defaultSearchName.isBlank() && row == visibleSearch.firstOrNull { it.enabled }))
-                            val badgeLabel = when {
-                                row.entry.id == "exa-mcp" -> "MCP · 免 Key"
-                                row.entry.requiresApiKey -> "API"
-                                row.entry.apiKeyOptional -> "API · 自建免 Key"
-                                row.entry.requiresHost -> "LOCAL"
-                                else -> "FREE"
-                            }
+                    if (scopeFilter == ExtScope.ENABLED) {
+                        if (visibleSearch.isEmpty()) {
                             V19Card(
                                 t = t,
-                                modifier = Modifier.subTabEntrance(1 + rowIndex),
-                                cornerRadius = 17.dp,
-                                contentPadding = 12.dp
+                                modifier = Modifier
+                                    .subTabEntrance(1)
+                                    .clickable {
+                                        searchProvidersExpanded = true
+                                        subTabAnim.prepare(subTabItemCount(ExtScope.ALL))
+                                        scopeFilter = ExtScope.ALL
+                                    },
+                                contentPadding = 14.dp
                             ) {
                                 Row(
                                     Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "暂未启用任何联网搜索服务，点击前往「全部扩展」展开配置",
+                                        style = DW.BodySmall.copy(color = t.osv),
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    Text("›", style = DW.LabelLarge.copy(color = t.osv))
+                                }
+                            }
+                        } else {
+                            visibleSearch.forEachIndexed { rowIndex, row ->
+                                V19Card(
+                                    t = t,
+                                    modifier = Modifier.subTabEntrance(1 + rowIndex),
+                                    cornerRadius = 17.dp,
+                                    contentPadding = 12.dp
+                                ) {
+                                    SearchProviderRowContent(
+                                        t = t,
+                                        row = row,
+                                        isDefault = row.entry.id == searchSummary.effectiveDefaultId,
+                                        onOpenDetail = { onOpenSearchDetail(row.entry.id) },
+                                        onToggleEnabled = { enable -> toggleSearchProvider(row, enable) }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        val chevRot by animateFloatAsState(
+                            targetValue = if (searchProvidersExpanded) 180f else 0f,
+                            animationSpec = spring(dampingRatio = 0.75f, stiffness = 420f),
+                            label = "searchProvidersChev"
+                        )
+                        val summaryDotColor = when {
+                            searchSummary.enabledCount == 0 || !searchGlobalEnabled || searchSummary.effectiveDefaultId == null -> t.to
+                            searchSummary.defaultMissingCredential -> t.ac
+                            else -> t.ok
+                        }
+                        V19FlushCard(
+                            t = t,
+                            modifier = Modifier.subTabEntrance(1),
+                            cornerRadius = 17.dp
+                        ) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { searchProvidersExpanded = !searchProvidersExpanded }
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    Modifier.weight(1f).padding(end = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Row(
-                                        Modifier
-                                            .weight(1f)
-                                            .clickable { onOpenSearchDetail(row.entry.id) },
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Box(Modifier.size(36.dp)) {
-                                            Box(
-                                                Modifier
-                                                    .fillMaxSize()
-                                                    .clip(RoundedCornerShape(11.dp))
-                                                    .background(if (row.enabled) t.p else t.osv.copy(alpha = 0.42f)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    row.entry.name.take(1).uppercase(),
-                                                    style = DW.LabelLarge.copy(
-                                                        color = if (row.enabled) t.p.contrastOnColor() else Color.White,
-                                                        fontWeight = FontWeight.Bold
-                                                    )
-                                                )
-                                            }
-                                            Box(
-                                                Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .size(10.dp)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        when {
-                                                            row.enabled && row.hasCredential -> t.ok
-                                                            row.enabled -> t.ac
-                                                            else -> t.to
-                                                        }
-                                                    )
-                                                    .border(1.5.dp, t.bg1, CircleShape)
-                                            )
-                                        }
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                            ) {
-                                                Text(
-                                                    row.entry.name,
-                                                    modifier = Modifier.weight(1f, fill = false),
-                                                    style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                V19MicroBadge(badgeLabel, t)
-                                                if (isDefault) V19MicroBadge("默认", t, tone = BadgeTone.OK)
-                                            }
-                                            Text(
-                                                text = when {
-                                                    !row.hasCredential ->
-                                                        if (row.entry.apiKeyOptional) "点击填写 API Key 或自建 Host"
-                                                        else "点击配置 API Key / Host"
-                                                    row.enabled && row.selfHostedKeyless -> "1/1 Tool · 自建免鉴权"
-                                                    row.enabled -> "1/1 Tool · 已就绪"
-                                                    else -> "点击进入详情配置"
-                                                },
-                                                style = DW.LabelSmall.copy(
-                                                    color = if (!row.hasCredential && row.enabled) t.ac else t.osv,
-                                                    fontFamily = FontFamily.Monospace,
-                                                    fontSize = 10.sp
-                                                ),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                        V19StatusDot(color = summaryDotColor, size = 7.dp)
+                                        Text(
+                                            "内置搜索服务商",
+                                            style = DW.BodyMedium.copy(
+                                                color = t.ob,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.5.sp
+                                            ),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        searchSummary.defaultBadgeText?.let { badgeText ->
+                                            V19MicroBadge(
+                                                text = badgeText,
+                                                t = t,
+                                                tone = searchSummary.defaultBadgeTone.toBadgeTone(),
+                                                modifier = Modifier.weight(1f, fill = false)
                                             )
                                         }
                                     }
-                                    V19Switch(
-                                        checked = row.enabled,
-                                        t = t,
-                                        onCheckedChange = { enable ->
-                                            if (isPreview) return@V19Switch
-                                            if (enable && !row.hasCredential) {
-                                                Toast.makeText(context, "请先为 ${row.entry.name} 填写 API Key 或 Host", Toast.LENGTH_SHORT).show()
-                                                onOpenSearchDetail(row.entry.id)
-                                                return@V19Switch
-                                            }
-                                            val saved = WebSearchStorage.getUserConfig(row.entry.id)
-                                            writeConfig {
-                                                WebSearchStorage.saveUserConfig(row.entry.id, saved.copy(enabled = enable))
-                                                if (enable && (defaultSearchName.isBlank() || defaultSearchName == WebSearchSelection.DISABLED_PROVIDER)) {
-                                                    AppConfig.saveWebSearchProvider(row.entry.name)
-                                                }
-                                            }
-                                            reloadAll()
-                                        }
+                                    Text(
+                                        text = searchSummary.subtitle,
+                                        style = DW.LabelSmall.copy(
+                                            color = if (searchSummary.defaultMissingCredential && searchGlobalEnabled) t.ac else t.osv,
+                                            fontSize = 11.sp
+                                        ),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    Box(
+                                }
+                                Row(
+                                    Modifier
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(t.subtleSurface())
+                                        .border(1.dp, t.hairlineBorder(), RoundedCornerShape(9.dp))
+                                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    val toggleColor = if (searchProvidersExpanded) t.osv else t.ob
+                                    Text(
+                                        text = if (searchProvidersExpanded) "收起" else "展开",
+                                        style = DW.LabelSmall.copy(
+                                            color = toggleColor,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    )
+                                    Text(
+                                        text = "▾",
+                                        style = DW.LabelMedium.copy(color = toggleColor),
+                                        modifier = Modifier.graphicsLayer { rotationZ = chevRot }
+                                    )
+                                }
+                            }
+
+                            AnimatedVisibility(
+                                visible = searchProvidersExpanded,
+                                enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(tween(180)),
+                                exit = shrinkVertically(spring(dampingRatio = 0.9f, stiffness = 500f)) + fadeOut(tween(140))
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    HorizontalDivider(color = t.hairlineBorder(), thickness = 0.75.dp)
+                                    searchRows.forEachIndexed { rowIndex, row ->
+                                        if (rowIndex > 0) {
+                                            HorizontalDivider(
+                                                color = t.hairlineBorder().copy(alpha = 0.65f),
+                                                thickness = 0.5.dp,
+                                                modifier = Modifier.padding(horizontal = 12.dp)
+                                            )
+                                        }
+                                        Box(
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                        ) {
+                                            SearchProviderRowContent(
+                                                t = t,
+                                                row = row,
+                                                isDefault = row.entry.id == searchSummary.effectiveDefaultId,
+                                                onOpenDetail = { onOpenSearchDetail(row.entry.id) },
+                                                onToggleEnabled = { enable -> toggleSearchProvider(row, enable) }
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(color = t.hairlineBorder(), thickness = 0.75.dp)
+                                    Row(
                                         Modifier
-                                            .size(28.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .fillMaxWidth()
                                             .background(t.subtleSurface())
-                                            .border(1.dp, t.hairlineBorder(), RoundedCornerShape(8.dp))
-                                            .clickable { onOpenSearchDetail(row.entry.id) },
-                                        contentAlignment = Alignment.Center
+                                            .clickable { searchProvidersExpanded = false }
+                                            .padding(vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("›", style = DW.LabelLarge.copy(color = t.osv))
+                                        Text(
+                                            text = "收起服务商列表",
+                                            style = DW.LabelSmall.copy(
+                                                color = t.osv,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "▴",
+                                            style = DW.LabelSmall.copy(color = t.osv)
+                                        )
                                     }
                                 }
                             }
@@ -1100,6 +1292,117 @@ fun ExtensionsPage(
                 }
             )
         }
+    }
+}
 
+@Composable
+private fun SearchProviderRowContent(
+    t: Th,
+    row: SearchRowModel,
+    isDefault: Boolean,
+    onOpenDetail: () -> Unit,
+    onToggleEnabled: (Boolean) -> Unit
+) {
+    val badgeLabel = when {
+        row.entry.id == "exa-mcp" -> "MCP · 免 Key"
+        row.entry.requiresApiKey -> "API"
+        row.entry.apiKeyOptional -> "API · 自建免 Key"
+        row.entry.requiresHost -> "LOCAL"
+        else -> "FREE"
+    }
+    val dotBorderColor = if (t.isLiquidGlass) t.ch.dotB else t.gt
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .clickable(onClick = onOpenDetail),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(Modifier.size(36.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(if (row.enabled) t.p else t.osv.copy(alpha = 0.42f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        row.entry.name.take(1).uppercase(),
+                        style = DW.LabelLarge.copy(
+                            color = if (row.enabled) t.p.contrastOnColor() else Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                }
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(10.dp)
+                        .clip(CircleShape)
+                        .background(
+                            when {
+                                row.enabled && row.hasCredential -> t.ok
+                                row.enabled -> t.ac
+                                else -> t.to
+                            }
+                        )
+                        .border(1.5.dp, dotBorderColor, CircleShape)
+                )
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Text(
+                        row.entry.name,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    V19MicroBadge(badgeLabel, t)
+                    if (isDefault) V19MicroBadge("默认", t, tone = BadgeTone.OK)
+                }
+                Text(
+                    text = when {
+                        !row.hasCredential ->
+                            if (row.entry.apiKeyOptional) "点击填写 API Key 或自建 Host"
+                            else "点击配置 API Key / Host"
+                        row.enabled && row.selfHostedKeyless -> "1/1 Tool · 自建免鉴权"
+                        row.enabled -> "1/1 Tool · 已就绪"
+                        else -> "点击进入详情配置"
+                    },
+                    style = DW.LabelSmall.copy(
+                        color = if (!row.hasCredential && row.enabled) t.ac else t.osv,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        V19Switch(
+            checked = row.enabled,
+            t = t,
+            onCheckedChange = onToggleEnabled
+        )
+        Box(
+            Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(t.subtleSurface())
+                .border(1.dp, t.hairlineBorder(), RoundedCornerShape(8.dp))
+                .clickable(onClick = onOpenDetail),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("›", style = DW.LabelLarge.copy(color = t.osv))
+        }
     }
 }

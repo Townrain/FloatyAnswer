@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -73,9 +74,15 @@ object ThemeManager {
     /** 深浅色外观 / 主题预设切换时整套调色板的渐变时长（ease-in-out，与 demo 的 520ms 一致） */
     const val THEME_TRANSITION_MS = 520
 
-    /** 获取当前生效的 [Th] —— 实时响应深浅色外观切换，切换时整套调色板柔和渐变 */
+    /**
+     * 获取当前生效的 [Th] —— 实时响应深浅色外观与预设切换。
+     * 当外部空间转场（如全屏圆形波纹揭幕）接管本次切换时，递增 [instantSnapToken] 可令底层调色板
+     * 在首帧直接落位到目标主题，避免旧画面快照之下再叠加一轮 520ms 原地颜色渐变；
+     * 其余场景（系统深浅色自动切换、悬浮窗、截帧回退）保持平滑调色板渐变。
+     */
     @Composable
-    fun getCurrentTheme(): Th = animateThPalette(getTargetTheme())
+    fun getCurrentTheme(instantSnapToken: Int = 0): Th =
+        animateThPalette(getTargetTheme(), instantSnapToken)
 
     /**
      * 当前目标主题（不做渐变的静止调色板）。
@@ -101,19 +108,32 @@ object ThemeManager {
      * 导致 Compose 取消快照订阅而把界面锁死在旧主题。
      */
     @Composable
-    private fun animateThPalette(target: Th): Th {
+    private fun animateThPalette(target: Th, instantSnapToken: Int): Th {
         val progress = remember { Animatable(1f) }
         var from by remember { mutableStateOf(target) }
         var activeTo by remember { mutableStateOf(target) }
+        val handledSnapToken = remember { mutableIntStateOf(instantSnapToken) }
 
-        LaunchedEffect(target) {
+        // 当本次目标切换由全屏圆形波纹接管时，首帧组合期即直接返回 target，避免延迟到 LaunchedEffect 后才换色
+        val shouldSnapNow = activeTo !== target && instantSnapToken != handledSnapToken.intValue
+
+        LaunchedEffect(target, instantSnapToken) {
+            val snapRequested = instantSnapToken != handledSnapToken.intValue
+            handledSnapToken.intValue = instantSnapToken
             if (activeTo === target && progress.value >= 1f) return@LaunchedEffect
-            // 先停稳进行中的旧动画，再决定继续收尾还是开启新一轮过渡：
-            // 1) 快速往返（A→B→C→B 且 C 尚未写入 activeTo）时，activeTo 仍为 B 但 progress < 1f，
+            // 先停稳进行中的旧动画，再决定直接落位、继续收尾还是开启新一轮过渡：
+            // 1) 空间揭幕接管（snapRequested）时直接落位到 target，消除底图与波纹叠加重绘；
+            // 2) 快速往返（A→B→C→B 且 C 尚未写入 activeTo）时，activeTo 仍为 B 但 progress < 1f，
             //    必须继续完成剩余进度，不能早退把界面锁死在中间态；
-            // 2) 切换到新目标时，先捕获当前实际呈现的中间帧再复位进度并更新起止点，
+            // 3) 切换到新目标时，先捕获当前实际呈现的中间帧再复位进度并更新起止点，
             //    避免 MutatorMutex 挂起期间提前写入 from 导致一帧向前跳色。
             progress.stop()
+            if (snapRequested) {
+                from = target
+                activeTo = target
+                progress.snapTo(1f)
+                return@LaunchedEffect
+            }
             if (activeTo === target) {
                 val remainingMs = (THEME_TRANSITION_MS * (1f - progress.value.coerceIn(0f, 1f)))
                     .toInt().coerceAtLeast(1)
@@ -134,7 +154,7 @@ object ThemeManager {
         }
 
         val p = progress.value
-        return if (p >= 1f && activeTo === target) {
+        return if (shouldSnapNow || (p >= 1f && activeTo === target)) {
             target
         } else {
             from.blend(activeTo, p)

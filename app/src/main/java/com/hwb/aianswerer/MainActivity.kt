@@ -234,7 +234,8 @@ class MainActivity : BaseActivity() {
 
         setContent {
             AIAnswererTheme {
-                val t = sandboxTheme()
+                val revealController = rememberThemeRevealController(window = this@MainActivity.window)
+                val t = ThemeManager.getCurrentTheme(instantSnapToken = revealController.snapToken)
                 // 静止的目标调色板：主题过渡期间只让当前可见页逐帧渐变，其余常驻页保持最终配色不跟着重组
                 val restingT = ThemeManager.getTargetTheme()
                 var lastSubpage by remember { mutableStateOf<MainSubpage?>(null) }
@@ -296,8 +297,12 @@ class MainActivity : BaseActivity() {
                     activeSubpage = null
                 }
             )
-            // 向下分发唯一动画主题，弹窗 / 输入框等内部调用 sandboxTheme() 时不再各自创建独立 Animatable
-            CompositionLocalProvider(LocalSandboxTheme provides t) {
+            // 向下分发唯一动画主题与全屏圆形波纹揭幕控制器，避免弹窗 / 输入框等各自创建独立 Animatable
+            CompositionLocalProvider(
+                LocalSandboxTheme provides t,
+                LocalThemeRevealController provides revealController
+            ) {
+                ThemeRevealSurface(controller = revealController) {
                 Box(Modifier.fillMaxSize()) {
                     SubpageTransitionHost(
                         state = subpageTransition,
@@ -472,6 +477,7 @@ class MainActivity : BaseActivity() {
                         }
                     )
                 }
+            }
             }
             }
             }
