@@ -117,7 +117,6 @@ internal object ConfigStorage {
     internal const val QUICK_MODE_MULTI_IMAGE = "multi_image"
     internal const val QUICK_MODE_FORCE_SHOT = "force_shot"
     internal const val QUICK_MODE_LISTEN = "listen"
-    internal const val QUICK_MODE_AUDIO_ASK = "audio_ask"
     /** Increment when a new default quick action must be merged into persisted user lists. */
     internal const val QUICK_MODES_VERSION = 2
     internal val DEFAULT_QUICK_MODES = linkedSetOf(
@@ -127,8 +126,7 @@ internal object ConfigStorage {
         QUICK_MODE_RECORD,
         QUICK_MODE_MULTI_IMAGE,
         QUICK_MODE_FORCE_SHOT,
-        QUICK_MODE_LISTEN,
-        QUICK_MODE_AUDIO_ASK
+        QUICK_MODE_LISTEN
     )
 
     private var mmkv: MMKV? = null

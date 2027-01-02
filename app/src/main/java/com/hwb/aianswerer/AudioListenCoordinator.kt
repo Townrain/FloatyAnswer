@@ -56,6 +56,7 @@ class AudioListenCoordinator(
 
     interface Callbacks {
         fun onListeningChanged(listening: Boolean)
+        fun onFinalizingChanged(finalizing: Boolean) = Unit
         fun onHealthChanged(state: AudioHealthState)
         fun onTranscriptChanged(text: String)
         fun onTranscriptSegment(text: String) = Unit
@@ -163,6 +164,8 @@ class AudioListenCoordinator(
     private val history = ArrayDeque<TranscriptEntry>()
     private var transcriptSequence = 0L
     private var consecutiveAsrErrors = 0
+    @Volatile
+    private var sessionHadAsrError = false
     private val signalMonitor = AudioSignalMonitor()
     private var segmenter = SilenceVadSegmenter(minSpeechDurationMs = minSpeechDurationMs)
     private var backend: AudioCaptureBackend? = null
@@ -175,6 +178,10 @@ class AudioListenCoordinator(
 
     @Volatile
     var isListening: Boolean = false
+        private set
+
+    @Volatile
+    var isFinalizing: Boolean = false
         private set
 
     fun start(source: AudioSourceType): Boolean {
@@ -193,19 +200,22 @@ class AudioListenCoordinator(
         }
 
         synchronized(historyLock) { history.clear() }
-        consecutiveAsrErrors = 0
-        val session = ++sessionGeneration
         val nextQueue = BoundedWorkQueue(maxPendingSegments = MAX_PENDING_SEGMENTS)
+        val session: Long
         synchronized(captureStateLock) {
+            consecutiveAsrErrors = 0
+            sessionHadAsrError = false
+            session = ++sessionGeneration
             segmenter = SilenceVadSegmenter(minSpeechDurationMs = minSpeechDurationMs)
             signalMonitor.reset()
+            backend = nextBackend
+            queue = nextQueue
+            isListening = true
+            isFinalizing = false
         }
-        backend = nextBackend
-        queue = nextQueue
-        isListening = true
         callbacks.onListeningChanged(true)
 
-        workerJob = scope.launch {
+        val nextWorker = scope.launch(start = CoroutineStart.LAZY) {
             nextQueue.drain { item ->
                 when (item) {
                     is WorkItem.Segment -> transcribeSegment(item.value, session)
@@ -213,7 +223,7 @@ class AudioListenCoordinator(
                 }
             }
         }
-        captureJob = scope.launch {
+        val nextCapture = scope.launch(start = CoroutineStart.LAZY) {
             var completedNormally = false
             try {
                 nextBackend.openStream().collect { frame ->
@@ -239,52 +249,230 @@ class AudioListenCoordinator(
             } catch (e: Exception) {
                 if (isCurrentSession(session)) callbacks.onError(e.message ?: messages.captureFailed)
             } finally {
-                if (completedNormally && isCurrentSession(session)) {
-                    val trailing = synchronized(captureStateLock) {
-                        if (isCurrentSession(session)) segmenter.flush() else null
+                val (wasListening, shouldRelease) = synchronized(captureStateLock) {
+                    if (backend === nextBackend) {
+                        if (completedNormally && isCurrentSession(session)) {
+                            val trailing = segmenter.flush()
+                            if (trailing != null) nextQueue.enqueueSegment(trailing)
+                        }
+                        backend = null
+                        val active = isCurrentSession(session)
+                        if (active) isListening = false
+                        nextQueue.close()
+                        active to true
+                    } else {
+                        false to false
                     }
-                    if (trailing != null) nextQueue.enqueueSegment(trailing)
                 }
-                nextQueue.close()
-                releaseBackend(nextBackend)
-                if (backend === nextBackend && isCurrentSession(session)) {
-                    backend = null
-                    isListening = false
+                if (shouldRelease) {
+                    releaseBackend(nextBackend)
+                }
+                if (wasListening) {
                     callbacks.onListeningChanged(false)
                 }
             }
         }
+        val stillActive = synchronized(captureStateLock) {
+            if (isCurrentSession(session) && backend === nextBackend) {
+                workerJob = nextWorker
+                captureJob = nextCapture
+                true
+            } else {
+                false
+            }
+        }
+        if (!stillActive) {
+            nextWorker.cancel()
+            nextCapture.cancel()
+            return false
+        }
+        nextWorker.start()
+        nextCapture.start()
         return true
     }
 
     fun stop() {
-        if (!isListening && captureJob == null && workerJob == null && submitJob == null && backend == null) return
-        // Invalidate callbacks/results before cancellation, since a backend or ASR implementation
-        // may finish concurrently with stop() or even return after its coroutine was cancelled.
-        sessionGeneration += 1
-        consecutiveAsrErrors = 0
-        val wasListening = isListening
-        val activeCapture = captureJob
-        val activeWorker = workerJob
-        val activeSubmit = submitJob
-        val activeBackend = backend
-        val activeQueue = queue
-        isListening = false
-        captureJob = null
-        workerJob = null
-        submitJob = null
-        backend = null
-        queue = null
+        val wasListening: Boolean
+        val wasFinalizing: Boolean
+        val activeCapture: Job?
+        val activeWorker: Job?
+        val activeSubmit: Job?
+        val activeBackend: AudioCaptureBackend?
+        val activeQueue: BoundedWorkQueue?
+        synchronized(captureStateLock) {
+            if (!isListening && !isFinalizing && captureJob == null && workerJob == null && submitJob == null && backend == null) {
+                return
+            }
+            // Invalidate callbacks/results before cancellation, since a backend or ASR implementation
+            // may finish concurrently with stop() or even return after its coroutine was cancelled.
+            sessionGeneration += 1
+            consecutiveAsrErrors = 0
+            sessionHadAsrError = false
+            wasListening = isListening
+            wasFinalizing = isFinalizing
+            activeCapture = captureJob
+            activeWorker = workerJob
+            activeSubmit = submitJob
+            activeBackend = backend
+            activeQueue = queue
+            isListening = false
+            isFinalizing = false
+            captureJob = null
+            workerJob = null
+            submitJob = null
+            backend = null
+            queue = null
+            segmenter.release()
+            signalMonitor.reset()
+        }
         activeCapture?.cancel()
         activeWorker?.cancel()
         activeSubmit?.cancel()
         activeQueue?.close()
         if (activeBackend != null) releaseBackend(activeBackend)
+        if (wasListening) callbacks.onListeningChanged(false)
+        if (wasFinalizing) callbacks.onFinalizingChanged(false)
+    }
+
+    /**
+     * Stops live capture immediately, flushes any trailing speech, waits for in-flight ASR work
+     * to drain, and delivers the accumulated transcript via [Callbacks.onQuestionReady].
+     *
+     * When [afterSequence] is non-null, only transcript segments newer than that sequence are
+     * submitted (used when auto-answer already submitted earlier segments during the recording).
+     */
+    fun stopAndSubmit(
+        afterSequence: Long? = null,
+        notifyEmpty: Boolean = true,
+        onEmpty: () -> Unit = {}
+    ): Job {
+        require(submitTimeoutMs > 0L) { "submitTimeoutMs must be positive" }
+        val session: Long
+        val currentQueue: BoundedWorkQueue?
+        val activeCapture: Job?
+        val activeBackend: AudioCaptureBackend?
+        val barrier = CompletableDeferred<Unit>()
+        var enqueued = false
+
         synchronized(captureStateLock) {
+            if (!isListening) {
+                return scope.launch {
+                    if (notifyEmpty) callbacks.onError(messages.notListening)
+                }
+            }
+            session = sessionGeneration
+            isListening = false
+            isFinalizing = true
+            currentQueue = queue
+            activeCapture = captureJob
+            captureJob = null
+            activeBackend = backend
+            backend = null
+            val trailing = segmenter.flush()
             segmenter.release()
             signalMonitor.reset()
+            if (currentQueue != null) {
+                val trailingOk = trailing == null || currentQueue.enqueueSegment(trailing)
+                val barrierOk = trailingOk && currentQueue.enqueueBarrier(barrier)
+                currentQueue.close()
+                enqueued = barrierOk
+            }
         }
-        if (wasListening) callbacks.onListeningChanged(false)
+
+        // Release capture hardware immediately while keeping workerJob alive to drain queued ASR.
+        activeCapture?.cancel()
+        if (activeBackend != null) releaseBackend(activeBackend)
+        callbacks.onListeningChanged(false)
+        callbacks.onFinalizingChanged(true)
+
+        val submission = scope.launch(start = CoroutineStart.LAZY) {
+            fun clearFinalizingIfCurrent(): Boolean {
+                val cleared = synchronized(captureStateLock) {
+                    if (isCurrentGeneration(session) && isFinalizing) {
+                        isFinalizing = false
+                        if (queue === currentQueue) queue = null
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (cleared) callbacks.onFinalizingChanged(false)
+                return cleared
+            }
+
+            try {
+                if (!isCurrentGeneration(session)) return@launch
+                if (currentQueue == null) {
+                    clearFinalizingIfCurrent()
+                    if (isCurrentGeneration(session)) {
+                        if (notifyEmpty) callbacks.onError(messages.noTranscript) else onEmpty()
+                    }
+                    return@launch
+                }
+                if (!enqueued) {
+                    throw ClosedSendChannelException("Work queue closed")
+                }
+                withTimeout(submitTimeoutMs) {
+                    barrier.await()
+                    if (!isCurrentGeneration(session)) return@withTimeout
+                    val context = if (afterSequence != null) {
+                        transcriptAfter(afterSequence).text
+                    } else {
+                        buildContext()
+                    }
+                    clearFinalizingIfCurrent()
+                    if (!isCurrentGeneration(session)) return@withTimeout
+                    if (context.isBlank()) {
+                        if (!sessionHadAsrError) {
+                            if (notifyEmpty) callbacks.onError(messages.noTranscript) else onEmpty()
+                        }
+                        return@withTimeout
+                    }
+                    callbacks.onQuestionReady(context)
+                }
+            } catch (e: TimeoutCancellationException) {
+                if (isCurrentGeneration(session)) {
+                    synchronized(captureStateLock) {
+                        if (submitJob === coroutineContext[Job]) submitJob = null
+                    }
+                    stop()
+                    callbacks.onSubmitTimeout()
+                }
+            } catch (e: ClosedSendChannelException) {
+                clearFinalizingIfCurrent()
+                if (isCurrentGeneration(session)) callbacks.onError(messages.submitFailed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                clearFinalizingIfCurrent()
+                if (isCurrentGeneration(session)) callbacks.onError(e.message ?: messages.submitFailed)
+            } finally {
+                clearFinalizingIfCurrent()
+            }
+        }
+        var shouldStart = false
+        val previousSubmit = synchronized(captureStateLock) {
+            if (isCurrentGeneration(session)) {
+                val prev = submitJob
+                submitJob = submission
+                shouldStart = true
+                prev
+            } else {
+                null
+            }
+        }
+        if (!shouldStart) {
+            submission.cancel()
+            return submission
+        }
+        previousSubmit?.cancel()
+        submission.invokeOnCompletion {
+            synchronized(captureStateLock) {
+                if (submitJob === submission) submitJob = null
+            }
+        }
+        submission.start()
+        return submission
     }
 
     /** Flushes the current utterance and returns the recent transcript for manual answering. */
@@ -297,7 +485,7 @@ class AudioListenCoordinator(
                 callbacks.onError(messages.notListening)
                 return@launch
             }
-            val currentQueue = queue ?: return@launch
+            val currentQueue = synchronized(captureStateLock) { queue } ?: return@launch
             try {
                 withTimeout(submitTimeoutMs) {
                     val trailing = synchronized(captureStateLock) {
@@ -315,7 +503,7 @@ class AudioListenCoordinator(
                     if (!isCurrentSession(session)) return@withTimeout
                     val context = buildContext()
                     if (context.isBlank()) {
-                        callbacks.onError(messages.noTranscript)
+                        if (!sessionHadAsrError) callbacks.onError(messages.noTranscript)
                         return@withTimeout
                     }
                     callbacks.onQuestionReady(context)
@@ -330,10 +518,26 @@ class AudioListenCoordinator(
                 if (isCurrentSession(session)) callbacks.onError(e.message ?: messages.submitFailed)
             }
         }
-        submitJob?.cancel()
-        submitJob = submission
+        var shouldStart = false
+        val previousSubmit = synchronized(captureStateLock) {
+            if (isCurrentGeneration(session)) {
+                val prev = submitJob
+                submitJob = submission
+                shouldStart = true
+                prev
+            } else {
+                null
+            }
+        }
+        if (!shouldStart) {
+            submission.cancel()
+            return submission
+        }
+        previousSubmit?.cancel()
         submission.invokeOnCompletion {
-            if (submitJob === submission) submitJob = null
+            synchronized(captureStateLock) {
+                if (submitJob === submission) submitJob = null
+            }
         }
         submission.start()
         return submission
@@ -393,6 +597,7 @@ class AudioListenCoordinator(
                 },
                 onFailure = { error ->
                     if (!isCurrentGeneration(session)) return
+                    sessionHadAsrError = true
                     val isFatalAuth = error is AsrHttpException &&
                         (error.statusCode == 401 || error.statusCode == 403)
                     if (isFatalAuth) {

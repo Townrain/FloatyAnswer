@@ -149,6 +149,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         const val ACTION_CROP_RESULT = "com.hwb.aianswerer.ACTION_CROP_RESULT"
         const val ACTION_STOP = "com.hwb.aianswerer.ACTION_STOP"
         const val ACTION_START_AUDIO = "com.hwb.aianswerer.ACTION_START_AUDIO"
+        const val EXTRA_AUDIO_START_RECORDING = "audio_start_recording"
         const val EXTRA_AUDIO_START_RESULT_RECEIVER = "audio_start_result_receiver"
         const val AUDIO_START_RESULT_OK = 1
         const val AUDIO_START_RESULT_FAILED = 0
@@ -156,6 +157,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         const val EXTRA_IMAGE_PATH = "image_path"
         const val EXTRA_PAGE_TICKET = "page_ticket"
         const val EXTRA_CAPTURE_SESSION = "capture_session"
+        private const val AUDIO_SESSION_MAX_AGE_MS = 10 * 60_000L
+        private const val AUDIO_SESSION_MAX_CHARS = 4_000
+        private const val AUDIO_MODE_HINT_DURATION_MS = 2_500L
         private const val AUTO_ANSWER_MIN_NEW_CHARS = 8
         private const val AUTO_ANSWER_COOLDOWN_MS = 10_000L
         private const val AUTO_ANSWER_BUSY_POLL_MS = 250L
@@ -187,6 +191,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     private lateinit var windowCoordinator: OverlayWindowCoordinator
 
     private var activeAudioSource: AudioSourceType? = null
+    private var armedAudioSource: AudioSourceType? = null
     private var startedForAnswerMode = false
     private var mediaProjectionOwnedByAudioOnly = false
     private var lastAutoAnswerSequence = 0L
@@ -244,12 +249,15 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                         windowPositioner.updateWindowAPosition()
                     }
                     refreshCaptureSettings()
-                    if (::audioListenCoordinator.isInitialized && audioListenCoordinator.isListening) {
+                    if (::audioListenCoordinator.isInitialized &&
+                        (viewModel.isAudioMode.value || audioListenCoordinator.isListening || audioListenCoordinator.isFinalizing)
+                    ) {
                         val invalidReason = validateAudioStartConfig()
-                        val sourceChanged = activeAudioSource != null &&
-                            activeAudioSource != AppConfig.getAudioSourceType()
+                        val currentSource = AppConfig.getAudioSourceType()
+                        val trackedSource = activeAudioSource ?: armedAudioSource
+                        val sourceChanged = trackedSource != null && trackedSource != currentSource
                         if (invalidReason != null || sourceChanged) {
-                            audioListenCoordinator.stop()
+                            exitAudioMode(showToast = false)
                             Toast.makeText(
                                 this@FloatingWindowService,
                                 invalidReason ?: getString(R.string.audio_settings_changed_stopped),
@@ -289,6 +297,7 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
         screenCaptureManager = ScreenCaptureManager(this) { ready ->
             if (!windowState.destroyed) {
+                if (!ready) mediaProjectionOwnedByAudioOnly = false
                 isAudioProjectionAuthorized = ready
                 isScreenCaptureAuthorized = ready && !mediaProjectionOwnedByAudioOnly
             }
@@ -357,6 +366,8 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 }
             },
             engine = asrEngine,
+            maxAgeMs = AUDIO_SESSION_MAX_AGE_MS,
+            maxChars = AUDIO_SESSION_MAX_CHARS,
             languageHint = { AppConfig.getAsrLanguageHint().ifBlank { null } },
             onBackendReleased = { released ->
                 if (released is PlaybackAudioBackend) {
@@ -380,22 +391,46 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     audioListeningGeneration++
                     viewModel.audioHealthState.value = AudioHealthState.SILENT_IDLE
                     if (listening) {
+                        lastAutoAnswerSequence = audioListenCoordinator.transcriptAfter(0L).throughSequence
                         if (viewModel.floatingStatus.value == FloatingStatus.Error) {
                             viewModel.floatingStatus.value = FloatingStatus.Idle
                         }
                         updateNotification(settings.stealthMode.value)
                     } else {
                         activeAudioSource = null
-                        viewModel.audioTranscript.value = ""
                         autoAnswerScheduleJob?.cancel()
                         autoAnswerScheduleJob = null
                         autoAnswerPending = false
                         lastAutoAnswerAtMs = null
-                        releaseAudioOnlyProjectionAndDowngradeFgs()
+                        val finalizing = audioListenCoordinator.isFinalizing
+                        if (!finalizing) {
+                            viewModel.audioTranscript.value = ""
+                        }
+                        if (viewModel.isAudioMode.value) {
+                            downgradeMicrophoneFgs()
+                        } else {
+                            releaseAudioOnlyProjectionAndDowngradeFgs()
+                        }
+                        if (!finalizing && (viewModel.statusMessage.value == getString(R.string.audio_listening_started) ||
+                                viewModel.statusMessage.value == getString(R.string.audio_no_signal))) {
+                            viewModel.statusMessage.value = null
+                        }
                     }
-                    if (!listening && (viewModel.statusMessage.value == getString(R.string.audio_listening_started) ||
-                            viewModel.statusMessage.value == getString(R.string.audio_no_signal))) {
-                        viewModel.statusMessage.value = null
+                }
+
+                override fun onFinalizingChanged(finalizing: Boolean) {
+                    viewModel.isAudioFinalizing.value = finalizing
+                    if (finalizing) {
+                        viewModel.floatingStatus.value = FloatingStatus.Recognizing
+                        viewModel.statusMessage.value = getString(R.string.audio_finalizing_status)
+                    } else {
+                        viewModel.audioTranscript.value = ""
+                        if (viewModel.statusMessage.value == getString(R.string.audio_finalizing_status)) {
+                            viewModel.statusMessage.value = null
+                        }
+                        if (viewModel.floatingStatus.value == FloatingStatus.Recognizing) {
+                            viewModel.floatingStatus.value = FloatingStatus.Idle
+                        }
                     }
                 }
 
@@ -435,11 +470,13 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 }
 
                 override fun onQuestionReady(context: String) {
-                    // The manual request already includes all current transcript text.
                     val generation = audioListeningGeneration
                     lastAutoAnswerSequence = audioListenCoordinator.transcriptAfter(lastAutoAnswerSequence).throughSequence
                     viewModel.submitAudioQuestion(context, answerFetcher) {
-                        if (audioListeningGeneration == generation && AppConfig.isAudioAutoAnswerEnabled()) {
+                        if (audioListeningGeneration == generation &&
+                            viewModel.isAudioListening.value &&
+                            AppConfig.isAudioAutoAnswerEnabled()
+                        ) {
                             lastAutoAnswerAtMs = SystemClock.elapsedRealtime()
                             scheduleAudioAutoAnswer()
                         }
@@ -478,9 +515,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             isMediaProjectionReady = { screenCaptureManager?.isReady == true },
             isShizukuReady = { shizukuCaptureBackend?.isReady == true },
             isRootCaptureReady = { rootCaptureBackend?.isReady == true },
-            isAudioListening = { viewModel.isAudioListening.value },
-            onToggleAudioListening = { toggleAudioListening() },
-            onSubmitAudioQuestion = { audioListenCoordinator.submitCurrentContext() }
+            isAudioMode = { viewModel.isAudioMode.value },
+            onToggleAudioMode = { toggleAudioMode() },
+            onExitAudioMode = { exitAudioMode(showToast = false) }
         )
 
         windowPositioner = OverlayWindowPositioner(
@@ -508,7 +545,11 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             scope = serviceScope,
             onCaptureClick = {
                 refreshCaptureSettings()
-                captureHandler.handleCapture()
+                if (viewModel.isAudioMode.value || viewModel.isAudioListening.value || viewModel.isAudioFinalizing.value) {
+                    handleAudioPillClick()
+                } else {
+                    captureHandler.handleCapture()
+                }
             },
             onCloseAnswer = { closeAnswer() },
             onCloseStatus = { closeStatus() },
@@ -606,7 +647,12 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                 viewModel.cropMode = it.getStringExtra("cropMode") ?: AppConfig.CROP_MODE_FULL
             }
             if (it.action == ACTION_START_AUDIO) {
-                val startError = startConfiguredAudioListening(allowPermissionHandoff = false)
+                val startRecording = it.getBooleanExtra(EXTRA_AUDIO_START_RECORDING, true)
+                val startError = if (startRecording) {
+                    startConfiguredAudioListening(allowPermissionHandoff = false)
+                } else {
+                    enableAudioModeInternal(allowPermissionHandoff = false)
+                }
                 val started = startError == null
                 if (!started) {
                     // 任一前置校验或启动失败路径都必须立即回收本次临时 MediaProjection 并降级前台服务类型，
@@ -641,30 +687,141 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         nm?.notify(Constants.NOTIFICATION_ID, notification)
     }
 
-    private fun toggleAudioListening() {
-        if (viewModel.isAudioListening.value) {
+    private fun toggleAudioMode() {
+        if (viewModel.isAudioMode.value || viewModel.isAudioListening.value || viewModel.isAudioFinalizing.value) {
+            exitAudioMode(showToast = true)
+            return
+        }
+        if (viewModel.isProcessingRecording.value) {
+            Toast.makeText(this, R.string.audio_recording_busy, Toast.LENGTH_SHORT).show()
+            return
+        }
+        enableAudioModeInternal(allowPermissionHandoff = true)
+    }
+
+    private fun exitAudioMode(showToast: Boolean) {
+        val wasActive = viewModel.isAudioMode.value ||
+            viewModel.isAudioListening.value ||
+            viewModel.isAudioFinalizing.value
+        viewModel.isAudioMode.value = false
+        armedAudioSource = null
+        if (::audioListenCoordinator.isInitialized) {
             audioListenCoordinator.stop()
-            Toast.makeText(this, R.string.audio_listening_stopped, Toast.LENGTH_SHORT).show()
-            return
         }
-
-        validateAudioStartConfig()?.let { error ->
-            viewModel.showAudioError(error)
-            return
+        viewModel.isAudioListening.value = false
+        viewModel.isAudioFinalizing.value = false
+        viewModel.audioTranscript.value = ""
+        val transientAudioMessages = setOf(
+            getString(R.string.audio_mode_enabled_hint),
+            getString(R.string.audio_listening_started),
+            getString(R.string.audio_finalizing_status),
+            getString(R.string.audio_no_signal)
+        )
+        if (viewModel.statusMessage.value in transientAudioMessages) {
+            viewModel.statusMessage.value = null
+            if (viewModel.floatingStatus.value == FloatingStatus.Recognizing) {
+                viewModel.floatingStatus.value = FloatingStatus.Idle
+            }
         }
+        releaseAudioOnlyProjectionAndDowngradeFgs()
+        if (showToast && wasActive) {
+            Toast.makeText(this, R.string.audio_mode_disabled, Toast.LENGTH_SHORT).show()
+        }
+    }
 
+    private fun prepareExclusiveAudioMode() {
+        if (viewModel.isRecording.value) {
+            viewModel.stopRecording(recorder)
+        }
+        if (viewModel.isImageCollecting.value) {
+            imageCollector.cancel()
+            viewModel.isImageCollecting.value = false
+            viewModel.isProcessingImages.value = false
+            viewModel.isImageResultActive.value = false
+            settings.imageEnabled.value = false
+        }
+    }
+
+    /** Arms audio mode (standby) so tapping the floating pill starts/stops recording. */
+    private fun enableAudioModeInternal(allowPermissionHandoff: Boolean): String? {
+        if (viewModel.isProcessingRecording.value) {
+            val message = getString(R.string.audio_recording_busy)
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            return message
+        }
+        validateAudioStartConfig()?.let { message ->
+            viewModel.showAudioError(message)
+            return message
+        }
         val source = AppConfig.getAudioSourceType()
         val hasRecordPermission = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        if (!hasRecordPermission || source == AudioSourceType.MICROPHONE ||
-            (source == AudioSourceType.PLAYBACK_CAPTURE && screenCaptureManager?.isReady != true)
-        ) {
-            requestAudioSetup()
-            return
+        if (!hasRecordPermission) {
+            val message = getString(R.string.audio_permission_denied)
+            if (allowPermissionHandoff) {
+                requestAudioSetup(startRecording = false, autoStart = false)
+            } else {
+                viewModel.showAudioError(message)
+            }
+            return message
         }
-        startConfiguredAudioListening()
+        if (source == AudioSourceType.PLAYBACK_CAPTURE && screenCaptureManager?.isReady != true) {
+            val message = getString(R.string.audio_no_projection)
+            if (allowPermissionHandoff) {
+                requestAudioSetup(startRecording = false, autoStart = false)
+            } else {
+                viewModel.showAudioError(message)
+            }
+            return message
+        }
+
+        prepareExclusiveAudioMode()
+        armedAudioSource = source
+        viewModel.isAudioMode.value = true
+        val hint = getString(R.string.audio_mode_enabled_hint)
+        Toast.makeText(this, hint, Toast.LENGTH_SHORT).show()
+        if (!viewModel.showAnswer.value && !viewModel.isProcessingRecording.value) {
+            viewModel.statusMessage.value = hint
+            serviceScope.launch {
+                delay(AUDIO_MODE_HINT_DURATION_MS)
+                if (viewModel.statusMessage.value == hint) {
+                    viewModel.statusMessage.value = null
+                }
+            }
+        }
+        return null
+    }
+
+    private fun handleAudioPillClick() {
+        when {
+            viewModel.isAudioListening.value -> {
+                if (AppConfig.isAudioAutoAnswerEnabled()) {
+                    audioListenCoordinator.stopAndSubmit(
+                        afterSequence = lastAutoAnswerSequence,
+                        notifyEmpty = false,
+                        onEmpty = {
+                            Toast.makeText(this, R.string.audio_listening_stopped, Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                } else {
+                    audioListenCoordinator.stopAndSubmit()
+                }
+            }
+            viewModel.isAudioFinalizing.value -> {
+                Toast.makeText(this, R.string.audio_finalizing_status, Toast.LENGTH_SHORT).show()
+            }
+            viewModel.isAudioSubmitting.value -> {
+                Toast.makeText(this, R.string.audio_answering_status, Toast.LENGTH_SHORT).show()
+            }
+            viewModel.isProcessingRecording.value -> {
+                Toast.makeText(this, R.string.audio_recording_busy, Toast.LENGTH_SHORT).show()
+            }
+            else -> {
+                startConfiguredAudioListening(allowPermissionHandoff = true)
+            }
+        }
     }
 
     private fun validateAudioStartConfig(): String? {
@@ -683,10 +840,15 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         return null
     }
 
-    private fun requestAudioSetup() {
+    private fun requestAudioSetup(
+        startRecording: Boolean = true,
+        autoStart: Boolean = false
+    ) {
         try {
             startActivity(Intent(this, AudioCaptureSetupActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                putExtra(AudioCaptureSetupActivity.EXTRA_START_RECORDING, startRecording)
+                putExtra(AudioCaptureSetupActivity.EXTRA_AUTO_START, autoStart)
             })
         } catch (e: Exception) {
             Toast.makeText(this, getString(R.string.audio_start_failed, e.message ?: ""), Toast.LENGTH_LONG).show()
@@ -695,6 +857,11 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
 
     /** Returns null when listening started, or the user-facing error message when startup failed. */
     private fun startConfiguredAudioListening(allowPermissionHandoff: Boolean = true): String? {
+        if (viewModel.isProcessingRecording.value) {
+            val message = getString(R.string.audio_recording_busy)
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            return message
+        }
         validateAudioStartConfig()?.let { message ->
             viewModel.showAudioError(message)
             return message
@@ -702,38 +869,59 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
         val source = AppConfig.getAudioSourceType()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             val message = getString(R.string.audio_permission_denied)
-            if (allowPermissionHandoff) requestAudioSetup() else viewModel.showAudioError(message)
+            if (allowPermissionHandoff) requestAudioSetup(startRecording = true, autoStart = false)
+            else viewModel.showAudioError(message)
             return message
         }
         if (source == AudioSourceType.PLAYBACK_CAPTURE && screenCaptureManager?.isReady != true) {
             val message = getString(R.string.audio_no_projection)
-            if (allowPermissionHandoff) requestAudioSetup() else viewModel.showAudioError(message)
+            if (allowPermissionHandoff) requestAudioSetup(startRecording = true, autoStart = false)
+            else viewModel.showAudioError(message)
             return message
         }
         try {
             updateForegroundServiceTypes(includeMicrophone = source == AudioSourceType.MICROPHONE)
         } catch (e: SecurityException) {
             AppLog.e("FWS", "Microphone foreground-service promotion failed", e)
+            if (allowPermissionHandoff && source == AudioSourceType.MICROPHONE) {
+                requestAudioSetup(startRecording = true, autoStart = true)
+                return null
+            }
             val message = getString(R.string.audio_microphone_fgs_denied)
             viewModel.showAudioError(message)
             return message
         }
+        prepareExclusiveAudioMode()
+        if (viewModel.isProcessingRecording.value) {
+            downgradeMicrophoneFgs()
+            val message = getString(R.string.audio_recording_busy)
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            return message
+        }
+        if (::windowCoordinator.isInitialized) {
+            windowCoordinator.setWindowDFocusable(false)
+        }
+        resetAnswerUiFields()
+        viewModel.resetFollowUpState()
+        viewModel.audioTranscript.value = ""
         activeAudioSource = source
         if (audioListenCoordinator.start(source)) {
+            armedAudioSource = source
+            viewModel.isAudioMode.value = true
             viewModel.statusMessage.value = getString(R.string.audio_listening_started)
             return null
         } else {
             activeAudioSource = null
-            releaseAudioOnlyProjectionAndDowngradeFgs()
+            if (viewModel.isAudioMode.value) {
+                downgradeMicrophoneFgs()
+            } else {
+                releaseAudioOnlyProjectionAndDowngradeFgs()
+            }
             return getString(R.string.audio_source_unavailable)
         }
     }
 
-    private fun releaseAudioOnlyProjectionAndDowngradeFgs() {
-        if (mediaProjectionOwnedByAudioOnly) {
-            mediaProjectionOwnedByAudioOnly = false
-            screenCaptureManager?.release()
-        }
+    private fun downgradeMicrophoneFgs() {
         if (!windowState.destroyed) {
             runCatching {
                 updateForegroundServiceTypes(
@@ -742,9 +930,17 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
                     includeMediaProjection = screenCaptureManager?.isReady == true
                 )
             }.onFailure {
-                AppLog.w("FWS", "Failed to downgrade FGS after audio release: ${it.message}")
+                AppLog.w("FWS", "Failed to downgrade microphone FGS: ${it.message}")
             }
         }
+    }
+
+    private fun releaseAudioOnlyProjectionAndDowngradeFgs() {
+        if (mediaProjectionOwnedByAudioOnly) {
+            mediaProjectionOwnedByAudioOnly = false
+            screenCaptureManager?.release()
+        }
+        downgradeMicrophoneFgs()
     }
 
     private fun isAutoAnswerDeferRequired(): Boolean =
@@ -850,6 +1046,18 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
     }
 
     private fun closeStatus() {
+        if (::audioListenCoordinator.isInitialized &&
+            (audioListenCoordinator.isListening || audioListenCoordinator.isFinalizing)
+        ) {
+            audioListenCoordinator.stop()
+            viewModel.audioTranscript.value = ""
+            viewModel.currentFetchJob?.cancel()
+            viewModel.currentFetchJob = null
+            viewModel.resetFollowUpState()
+            resetAnswerUiFields()
+            viewModel.hasContent = false
+            return
+        }
         viewModel.audioTranscript.value = ""
         viewModel.currentFetchJob?.cancel()
         viewModel.currentFetchJob = null
@@ -908,6 +1116,9 @@ class FloatingWindowService : Service(), LifecycleOwner, ViewModelStoreOwner,
             if (::recorder.isInitialized) recorder.cancel()
             if (::imageCollector.isInitialized) imageCollector.cancel()
             if (::viewModel.isInitialized) {
+                viewModel.isAudioMode.value = false
+                viewModel.isAudioListening.value = false
+                viewModel.isAudioFinalizing.value = false
                 viewModel.isRecording.value = false
                 viewModel.isProcessingRecording.value = false
                 viewModel.resetFollowUpState()

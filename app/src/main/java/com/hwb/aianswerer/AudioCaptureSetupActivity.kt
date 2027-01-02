@@ -45,8 +45,14 @@ import com.hwb.aianswerer.ui.theme.themeBackdrop
 /** Visible user-initiated permission handoff for audio capture and microphone FGS startup. */
 class AudioCaptureSetupActivity : BaseActivity() {
 
+    companion object {
+        const val EXTRA_START_RECORDING = "extra_start_recording"
+        const val EXTRA_AUTO_START = "extra_auto_start"
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val isStartingAudio = mutableStateOf(false)
+    private var autoStartTriggered = false
     private val startTimeout = Runnable {
         if (isFinishing || isDestroyed) return@Runnable
         isStartingAudio.value = false
@@ -193,6 +199,10 @@ class AudioCaptureSetupActivity : BaseActivity() {
         }
         val intent = Intent(this, FloatingWindowService::class.java).apply {
             action = FloatingWindowService.ACTION_START_AUDIO
+            putExtra(
+                FloatingWindowService.EXTRA_AUDIO_START_RECORDING,
+                this@AudioCaptureSetupActivity.intent?.getBooleanExtra(EXTRA_START_RECORDING, true) ?: true
+            )
             putExtra(FloatingWindowService.EXTRA_AUDIO_START_RESULT_RECEIVER, startResultReceiver)
             if (resultCode != null && data != null) {
                 putExtra("resultCode", resultCode)
@@ -210,9 +220,36 @@ class AudioCaptureSetupActivity : BaseActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        autoStartTriggered = false
+    }
+
     override fun onResume() {
         super.onResume()
         syncStealthWindowFlag()
+        if (!autoStartTriggered && shouldAutoStart()) {
+            autoStartTriggered = true
+            beginSetup()
+        }
+    }
+
+    private fun shouldAutoStart(): Boolean {
+        if (intent?.getBooleanExtra(EXTRA_AUTO_START, false) != true) return false
+        val hasRecordPermission = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasRecordPermission) return false
+        val source = AppConfig.getAudioSourceType()
+        if (source == AudioSourceType.PLAYBACK_CAPTURE && !FloatingWindowService.isAudioProjectionAuthorized) {
+            return false
+        }
+        val showPrivilegedProjectionNotice =
+            AppConfig.getCaptureChannel() != CaptureChannel.STANDARD &&
+                source == AudioSourceType.PLAYBACK_CAPTURE
+        return !showPrivilegedProjectionNotice
     }
 
     private fun syncStealthWindowFlag() {

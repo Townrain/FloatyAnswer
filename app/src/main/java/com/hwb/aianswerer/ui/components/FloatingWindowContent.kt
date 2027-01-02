@@ -124,6 +124,7 @@ fun WindowAContent(
     onDragStart: () -> Unit = {},
     onDragCancel: () -> Unit = {},
     longPressDurationMs: Long = AppConfig.getLongPressDuration().toLong(),
+    isAudioMode: Boolean = false,
     isAudioListening: Boolean = false
 ) {
     val t = sandboxTheme()
@@ -265,6 +266,7 @@ fun WindowAContent(
                 expandQuickButtons = false, // Window B managed separately
                 isRecording = isRecording,
                 isImageCollecting = isImageCollecting,
+                isAudioMode = isAudioMode,
                 isAudioListening = isAudioListening,
                 buttonAlpha = buttonAlpha,
                 isLeftSide = isLeftSide,

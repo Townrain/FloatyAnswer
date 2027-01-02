@@ -207,8 +207,7 @@ internal fun HomeModelStepCard(
                     AppConfig.QUICK_MODE_RECORD to "录制模式",
                     AppConfig.QUICK_MODE_MULTI_IMAGE to "多图采集",
                     AppConfig.QUICK_MODE_FORCE_SHOT to "直截 (Shizuku)",
-                    AppConfig.QUICK_MODE_LISTEN to "语音监听",
-                    AppConfig.QUICK_MODE_AUDIO_ASK to "语音提问"
+                    AppConfig.QUICK_MODE_LISTEN to "语音模式"
                 )
             }
             FlowRow(

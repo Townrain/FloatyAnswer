@@ -39,14 +39,24 @@ class QuickModesMigrationTest {
     }
 
     @Test
-    fun `version one users keep their choices and receive both audio quick actions`() {
+    fun `version one users keep their choices and receive the single audio mode quick action`() {
         val before = storedModes
 
         val migrated = UIConfig.getQuickModes()
 
-        assertEquals(before + setOf(ConfigStorage.QUICK_MODE_LISTEN, ConfigStorage.QUICK_MODE_AUDIO_ASK), migrated)
+        assertEquals(before + ConfigStorage.QUICK_MODE_LISTEN, migrated)
         assertEquals(migrated, storedModes)
         assertEquals(ConfigStorage.QUICK_MODES_VERSION, storedVersion)
+    }
+
+    @Test
+    fun `legacy audio_ask quick mode id is stripped when reading persisted modes`() {
+        storedVersion = ConfigStorage.QUICK_MODES_VERSION
+        storedModes = setOf(ConfigStorage.QUICK_MODE_VLM, ConfigStorage.QUICK_MODE_LISTEN, "audio_ask")
+
+        val loaded = UIConfig.getQuickModes()
+
+        assertEquals(setOf(ConfigStorage.QUICK_MODE_VLM, ConfigStorage.QUICK_MODE_LISTEN), loaded)
     }
 
     @Test

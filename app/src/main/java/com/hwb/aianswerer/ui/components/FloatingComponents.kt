@@ -210,41 +210,6 @@ internal val IcListen: ImageVector by lazy {
     }.build()
 }
 
-/** Speech bubble with a compact waveform for the immediate audio-question action. */
-internal val IcAudioQuestion: ImageVector by lazy {
-    ImageVector.Builder("IcAudioQuestion", 24.dp, 24.dp, 24f, 24f).apply {
-        path(fill = SolidColor(Color(0xFF8B5CF6))) {
-            moveTo(4f, 4f)
-            curveTo(2.9f, 4f, 2f, 4.9f, 2f, 6f)
-            verticalLineTo(15f)
-            curveTo(2f, 16.1f, 2.9f, 17f, 4f, 17f)
-            horizontalLineTo(7f)
-            verticalLineTo(21f)
-            lineTo(12f, 17f)
-            horizontalLineTo(20f)
-            curveTo(21.1f, 17f, 22f, 16.1f, 22f, 15f)
-            verticalLineTo(6f)
-            curveTo(22f, 4.9f, 21.1f, 4f, 20f, 4f)
-            close()
-            moveTo(7f, 10f)
-            horizontalLineTo(9f)
-            verticalLineTo(13f)
-            horizontalLineTo(7f)
-            close()
-            moveTo(11f, 8f)
-            horizontalLineTo(13f)
-            verticalLineTo(13f)
-            horizontalLineTo(11f)
-            close()
-            moveTo(15f, 6.5f)
-            horizontalLineTo(17f)
-            verticalLineTo(13f)
-            horizontalLineTo(15f)
-            close()
-        }
-    }.build()
-}
-
 /** 图片图标（相册），用于: 图片功能快捷开关 */
 internal val IcImage: ImageVector by lazy {
     ImageVector.Builder("IcImage", 24.dp, 24.dp, 24f, 24f).apply {

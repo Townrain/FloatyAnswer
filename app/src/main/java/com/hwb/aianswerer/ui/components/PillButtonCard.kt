@@ -50,6 +50,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.hwb.aianswerer.ui.theme.AudioModeTeal
+import com.hwb.aianswerer.ui.theme.AudioModeTealDark
+import com.hwb.aianswerer.ui.theme.AudioModeTealLight
 import com.hwb.aianswerer.ui.theme.ErrorRedLight
 import com.hwb.aianswerer.ui.theme.ImageCollectingPurple
 import com.hwb.aianswerer.ui.theme.ImageCollectingPurpleDark
@@ -165,7 +168,8 @@ internal fun pillVisual(
     isRecording: Boolean,
     isImageCollecting: Boolean,
     t: Th,
-    isAudioListening: Boolean = false
+    isAudioListening: Boolean = false,
+    isAudioMode: Boolean = false
 ): PillVisual {
     return when {
         isImageCollecting -> PillVisual(
@@ -219,6 +223,14 @@ internal fun pillVisual(
             border = t.ok.copy(alpha = 0.5f),
             iconTint = t.ok.contrastOnColor().copy(alpha = 0.95f),
         )
+        isAudioMode -> PillVisual(
+            gradient = Brush.linearGradient(
+                listOf(AudioModeTeal, AudioModeTealDark),
+                Offset.Zero, Offset.Infinite
+            ),
+            border = AudioModeTealLight.copy(alpha = 0.45f),
+            iconTint = Color.White.copy(alpha = 0.95f),
+        )
         else -> PillVisual(
             gradient = Brush.linearGradient(
                 listOf(t.p, t.pe),
@@ -265,6 +277,7 @@ internal fun PillButton(
     expandQuickButtons: Boolean,
     isRecording: Boolean,
     isImageCollecting: Boolean,
+    isAudioMode: Boolean = false,
     isAudioListening: Boolean = false,
     buttonAlpha: Float,
     isLeftSide: Boolean,
@@ -281,8 +294,8 @@ internal fun PillButton(
     longPressProgress: Float = 0f
 ) {
     val density = LocalDensity.current
-    val visual = remember(status, isRecording, isImageCollecting, isAudioListening, t) {
-        pillVisual(status, isRecording, isImageCollecting, t, isAudioListening)
+    val visual = remember(status, isRecording, isImageCollecting, isAudioMode, isAudioListening, t) {
+        pillVisual(status, isRecording, isImageCollecting, t, isAudioListening, isAudioMode)
     }
     val isBusy = status in listOf(FloatingStatus.Capturing, FloatingStatus.Recognizing, FloatingStatus.Searching, FloatingStatus.GettingAnswer)
 
@@ -424,10 +437,10 @@ internal fun PillButton(
                 .padding(horizontal = FWDims.pillHPadding, vertical = FWDims.pillVPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val showListenIcon = isAudioListening && !isRecording && !isImageCollecting
+            val showListenIcon = (isAudioMode || isAudioListening) && !isRecording && !isImageCollecting
             Icon(
                 if (showListenIcon) IcListen else LocalIcons.Search,
-                if (showListenIcon) "listening" else "screenshot",
+                if (showListenIcon) "audio" else "screenshot",
                 tint = visual.iconTint,
                 modifier = Modifier.size(FWDims.pillIconSize)
             )

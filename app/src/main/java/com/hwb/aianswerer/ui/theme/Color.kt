@@ -65,6 +65,11 @@ val ImageCollectingPurple = Color(0xFF7C3AED)
 val ImageCollectingPurpleDark = Color(0xFF5B21B6)
 val ImageCollectingPurpleLight = Color(0xFFA855F7)
 
+// ── Audio Mode Standby — teal accent ──
+val AudioModeTeal = Color(0xFF0E7490)
+val AudioModeTealDark = Color(0xFF155E75)
+val AudioModeTealLight = Color(0xFF22D3EE)
+
 // ── Chip — refined segmented control ──
 val ChipUnselected = Color(0xFF000000).copy(alpha = 0.04f)
 val ChipSelected = Color(0xFF6C5CE7).copy(alpha = 0.10f)

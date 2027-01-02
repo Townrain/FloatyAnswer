@@ -107,6 +107,7 @@ internal class OverlayWindowCoordinator(
                     floatingStatus = viewModel.floatingStatus.value,
                     isRecording = viewModel.isRecording.value,
                     isImageCollecting = viewModel.isImageCollecting.value,
+                    isAudioMode = viewModel.isAudioMode.value,
                     isAudioListening = viewModel.isAudioListening.value,
                     isLeftSide = viewModel.floatOffsetX.floatValue < positioner.currentBounds().centerX,
                     isDragging = state.isDraggingA.value,
@@ -155,7 +156,7 @@ internal class OverlayWindowCoordinator(
                 LaunchedEffect(Unit) {
                     var prevShow = false
                     snapshotFlow {
-                        val hasLiveCaption = viewModel.isAudioListening.value &&
+                        val hasLiveCaption = (viewModel.isAudioListening.value || viewModel.isAudioFinalizing.value) &&
                             viewModel.audioTranscript.value.isNotBlank()
                         Triple(
                             viewModel.showAnswer.value,
@@ -226,7 +227,8 @@ internal class OverlayWindowCoordinator(
         show: Boolean = viewModel.showAnswer.value,
         msg: String? = viewModel.statusMessage.value,
         expanded: Boolean = isDetailExpanded.value,
-        hasLiveCaption: Boolean = viewModel.isAudioListening.value && viewModel.audioTranscript.value.isNotBlank()
+        hasLiveCaption: Boolean = (viewModel.isAudioListening.value || viewModel.isAudioFinalizing.value) &&
+            viewModel.audioTranscript.value.isNotBlank()
     ) {
         val hasContent = show || msg != null || hasLiveCaption
         AppLog.d("FWS", "syncWindows: showAnswer=$show statusMessage=$msg expanded=$expanded hasLiveCaption=$hasLiveCaption hasContent=$hasContent cView=${windowMgr.cView != null} dView=${windowMgr.dView != null}")
@@ -421,7 +423,7 @@ internal class OverlayWindowCoordinator(
                     recordingCaptureCount = viewModel.recordingCaptureCount.value,
                     isRecording = viewModel.isRecording.value,
                     isProcessingRecording = viewModel.isProcessingRecording.value,
-                    isAudioListening = viewModel.isAudioListening.value,
+                    isAudioListening = viewModel.isAudioListening.value || viewModel.isAudioFinalizing.value,
                     audioTranscript = viewModel.audioTranscript.value,
                     onCloseAnswer = onCloseAnswer,
                     onCloseStatus = onCloseStatus,

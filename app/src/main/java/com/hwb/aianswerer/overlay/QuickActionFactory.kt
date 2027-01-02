@@ -12,7 +12,6 @@ import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.CaptureChannel
 import com.hwb.aianswerer.providers.WebSearchStorage
 import com.hwb.aianswerer.ui.components.IcBulb
-import com.hwb.aianswerer.ui.components.IcAudioQuestion
 import com.hwb.aianswerer.ui.components.IcDirectShot
 import com.hwb.aianswerer.ui.components.IcGlobe
 import com.hwb.aianswerer.ui.components.IcImage
@@ -33,9 +32,9 @@ internal class QuickActionFactory(
     private val isMediaProjectionReady: () -> Boolean,
     private val isShizukuReady: () -> Boolean,
     private val isRootCaptureReady: () -> Boolean = { false },
-    private val isAudioListening: () -> Boolean = { false },
-    private val onToggleAudioListening: () -> Unit = {},
-    private val onSubmitAudioQuestion: () -> Unit = {}
+    private val isAudioMode: () -> Boolean = { false },
+    private val onToggleAudioMode: () -> Unit = {},
+    private val onExitAudioMode: () -> Unit = {}
 ) {
 
     fun buildQuickActions(): List<QuickAction> {
@@ -74,16 +73,10 @@ internal class QuickActionFactory(
             AppConfig.QUICK_MODE_LISTEN to QuickAction(
                 icon = IcListen,
                 label = context.getString(
-                    if (isAudioListening()) R.string.float_quick_listen_stop else R.string.float_quick_listen
+                    if (isAudioMode()) R.string.float_quick_listen_stop else R.string.float_quick_listen
                 ),
-                enabled = isAudioListening(),
-                onClick = onToggleAudioListening
-            ),
-            AppConfig.QUICK_MODE_AUDIO_ASK to QuickAction(
-                icon = IcAudioQuestion,
-                label = context.getString(R.string.float_quick_ask_audio),
-                enabled = isAudioListening(),
-                onClick = onSubmitAudioQuestion
+                enabled = isAudioMode(),
+                onClick = onToggleAudioMode
             )
         )
         if (settings.shizukuMode.value) {
@@ -98,8 +91,7 @@ internal class QuickActionFactory(
         }
         val visibleActions = allActions.filter { (modeId, _) ->
             when (modeId) {
-                AppConfig.QUICK_MODE_LISTEN -> settings.audioAsrEnabled.value || isAudioListening()
-                AppConfig.QUICK_MODE_AUDIO_ASK -> isAudioListening()
+                AppConfig.QUICK_MODE_LISTEN -> settings.audioAsrEnabled.value || isAudioMode()
                 else -> true
             }
         }
@@ -180,6 +172,9 @@ internal class QuickActionFactory(
             settings.imageEnabled.value = false
             Toast.makeText(context, context.getString(R.string.image_analyzing), Toast.LENGTH_SHORT).show()
         } else {
+            if (isAudioMode()) {
+                onExitAudioMode()
+            }
             if (recorder.isActive) {
                 viewModel.stopRecording(recorder)
             }
@@ -201,6 +196,9 @@ internal class QuickActionFactory(
         if (viewModel.isRecording.value) {
             viewModel.stopRecording(recorder)
         } else {
+            if (isAudioMode()) {
+                onExitAudioMode()
+            }
             if (viewModel.isImageCollecting.value) {
                 imageCollector.cancel()
                 viewModel.isImageCollecting.value = false

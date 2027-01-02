@@ -52,7 +52,6 @@ object AppConfig {
     const val QUICK_MODE_MULTI_IMAGE = ConfigStorage.QUICK_MODE_MULTI_IMAGE
     const val QUICK_MODE_FORCE_SHOT = ConfigStorage.QUICK_MODE_FORCE_SHOT
     const val QUICK_MODE_LISTEN = ConfigStorage.QUICK_MODE_LISTEN
-    const val QUICK_MODE_AUDIO_ASK = ConfigStorage.QUICK_MODE_AUDIO_ASK
     val DEFAULT_QUICK_MODES: Set<String> = ConfigStorage.DEFAULT_QUICK_MODES.toSet()
 
     // ── API ──

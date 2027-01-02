@@ -76,10 +76,7 @@ internal object UIConfig {
         }
         val version = mmkv.decodeInt(ConfigStorage.KEY_QUICK_MODES_VERSION, 0)
         if (version < ConfigStorage.QUICK_MODES_VERSION) {
-            val migrated = stored + setOf(
-                ConfigStorage.QUICK_MODE_LISTEN,
-                ConfigStorage.QUICK_MODE_AUDIO_ASK
-            )
+            val migrated = stored + ConfigStorage.QUICK_MODE_LISTEN
             mmkv.encode(ConfigStorage.KEY_QUICK_MODES, migrated)
             mmkv.encode(ConfigStorage.KEY_QUICK_MODES_VERSION, ConfigStorage.QUICK_MODES_VERSION)
             migrated

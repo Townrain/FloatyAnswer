@@ -187,6 +187,19 @@ class ThemeBlendAndMotionTest {
                     "$tag listening pill icon contrast >= 3.5 (actual=${"%.2f".format(contrastRatio(listenIconOpaque, preset.ok))})",
                     contrastRatio(listenIconOpaque, preset.ok) >= 3.5
                 )
+                val audioModePill = pillVisual(
+                    status = FloatingStatus.Idle,
+                    isRecording = false,
+                    isImageCollecting = false,
+                    t = preset,
+                    isAudioListening = false,
+                    isAudioMode = true
+                )
+                val audioModeIconOpaque = audioModePill.iconTint.compositeOver(AudioModeTeal)
+                assertTrue(
+                    "$tag audio mode standby pill icon contrast >= 3.5 (actual=${"%.2f".format(contrastRatio(audioModeIconOpaque, AudioModeTeal))})",
+                    contrastRatio(audioModeIconOpaque, AudioModeTeal) >= 3.5
+                )
 
                 val visual = resolveQuickPanelVisual(preset)
                 assertTrue("$tag panelTop alpha >= 0.90", visual.panelTop.alpha >= 0.90f)

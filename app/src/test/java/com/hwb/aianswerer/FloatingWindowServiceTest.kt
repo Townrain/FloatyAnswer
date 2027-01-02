@@ -488,6 +488,219 @@ class FloatingWindowServiceTest {
     }
 
     @Test
+    fun `audio mode switch arms standby without starting recording and releases audio-only projection on exit`() {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        every { AppConfig.isAudioAsrEnabled() } returns true
+        every { AppConfig.getAsrEngineMode() } returns com.hwb.aianswerer.models.AsrEngineMode.CLOUD_OPENAI
+        every { AppConfig.getAudioSourceType() } returns com.hwb.aianswerer.models.AudioSourceType.PLAYBACK_CAPTURE
+        every { AppConfig.getAsrEndpoint() } returns "https://api.openai.com/v1/audio/transcriptions"
+        every { AppConfig.getAsrApiKey() } returns "sk-test"
+        every { AppConfig.getAsrModelId() } returns "whisper-1"
+        RootCaptureAccess.setAuthorizedForTest(true)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+
+        val service = createService()
+        try {
+            service.onStartCommand(Intent(), 0, 1)
+            val scmField = FloatingWindowService::class.java
+                .getDeclaredField("screenCaptureManager").apply { isAccessible = true }
+            val scm = scmField.get(service) as ScreenCaptureManager
+            var ready = false
+            every { scm.isReady } answers { ready }
+            every { scm.initMediaProjection(any(), any()) } answers {
+                ready = true
+                val callbackField = ScreenCaptureManager::class.java
+                    .getDeclaredField("onReadinessChanged").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST")
+                val cb = callbackField.get(scm) as (Boolean) -> Unit
+                cb(true)
+            }
+            every { scm.release() } answers {
+                ready = false
+                val callbackField = ScreenCaptureManager::class.java
+                    .getDeclaredField("onReadinessChanged").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST")
+                val cb = callbackField.get(scm) as (Boolean) -> Unit
+                cb(false)
+            }
+
+            val armIntent = Intent(FloatingWindowService.ACTION_START_AUDIO).apply {
+                putExtra(FloatingWindowService.EXTRA_AUDIO_START_RECORDING, false)
+                putExtra("resultCode", Activity.RESULT_OK)
+                putExtra("data", Intent("projection"))
+            }
+            service.onStartCommand(armIntent, 0, 2)
+
+            val vm = getViewModel(service)
+            assertTrue("开启语音模式后应进入语音待机态", vm.isAudioMode.value)
+            assertFalse("仅开启语音模式开关时不应立即开始录制", vm.isAudioListening.value)
+            assertTrue(FloatingWindowService.isAudioProjectionAuthorized)
+            assertFalse(FloatingWindowService.isScreenCaptureAuthorized)
+
+            val toggleMethod = FloatingWindowService::class.java
+                .getDeclaredMethod("toggleAudioMode").apply { isAccessible = true }
+            toggleMethod.invoke(service)
+
+            assertFalse("再次点击开关应退出语音模式", vm.isAudioMode.value)
+            assertFalse(vm.isAudioListening.value)
+            verify(atLeast = 1) { scm.release() }
+            assertFalse(FloatingWindowService.isAudioProjectionAuthorized)
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `pill click in audio mode starts recording on first tap and stops to submit on second tap`() {
+        every { AppConfig.isAudioAsrEnabled() } returns true
+        every { AppConfig.getAsrEngineMode() } returns com.hwb.aianswerer.models.AsrEngineMode.CLOUD_OPENAI
+        every { AppConfig.getAudioSourceType() } returns com.hwb.aianswerer.models.AudioSourceType.MICROPHONE
+        every { AppConfig.getAsrEndpoint() } returns "https://api.openai.com/v1/audio/transcriptions"
+        every { AppConfig.getAsrApiKey() } returns "sk-test"
+        every { AppConfig.getAsrModelId() } returns "whisper-1"
+        every { AppConfig.isAudioAutoAnswerEnabled() } returns false
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+
+        val service = createService()
+        try {
+            service.onStartCommand(Intent(), 0, 1)
+            val vm = getViewModel(service)
+            val coordinatorField = FloatingWindowService::class.java
+                .getDeclaredField("audioListenCoordinator").apply { isAccessible = true }
+            val mockCoordinator = mockk<AudioListenCoordinator>(relaxed = true)
+            var listening = false
+            every { mockCoordinator.isListening } answers { listening }
+            every { mockCoordinator.isFinalizing } returns false
+            every { mockCoordinator.start(com.hwb.aianswerer.models.AudioSourceType.MICROPHONE) } answers {
+                listening = true
+                vm.isAudioListening.value = true
+                true
+            }
+            every { mockCoordinator.stopAndSubmit(any(), any(), any()) } answers {
+                listening = false
+                vm.isAudioListening.value = false
+                kotlinx.coroutines.Job().apply { complete() }
+            }
+            coordinatorField.set(service, mockCoordinator)
+
+            val toggleMethod = FloatingWindowService::class.java
+                .getDeclaredMethod("toggleAudioMode").apply { isAccessible = true }
+            val pillClickMethod = FloatingWindowService::class.java
+                .getDeclaredMethod("handleAudioPillClick").apply { isAccessible = true }
+
+            // 1. Toggle switch ON -> armed standby, not recording yet
+            toggleMethod.invoke(service)
+            assertTrue(vm.isAudioMode.value)
+            assertFalse(vm.isAudioListening.value)
+            verify(exactly = 0) { mockCoordinator.start(any()) }
+
+            // 2. First tap on floating pill -> starts recording
+            pillClickMethod.invoke(service)
+            assertTrue(vm.isAudioMode.value)
+            assertTrue(vm.isAudioListening.value)
+            verify(exactly = 1) { mockCoordinator.start(com.hwb.aianswerer.models.AudioSourceType.MICROPHONE) }
+
+            // 3. Second tap on floating pill -> stops recording and submits to LLM, staying in audio mode
+            pillClickMethod.invoke(service)
+            assertTrue(vm.isAudioMode.value)
+            assertFalse(vm.isAudioListening.value)
+            verify(exactly = 1) { mockCoordinator.stopAndSubmit(null, true, any()) }
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `pill click in audio mode preserves visible answer when config is invalid or recording is processing`() {
+        every { AppConfig.isAudioAsrEnabled() } returns true
+        every { AppConfig.getAsrEngineMode() } returns com.hwb.aianswerer.models.AsrEngineMode.CLOUD_OPENAI
+        every { AppConfig.getAudioSourceType() } returns com.hwb.aianswerer.models.AudioSourceType.MICROPHONE
+        every { AppConfig.getAsrEndpoint() } returns "https://api.openai.com/v1/audio/transcriptions"
+        every { AppConfig.getAsrApiKey() } returns "sk-test"
+        every { AppConfig.getAsrModelId() } returns "whisper-1"
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+
+        val service = createService()
+        try {
+            service.onStartCommand(Intent(), 0, 1)
+            val vm = getViewModel(service)
+            val pillClickMethod = FloatingWindowService::class.java
+                .getDeclaredMethod("handleAudioPillClick").apply { isAccessible = true }
+
+            // 1. Recording results still processing -> pill click must not clear answer/status
+            vm.isAudioMode.value = true
+            vm.isProcessingRecording.value = true
+            vm.showAnswer.value = true
+            vm.answerText.value = "正在保留的答案"
+            pillClickMethod.invoke(service)
+            assertTrue(vm.showAnswer.value)
+            assertEquals("正在保留的答案", vm.answerText.value)
+            assertFalse(vm.isAudioListening.value)
+
+            // 2. ASR disabled -> pill click must not wipe currently shown answer card
+            vm.isProcessingRecording.value = false
+            every { AppConfig.isAudioAsrEnabled() } returns false
+            pillClickMethod.invoke(service)
+            assertTrue(vm.showAnswer.value)
+            assertEquals("正在保留的答案", vm.answerText.value)
+            assertFalse(vm.isAudioListening.value)
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
+    fun `external MediaProjection revocation resets mediaProjectionOwnedByAudioOnly flag`() {
+        every { AppConfig.getCaptureChannel() } returns CaptureChannel.ROOT
+        every { AppConfig.isAudioAsrEnabled() } returns true
+        every { AppConfig.getAsrEngineMode() } returns com.hwb.aianswerer.models.AsrEngineMode.CLOUD_OPENAI
+        every { AppConfig.getAudioSourceType() } returns com.hwb.aianswerer.models.AudioSourceType.PLAYBACK_CAPTURE
+        every { AppConfig.getAsrEndpoint() } returns "https://api.openai.com/v1/audio/transcriptions"
+        every { AppConfig.getAsrApiKey() } returns "sk-test"
+        every { AppConfig.getAsrModelId() } returns "whisper-1"
+        RootCaptureAccess.setAuthorizedForTest(true)
+        shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+
+        val service = createService()
+        try {
+            service.onStartCommand(Intent(), 0, 1)
+            val ownedField = FloatingWindowService::class.java
+                .getDeclaredField("mediaProjectionOwnedByAudioOnly").apply { isAccessible = true }
+            val scmField = FloatingWindowService::class.java
+                .getDeclaredField("screenCaptureManager").apply { isAccessible = true }
+            val scm = scmField.get(service) as ScreenCaptureManager
+            val callbackField = ScreenCaptureManager::class.java
+                .getDeclaredField("onReadinessChanged").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            val readinessCallback = callbackField.get(scm) as (Boolean) -> Unit
+            var ready = false
+            every { scm.isReady } answers { ready }
+            every { scm.initMediaProjection(any(), any()) } answers {
+                ready = true
+                readinessCallback(true)
+            }
+
+            val armIntent = Intent(FloatingWindowService.ACTION_START_AUDIO).apply {
+                putExtra(FloatingWindowService.EXTRA_AUDIO_START_RECORDING, false)
+                putExtra("resultCode", Activity.RESULT_OK)
+                putExtra("data", Intent("projection"))
+            }
+            service.onStartCommand(armIntent, 0, 2)
+            assertTrue(ownedField.getBoolean(service))
+            assertTrue(FloatingWindowService.isAudioProjectionAuthorized)
+
+            // Simulate OS revoking MediaProjection externally (e.g. Stop casting in status bar)
+            ready = false
+            readinessCallback(false)
+            assertFalse(ownedField.getBoolean(service))
+            assertFalse(FloatingWindowService.isAudioProjectionAuthorized)
+            assertFalse(FloatingWindowService.isScreenCaptureAuthorized)
+        } finally {
+            service.onDestroy()
+        }
+    }
+
+    @Test
     fun `buildStealthProbeNotification hides probe description when stealth mode is enabled`() {
         unmockkObject(NotificationHelper)
         val ctx = RuntimeEnvironment.getApplication()
