@@ -2,6 +2,24 @@
 
 All notable changes to FloatyAnswer will be documented in this file.
 
+## [1.9.6] - 2027-01-02
+
+### Added
+- **Live Speech-to-Text Listening & ASR Pipeline**: added end-to-end live audio listening (`AudioListenCoordinator`, `PlaybackAudioBackend` / `MicAudioBackend`, 16kHz resampler, adaptive-noise `VadSegmenter`, `OpenAiAsrEngine`, rolling transcript context, cooldown-paced auto-answer, and 401/consecutive-error circuit breaker), Window C live transcript card, Window D editable transcript re-ask, Extensions → ASR detail configuration (`AsrDetailPage`), Home availability probe (`AsrAvailabilityChecker`), and offline-only loopback ASR guards
+- **Multi-Theme Presets & Reveal Transitions**: added built-in **Anthropic** (Light/Dark) and **Linear Night** (Light/Dark) theme presets alongside Liquid Glass via `ThChrome` material tokens, WCAG `contrastOnColor`, opaque M3 `surfaceContainer` schemes, 14 dark provider icons adapted for Anthropic Dark, circular reveal transition (`ThemeRevealController` / `ThemeRevealSurface` via `PixelCopy`) for preset switching, crisp sliding selection frame (`SlidingSelectionFrameRow`), directional appearance transitions, and fast 280ms palette blending for light/dark toggles
+- **Foldable Built-In Search Summary**: collapsed the 12 built-in web search providers on `ExtensionsPage` into a default-collapsed `V19FlushCard` summary under All Extensions while keeping Mounted direct views and tap-to-expand empty state
+
+### Fixed & Hardened
+- **Root & Shizuku Stealth / Capture Lifecycle Hardening**:
+  - Isolated Shizuku stealth self-tests onto a dedicated UserService tag/process (`floaty_shizuku_probe`) with `prepareService()` prewarm so self-testing never tears down a running service's `ShizukuCaptureUserService`, added `ShizukuCaptureBackend` prewarm in `CaptureWindow` before dropping overlay protection, and guarded `captureScreen()` / `acquireService()` / `onServiceConnected()` against post-`releaseAll()` rebind leaks
+  - Kept Android 12+ `setSkipScreenshot(true)` active across self-capture windows (temporarily suspending only `FLAG_SECURE`), eliminating the post-capture black-box flash window while cleanly revoking `setSkipScreenshot` if stealth mode is turned off mid-capture
+  - Separated `isAudioProjectionAuthorized` from `isScreenCaptureAuthorized` so temporary audio-only `MediaProjection` sessions never pollute Standard-mode capture state, immediately releasing audio-only projections and downgrading FGS types on any startup failure; added a bilingual Root/Shizuku playback-capture indicator notice and dynamic `FLAG_SECURE` syncing to `AudioCaptureSetupActivity` and `ImageCropActivity`
+  - Removed unsolicited `su` probing from Home one-click availability check (preserving on-demand Root authorization when entering Root Answer Mode), aligned `StealthProbeService` notification text with stealth mode, added `CAPTURE_WITH_OVERLAYS` in `RootCaptureMain` for accurate Root stealth self-tests, and neutralized Root capture process/socket identifiers
+- **Floating Overlay & Multi-Theme Stability**: fixed Window B dynamic `WRAP_CONTENT` width across 6/7/8 quick actions, `RecordingResultCard` scrolling and footer layout, `SettingsFloatSegment` slider commit on drag finish, rapid theme-switch animation freeze, `IndicationNodeFactory` ripple migration, and bilingual theme localization
+
+### Quality
+- Full unit suite: 1,582 tests across 127 suites (1,533 passed, 49 skipped, 0 failures); verified `:app:lintDebug` (0 errors) and `:app:compileDebugAndroidTestKotlin`
+
 ## [1.9.5] - 2027-01-01
 
 ### Added
