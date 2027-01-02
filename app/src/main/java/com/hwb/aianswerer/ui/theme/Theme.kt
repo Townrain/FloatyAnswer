@@ -1,5 +1,3 @@
-@file:Suppress("DEPRECATION", "DEPRECATION_ERROR")
-
 package com.hwb.aianswerer.ui.theme
 
 import android.os.Build
@@ -8,31 +6,34 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Indication
-import androidx.compose.foundation.IndicationInstance
+import androidx.compose.foundation.IndicationNodeFactory
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
-import androidx.compose.material.ripple.rememberRipple
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.node.DelegatableNode
+import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.tooling.preview.Preview
 import kotlinx.coroutines.launch
 
@@ -40,61 +41,68 @@ import kotlinx.coroutines.launch
 val LocalIsDarkMode = compositionLocalOf { false }
 
 /**
- * 深色模式发光轮廓 Indication — 点击时显示跟随当前主题主色的柔和光晕边框。
- * 使用 Animatable 实现平滑的按下/释放过渡动画。
+ * 深色模式发光轮廓 IndicationNodeFactory — 点击时显示跟随当前主题主色的柔和光晕边框。
+ * 基于 Modifier.Node 实现，不依赖废弃的 Indication / rememberRipple，节点卸载时自动释放协程与透明度状态。
  */
 private data class GlowOutlineIndication(
     private val glowColor: Color,
     private val cornerRadiusPx: Float
-) : Indication {
-    @Composable
-    override fun rememberUpdatedInstance(interactionSource: InteractionSource): IndicationInstance {
-        val alpha = remember { Animatable(0f) }
-        LaunchedEffect(interactionSource) {
-            interactionSource.interactions.collect { interaction ->
-                when (interaction) {
-                    is PressInteraction.Press -> {
-                        launch {
-                            alpha.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+) : IndicationNodeFactory {
+
+    override fun create(interactionSource: InteractionSource): DelegatableNode =
+        GlowOutlineNode(interactionSource, glowColor, cornerRadiusPx)
+
+    private class GlowOutlineNode(
+        private val interactionSource: InteractionSource,
+        private val glowColor: Color,
+        private val cornerRadiusPx: Float
+    ) : Modifier.Node(), DrawModifierNode {
+        private val alpha = Animatable(0f)
+
+        override fun onAttach() {
+            coroutineScope.launch {
+                alpha.snapTo(0f)
+                interactionSource.interactions.collect { interaction ->
+                    when (interaction) {
+                        is PressInteraction.Press -> {
+                            launch {
+                                alpha.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 500f))
+                            }
                         }
-                    }
-                    is PressInteraction.Release, is PressInteraction.Cancel -> {
-                        launch {
-                            alpha.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 400f))
+                        is PressInteraction.Release, is PressInteraction.Cancel -> {
+                            launch {
+                                alpha.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 400f))
+                            }
                         }
                     }
                 }
             }
         }
 
-        return remember(glowColor, cornerRadiusPx) {
-            object : IndicationInstance {
-                override fun ContentDrawScope.drawIndication() {
-                    drawContent()
-                    val a = alpha.value
-                    if (a > 0f) {
-                        // 内层光晕边框
-                        drawRoundRect(
-                            color = glowColor.copy(alpha = 0.25f * a),
-                            cornerRadius = CornerRadius(cornerRadiusPx),
-                            style = Stroke(2.5f)
-                        )
-                        // 外层扩散光晕
-                        drawRoundRect(
-                            color = glowColor.copy(alpha = 0.10f * a),
-                            cornerRadius = CornerRadius(cornerRadiusPx + 6f),
-                            topLeft = Offset(-3f, -3f),
-                            size = androidx.compose.ui.geometry.Size(size.width + 6f, size.height + 6f),
-                            style = Stroke(4f)
-                        )
-                    }
-                }
+        override fun ContentDrawScope.draw() {
+            drawContent()
+            val a = alpha.value
+            if (a > 0f) {
+                // 内层光晕边框
+                drawRoundRect(
+                    color = glowColor.copy(alpha = 0.25f * a),
+                    cornerRadius = CornerRadius(cornerRadiusPx),
+                    style = Stroke(2.5f)
+                )
+                // 外层扩散光晕
+                drawRoundRect(
+                    color = glowColor.copy(alpha = 0.10f * a),
+                    cornerRadius = CornerRadius(cornerRadiusPx + 6f),
+                    topLeft = Offset(-3f, -3f),
+                    size = androidx.compose.ui.geometry.Size(size.width + 6f, size.height + 6f),
+                    style = Stroke(4f)
+                )
             }
         }
     }
 }
 
-/** 由主题调色板派生 Material3 配色，保证浮窗 / 裁剪页等使用 M3 默认组件时也跟随当前主题 */
+/** 由主题调色板派生 Material3 配色，保证主界面 / 浮窗 / 裁剪页等使用 M3 默认组件时也跟随当前主题 */
 internal fun Th.toColorScheme(): androidx.compose.material3.ColorScheme {
     val onP = p.contrastOnColor()
     val solidSurface = ch.solid.compositeOver(bg1)
@@ -104,15 +112,17 @@ internal fun Th.toColorScheme(): androidx.compose.material3.ColorScheme {
     val outlineVarOpaque = ch.hair.compositeOver(solidSurface)
     return if (isLight) {
         val errContainer = err.copy(alpha = 0.14f).compositeOver(solidSurface)
+        val onErr = err.contrastOnColor()
+        val onErrContainer = lerp(err, ob, 0.35f)
         lightColorScheme(
             primary = p, onPrimary = onP,
             primaryContainer = pc, onPrimaryContainer = opc,
             secondary = osv, onSecondary = Color.White,
             secondaryContainer = subOpaque, onSecondaryContainer = ob,
-            tertiary = ac, onTertiary = ob,
+            tertiary = ac, onTertiary = ac.contrastOnColor(darkInk = ob),
             tertiaryContainer = subOpaque, onTertiaryContainer = ob,
-            error = err, onError = Color.White,
-            errorContainer = errContainer, onErrorContainer = err,
+            error = err, onError = onErr,
+            errorContainer = errContainer, onErrorContainer = onErrContainer,
             background = bg1, onBackground = ob,
             surface = solidSurface, onSurface = ob,
             surfaceVariant = subOpaque, onSurfaceVariant = osv,
@@ -129,15 +139,17 @@ internal fun Th.toColorScheme(): androidx.compose.material3.ColorScheme {
         )
     } else {
         val errContainer = err.copy(alpha = 0.18f).compositeOver(solidSurface)
+        val onErr = err.contrastOnColor(darkInk = bg1)
+        val onErrContainer = lerp(err, ob, 0.45f)
         darkColorScheme(
             primary = p, onPrimary = onP,
             primaryContainer = pc, onPrimaryContainer = opc,
             secondary = osv, onSecondary = bg1,
             secondaryContainer = subOpaque, onSecondaryContainer = ob,
-            tertiary = ac, onTertiary = bg1,
+            tertiary = ac, onTertiary = ac.contrastOnColor(darkInk = bg1),
             tertiaryContainer = subOpaque, onTertiaryContainer = ob,
-            error = err, onError = bg1,
-            errorContainer = errContainer, onErrorContainer = err,
+            error = err, onError = onErr,
+            errorContainer = errContainer, onErrorContainer = onErrContainer,
             background = bg1, onBackground = ob,
             surface = solidSurface, onSurface = ob,
             surfaceVariant = subOpaque, onSurfaceVariant = osv,
@@ -181,8 +193,8 @@ fun AIAnswererTheme(
             if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         else -> remember(th) { th.toColorScheme() }
     }
-    val density = LocalContext.current.resources.displayMetrics.density
-    val indication: Indication = if (isDark) {
+    val density = LocalDensity.current.density
+    val indication = if (isDark) {
         remember(th.pe, density) {
             GlowOutlineIndication(
                 glowColor = th.pe,
@@ -190,10 +202,12 @@ fun AIAnswererTheme(
             )
         }
     } else {
-        rememberRipple(
-            color = th.p.copy(alpha = 0.08f),
-            bounded = true
-        )
+        remember(th.p) {
+            ripple(
+                bounded = true,
+                color = th.p.copy(alpha = 0.08f)
+            )
+        }
     }
     CompositionLocalProvider(
         LocalIsDarkMode provides isDark,

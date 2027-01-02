@@ -11,13 +11,10 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Toast
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
@@ -64,6 +61,7 @@ import com.hwb.aianswerer.ui.pages.ExtensionsPage
 import com.hwb.aianswerer.ui.pages.HomePage
 import com.hwb.aianswerer.ui.pages.SettingsPage
 import com.hwb.aianswerer.ui.pages.extensions.BankImportPage
+import com.hwb.aianswerer.ui.pages.extensions.AsrDetailPage
 import com.hwb.aianswerer.ui.pages.extensions.LocalBankDetailPage
 import com.hwb.aianswerer.ui.pages.extensions.McpServerDetailPage
 import com.hwb.aianswerer.ui.pages.extensions.SearchProviderDetailPage
@@ -95,6 +93,7 @@ private sealed interface MainSubpage {
     data class SearchDetail(val searchProviderId: String) : MainSubpage
     data class McpDetail(val mcpServerId: String) : MainSubpage
     data class LocalBankDetail(val bankId: String) : MainSubpage
+    data object AsrDetail : MainSubpage
     data object BankImport : MainSubpage
 }
 
@@ -234,26 +233,11 @@ class MainActivity : BaseActivity() {
         dialogQueue.checkAndQueueDialogs()
 
         setContent {
-            val t = sandboxTheme()
-            // 静止的目标调色板：主题过渡期间只让当前可见页逐帧渐变，其余常驻页保持最终配色不跟着重组
-            val restingT = ThemeManager.getTargetTheme()
-            // 深浅色外观实时切换时同步更新系统状态栏与导航栏图标明暗
-            DisposableEffect(t.isLight) {
-                enableEdgeToEdge(
-                    statusBarStyle = if (t.isLight) {
-                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    },
-                    navigationBarStyle = if (t.isLight) {
-                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
-                    } else {
-                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-                    }
-                )
-                onDispose {}
-            }
-            var lastSubpage by remember { mutableStateOf<MainSubpage?>(null) }
+            AIAnswererTheme {
+                val t = sandboxTheme()
+                // 静止的目标调色板：主题过渡期间只让当前可见页逐帧渐变，其余常驻页保持最终配色不跟着重组
+                val restingT = ThemeManager.getTargetTheme()
+                var lastSubpage by remember { mutableStateOf<MainSubpage?>(null) }
             if (activeSubpage != null) lastSubpage = activeSubpage
 
             val subpageTransition = remember { SubpageTransitionState() }
@@ -312,8 +296,8 @@ class MainActivity : BaseActivity() {
                     activeSubpage = null
                 }
             )
-            // 提供静止目标暗色标志，避免主题渐变中点（lightMix 越过 0.5）触发整棵树重组
-            CompositionLocalProvider(LocalIsDarkMode provides !restingT.isLight) {
+            // 向下分发唯一动画主题，弹窗 / 输入框等内部调用 sandboxTheme() 时不再各自创建独立 Animatable
+            CompositionLocalProvider(LocalSandboxTheme provides t) {
                 Box(Modifier.fillMaxSize()) {
                     SubpageTransitionHost(
                         state = subpageTransition,
@@ -344,6 +328,10 @@ class MainActivity : BaseActivity() {
                                     is MainSubpage.LocalBankDetail -> LocalBankDetailPage(
                                         t = t,
                                         bankId = page.bankId,
+                                        onBack = { activeSubpage = null }
+                                    )
+                                    is MainSubpage.AsrDetail -> AsrDetailPage(
+                                        t = t,
                                         onBack = { activeSubpage = null }
                                     )
                                     is MainSubpage.BankImport -> BankImportPage(
@@ -389,6 +377,9 @@ class MainActivity : BaseActivity() {
                                     },
                                     onOpenMcpDetail = { id ->
                                         activeSubpage = MainSubpage.McpDetail(id)
+                                    },
+                                    onOpenAsrDetail = {
+                                        activeSubpage = MainSubpage.AsrDetail
                                     },
                                     onOpenBankDetail = { id ->
                                         activeSubpage = MainSubpage.LocalBankDetail(id)
@@ -481,6 +472,7 @@ class MainActivity : BaseActivity() {
                         }
                     )
                 }
+            }
             }
             }
         }

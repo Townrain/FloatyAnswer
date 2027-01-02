@@ -154,8 +154,8 @@ fun AnimatedButton(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = when (variant) {
-                ButtonVariant.Primary -> t.w
-                ButtonVariant.Glass -> if (isDark) TextDarkPrimary else TextDark
+                ButtonVariant.Primary -> t.p.contrastOnColor()
+                ButtonVariant.Glass -> t.ob
                 ButtonVariant.Tonal -> t.p
             }
         )

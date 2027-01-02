@@ -45,6 +45,7 @@ class QuickActionFactoryRootTest {
         val search = mutableStateOf(false)
         val reasoning = mutableStateOf(false)
         val image = mutableStateOf(false)
+        val audioAsr = mutableStateOf(true)
         val shizuku = mutableStateOf(false)
         val forceShot = mutableStateOf(false)
         val quickModes = mutableStateOf(setOf(AppConfig.QUICK_MODE_VLM))
@@ -53,6 +54,7 @@ class QuickActionFactoryRootTest {
             every { searchEnabled } returns search
             every { reasoningEnabled } returns reasoning
             every { imageEnabled } returns image
+            every { audioAsrEnabled } returns audioAsr
             every { shizukuMode } returns shizuku
             every { shizukuForceVision } returns forceShot
             every { this@mockk.quickModes } returns quickModes
@@ -139,5 +141,75 @@ class QuickActionFactoryRootTest {
             actions.size,
             uniqueIcons.size
         )
+    }
+
+    @Test
+    fun `audio ask quick action is shown only while audio listening is active`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val settings = fakeSettings()
+        settings.quickModes.value = AppConfig.DEFAULT_QUICK_MODES
+        val isRec = mutableStateOf(false)
+        val viewModel = mockk<FloatingWindowViewModel>(relaxed = true) {
+            every { isRecording } returns isRec
+        }
+        val common = QuickActionFactory(
+            context = ctx,
+            settings = settings,
+            viewModel = viewModel,
+            recorder = mockk<RecordingCoordinator>(relaxed = true),
+            imageCollector = mockk<ImageCollector>(relaxed = true),
+            isMediaProjectionReady = { false },
+            isShizukuReady = { false },
+            isRootCaptureReady = { false },
+            isAudioListening = { false }
+        )
+        val askLabel = ctx.getString(com.hwb.aianswerer.R.string.float_quick_ask_audio)
+
+        assertFalse(common.buildQuickActions().any { it.label == askLabel })
+
+        val listening = QuickActionFactory(
+            context = ctx,
+            settings = settings,
+            viewModel = viewModel,
+            recorder = mockk<RecordingCoordinator>(relaxed = true),
+            imageCollector = mockk<ImageCollector>(relaxed = true),
+            isMediaProjectionReady = { false },
+            isShizukuReady = { false },
+            isRootCaptureReady = { false },
+            isAudioListening = { true }
+        )
+        assertTrue(listening.buildQuickActions().any { it.label == askLabel })
+    }
+
+    @Test
+    fun `listen quick action is hidden when audio ASR extension is disabled and not listening`() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val settings = fakeSettings()
+        settings.audioAsrEnabled.value = false
+        settings.quickModes.value = AppConfig.DEFAULT_QUICK_MODES
+        val isRec = mutableStateOf(false)
+        val viewModel = mockk<FloatingWindowViewModel>(relaxed = true) {
+            every { isRecording } returns isRec
+        }
+        val disabled = QuickActionFactory(
+            context = ctx,
+            settings = settings,
+            viewModel = viewModel,
+            recorder = mockk<RecordingCoordinator>(relaxed = true),
+            imageCollector = mockk<ImageCollector>(relaxed = true),
+            isMediaProjectionReady = { false },
+            isShizukuReady = { false },
+            isRootCaptureReady = { false },
+            isAudioListening = { false }
+        )
+        val listenLabel = ctx.getString(com.hwb.aianswerer.R.string.float_quick_listen)
+        val stopListenLabel = ctx.getString(com.hwb.aianswerer.R.string.float_quick_listen_stop)
+        val askLabel = ctx.getString(com.hwb.aianswerer.R.string.float_quick_ask_audio)
+
+        val actionsWhenDisabled = disabled.buildQuickActions()
+        assertFalse(actionsWhenDisabled.any { it.label == listenLabel || it.label == stopListenLabel || it.label == askLabel })
+
+        settings.audioAsrEnabled.value = true
+        assertTrue(disabled.buildQuickActions().any { it.label == listenLabel })
     }
 }

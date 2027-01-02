@@ -71,7 +71,8 @@ class ArchitectureBoundaryTest {
             "ui/pages/models/ProviderDetailPage.kt",
             "ui/pages/extensions/SearchProviderDetailPage.kt",
             "ui/pages/extensions/McpServerDetailPage.kt",
-            "ui/pages/extensions/LocalBankDetailPage.kt"
+            "ui/pages/extensions/LocalBankDetailPage.kt",
+            "ui/pages/extensions/AsrDetailPage.kt"
         )
         val violations = subpages.filter { rel ->
             val file = File(mainRoot(), rel)

@@ -45,6 +45,7 @@ internal object ConfigStorage {
     internal const val KEY_REASONING_EFFORT = "reasoning_effort"
     internal const val KEY_REASONING_EFFORT_LEVEL = "reasoning_effort_level"
     internal const val KEY_QUICK_MODES = "quick_modes"
+    internal const val KEY_QUICK_MODES_VERSION = "quick_modes_version"
     internal const val KEY_CAPTURE_MODE = "capture_mode"
     internal const val KEY_CAPTURE_CHANNEL = "capture_channel"
     // 旧版本分别保存两个开关，仅在没有新配置时读取。
@@ -115,13 +116,19 @@ internal object ConfigStorage {
     internal const val QUICK_MODE_RECORD = "record"
     internal const val QUICK_MODE_MULTI_IMAGE = "multi_image"
     internal const val QUICK_MODE_FORCE_SHOT = "force_shot"
+    internal const val QUICK_MODE_LISTEN = "listen"
+    internal const val QUICK_MODE_AUDIO_ASK = "audio_ask"
+    /** Increment when a new default quick action must be merged into persisted user lists. */
+    internal const val QUICK_MODES_VERSION = 2
     internal val DEFAULT_QUICK_MODES = linkedSetOf(
         QUICK_MODE_VLM,
         QUICK_MODE_SEARCH,
         QUICK_MODE_THINKING,
         QUICK_MODE_RECORD,
         QUICK_MODE_MULTI_IMAGE,
-        QUICK_MODE_FORCE_SHOT
+        QUICK_MODE_FORCE_SHOT,
+        QUICK_MODE_LISTEN,
+        QUICK_MODE_AUDIO_ASK
     )
 
     private var mmkv: MMKV? = null

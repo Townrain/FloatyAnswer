@@ -176,6 +176,11 @@ internal fun HomePage(
             else ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         )
     }
+    var recordAudioPermissionGranted by remember {
+        mutableStateOf(
+            isPreview || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
     val shizukuStatus by if (isPreview) {
         remember { mutableStateOf(ShizukuStatus.READY) }
     } else {
@@ -247,6 +252,10 @@ internal fun HomePage(
                 Manifest.permission.POST_NOTIFICATIONS
             ) == PackageManager.PERMISSION_GRANTED
         }
+        recordAudioPermissionGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
         ShizukuManager.refreshStatus(context)
         channel = AppConfig.getCaptureChannel()
         accessibilityMode = AppConfig.isAccessibilityCaptureMode()
@@ -532,7 +541,7 @@ internal fun HomePage(
                     report = checkedAvailability?.report,
                     isStaleProvider = {
                         pageActive && checkedAvailability?.isStale(
-                            HomeAvailabilityVersion(ConfigRevision.current, readiness)
+                            HomeAvailabilityVersion(ConfigRevision.current, readiness, recordAudioPermissionGranted)
                         ) == true
                     },
                     onRunTest = {
@@ -555,7 +564,7 @@ internal fun HomePage(
                             .map { "${it.title}（${it.badgeText}）" }
                         availabilityTesting = true
                         val testedVersion = HomeAvailabilityVersion(
-                            ConfigRevision.current, currentReadiness
+                            ConfigRevision.current, currentReadiness, recordAudioPermissionGranted
                         )
                         val shouldProbeRoot = channel == CaptureChannel.ROOT && rootSupportedOnDevice
                         checkScope.launch {
@@ -598,6 +607,7 @@ internal fun HomePage(
                         when (remediation) {
                             AvailabilityRemediation.MODEL_CONFIG -> onNavigateTab(AppTab.MODELS)
                             AvailabilityRemediation.EXTENSION_CONFIG -> onNavigateTab(AppTab.EXTENSIONS)
+                            AvailabilityRemediation.AUDIO_CONFIG -> onNavigateTab(AppTab.EXTENSIONS)
                             AvailabilityRemediation.PERMISSIONS -> {
                                 val firstActionable = readiness.items.firstOrNull {
                                     it.severity != ReadinessSeverity.OK && it.actionLabel != null
@@ -763,7 +773,7 @@ internal fun HomePage(
                         detailReason = probeResult.detailReason
                     )
                     val wasStale = checkedAvailability?.isStale(
-                        HomeAvailabilityVersion(ConfigRevision.current, readiness)
+                        HomeAvailabilityVersion(ConfigRevision.current, readiness, recordAudioPermissionGranted)
                     ) == true
                     AppConfig.saveStealthSelfTestCache(cache)
                     handledRevision.intValue = ConfigRevision.current

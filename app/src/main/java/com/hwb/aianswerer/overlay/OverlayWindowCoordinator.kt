@@ -31,6 +31,27 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 
+internal enum class WindowDEditTarget { NONE, FOLLOW_UP, AUDIO_TRANSCRIPT }
+
+internal class WindowDEditFocusState {
+    var activeTarget: WindowDEditTarget = WindowDEditTarget.NONE
+        private set
+
+    fun activate(target: WindowDEditTarget) {
+        activeTarget = target
+    }
+
+    fun releaseIfCurrent(target: WindowDEditTarget): Boolean {
+        if (activeTarget != target) return false
+        activeTarget = WindowDEditTarget.NONE
+        return true
+    }
+
+    fun clear() {
+        activeTarget = WindowDEditTarget.NONE
+    }
+}
+
 /**
  * 悬浮窗 A / B / C / D ComposeView 生命周期与展开/收起过渡协调器。
  * 几何位置与拖拽交给 [OverlayWindowPositioner]，快捷动作由 [QuickActionFactory] 构建，
@@ -50,7 +71,8 @@ internal class OverlayWindowCoordinator(
     private val onCaptureClick: () -> Unit,
     private val onCloseAnswer: () -> Unit,
     private val onCloseStatus: () -> Unit,
-    private val onUpdateNotification: (isStealth: Boolean) -> Unit
+    private val onUpdateNotification: (isStealth: Boolean) -> Unit,
+    private val onWindowDEditFinished: () -> Unit = {}
 ) {
     private var windowAView: ComposeView? = null
     private var windowBView: ComposeView? = null
@@ -61,6 +83,12 @@ internal class OverlayWindowCoordinator(
     private val isDetailExpanded = mutableStateOf(false)
     private var pendingExpandAnim: Boolean = false
     private var pendingCFadeIn: Boolean = false
+    private val windowDEditFocusState = WindowDEditFocusState()
+    private val windowDFocusHandler = Handler(Looper.getMainLooper())
+    private var pendingWindowDFocusRelease: Runnable? = null
+
+    val isWindowDEditing: Boolean
+        get() = windowDEditFocusState.activeTarget != WindowDEditTarget.NONE
 
     fun showFloatingWindow() {
         val bounds = positioner.currentBounds()
@@ -79,6 +107,7 @@ internal class OverlayWindowCoordinator(
                     floatingStatus = viewModel.floatingStatus.value,
                     isRecording = viewModel.isRecording.value,
                     isImageCollecting = viewModel.isImageCollecting.value,
+                    isAudioListening = viewModel.isAudioListening.value,
                     isLeftSide = viewModel.floatOffsetX.floatValue < positioner.currentBounds().centerX,
                     isDragging = state.isDraggingA.value,
                     onCaptureClick = onCaptureClick,
@@ -126,8 +155,15 @@ internal class OverlayWindowCoordinator(
                 LaunchedEffect(Unit) {
                     var prevShow = false
                     snapshotFlow {
-                        Triple(viewModel.showAnswer.value, viewModel.statusMessage.value, isDetailExpanded.value)
-                    }.collect { (show, msg, expanded) ->
+                        val hasLiveCaption = viewModel.isAudioListening.value &&
+                            viewModel.audioTranscript.value.isNotBlank()
+                        Triple(
+                            viewModel.showAnswer.value,
+                            viewModel.statusMessage.value,
+                            isDetailExpanded.value to hasLiveCaption
+                        )
+                    }.collect { (show, msg, flags) ->
+                        val (expanded, hasLiveCaption) = flags
                         if (show && !prevShow && !expanded && settings.autoExpandAnswer.value) {
                             AppLog.d("FWS", "snapshotFlow: answer arrived, auto-expanding")
                             isDetailExpanded.value = true
@@ -140,7 +176,7 @@ internal class OverlayWindowCoordinator(
                             return@collect
                         }
                         try {
-                            syncWindows(show, msg, expanded)
+                            syncWindows(show, msg, expanded, hasLiveCaption)
                         } catch (e: Exception) {
                             AppLog.e("FWS", "snapshotFlow collect failed", e)
                         }
@@ -189,10 +225,11 @@ internal class OverlayWindowCoordinator(
     fun syncWindows(
         show: Boolean = viewModel.showAnswer.value,
         msg: String? = viewModel.statusMessage.value,
-        expanded: Boolean = isDetailExpanded.value
+        expanded: Boolean = isDetailExpanded.value,
+        hasLiveCaption: Boolean = viewModel.isAudioListening.value && viewModel.audioTranscript.value.isNotBlank()
     ) {
-        val hasContent = show || msg != null
-        AppLog.d("FWS", "syncWindows: showAnswer=$show statusMessage=$msg expanded=$expanded hasContent=$hasContent cView=${windowMgr.cView != null} dView=${windowMgr.dView != null}")
+        val hasContent = show || msg != null || hasLiveCaption
+        AppLog.d("FWS", "syncWindows: showAnswer=$show statusMessage=$msg expanded=$expanded hasLiveCaption=$hasLiveCaption hasContent=$hasContent cView=${windowMgr.cView != null} dView=${windowMgr.dView != null}")
         if (show) {
             if (expanded) {
                 if (windowMgr.cView != null) removeWindowC()
@@ -201,7 +238,7 @@ internal class OverlayWindowCoordinator(
                 if (windowMgr.dView != null) removeWindowD()
                 if (windowMgr.cView == null) ensureWindowC()
             }
-        } else if (msg != null) {
+        } else if (msg != null || hasLiveCaption) {
             if (windowMgr.dView != null) removeWindowD()
             if (windowMgr.cView == null) ensureWindowC()
         } else {
@@ -213,12 +250,53 @@ internal class OverlayWindowCoordinator(
 
     fun setWindowDFocusable(focusable: Boolean) {
         if (state.destroyed) return
+        val wasEditing = isWindowDEditing
+        if (!focusable) {
+            cancelPendingWindowDFocusRelease()
+            windowDEditFocusState.clear()
+        }
         windowMgr.setWindowFocusable(FloatingWindowManager.WindowId.D, focusable)
+        if (!focusable && wasEditing) onWindowDEditFinished()
+    }
+
+    private fun updateWindowDEditTarget(target: WindowDEditTarget, focused: Boolean) {
+        if (state.destroyed) return
+        if (focused) {
+            cancelPendingWindowDFocusRelease()
+            if (windowDEditFocusState.activeTarget != WindowDEditTarget.NONE ||
+                windowMgr.setWindowFocusable(FloatingWindowManager.WindowId.D, true)
+            ) {
+                windowDEditFocusState.activate(target)
+            }
+        } else if (windowDEditFocusState.activeTarget == target) {
+            // Compose can report the old field's blur just before reporting the new
+            // field's focus. Let that handoff finish before restoring NOT_FOCUSABLE.
+            cancelPendingWindowDFocusRelease()
+            lateinit var release: Runnable
+            release = Runnable {
+                if (pendingWindowDFocusRelease === release &&
+                    windowDEditFocusState.releaseIfCurrent(target)
+                ) {
+                    pendingWindowDFocusRelease = null
+                    windowMgr.setWindowFocusable(FloatingWindowManager.WindowId.D, false)
+                    onWindowDEditFinished()
+                }
+            }
+            pendingWindowDFocusRelease = release
+            windowDFocusHandler.postDelayed(release, 120L)
+        }
+    }
+
+    private fun cancelPendingWindowDFocusRelease() {
+        pendingWindowDFocusRelease?.let(windowDFocusHandler::removeCallbacks)
+        pendingWindowDFocusRelease = null
     }
 
     fun destroyAll() {
         state.windowTransitionJob?.cancel()
         state.windowTransitionJob = null
+        cancelPendingWindowDFocusRelease()
+        windowDEditFocusState.clear()
         windowMgr.setWindowFocusable(FloatingWindowManager.WindowId.D, false)
         dismissZone.destroy()
         windowMgr.detachD()
@@ -343,6 +421,8 @@ internal class OverlayWindowCoordinator(
                     recordingCaptureCount = viewModel.recordingCaptureCount.value,
                     isRecording = viewModel.isRecording.value,
                     isProcessingRecording = viewModel.isProcessingRecording.value,
+                    isAudioListening = viewModel.isAudioListening.value,
+                    audioTranscript = viewModel.audioTranscript.value,
                     onCloseAnswer = onCloseAnswer,
                     onCloseStatus = onCloseStatus,
                     onMeasuredHeight = { h ->
@@ -465,10 +545,21 @@ internal class OverlayWindowCoordinator(
                     isFollowUpInputVisible = viewModel.isFollowUpInputVisible.value,
                     onToggleFollowUpInput = { visible ->
                         viewModel.isFollowUpInputVisible.value = visible
-                        if (!visible) setWindowDFocusable(false)
+                        if (!visible) updateWindowDEditTarget(WindowDEditTarget.FOLLOW_UP, false)
                     },
-                    onFollowUpInputFocusChanged = { focused -> setWindowDFocusable(focused) },
+                    onFollowUpInputFocusChanged = { focused ->
+                        updateWindowDEditTarget(WindowDEditTarget.FOLLOW_UP, focused)
+                    },
                     onSubmitFollowUp = if (BankConfig.isOfflineOnly()) null else { question -> viewModel.submitFollowUp(question) },
+                    audioTranscriptEditor = viewModel.audioTranscriptEditor.value,
+                    isAudioQuestion = viewModel.isAudioQuestion.value,
+                    isAudioSubmitting = viewModel.isAudioSubmitting.value,
+                    audioSubmitError = viewModel.audioSubmitError.value,
+                    onAudioTranscriptChange = { viewModel.audioTranscriptEditor.value = it },
+                    onAudioTranscriptFocusChanged = { focused ->
+                        updateWindowDEditTarget(WindowDEditTarget.AUDIO_TRANSCRIPT, focused)
+                    },
+                    onSubmitAudioTranscript = { viewModel.submitEditedAudioTranscript(viewModel.answerFetcher) },
                     answerSourceBadges = viewModel.answerSourceBadges.value,
                     savedQuestionNums = viewModel.savedBankQuestionNums.value,
                     onSaveToLocalBank = { slotNum -> viewModel.saveQuestionToLocalBank(slotNum) },

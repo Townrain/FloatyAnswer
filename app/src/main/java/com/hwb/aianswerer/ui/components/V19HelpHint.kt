@@ -63,7 +63,7 @@ internal fun V19HelpHint(
                     Text("知道了", color = t.p)
                 }
             },
-            containerColor = t.gt
+            containerColor = t.solidCardSurface()
         )
     }
 }

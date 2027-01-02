@@ -66,12 +66,25 @@ internal object UIConfig {
      */
     fun getQuickModes(): Set<String> = try {
         val mmkv = ConfigStorage.requireMmkv()
-        if (!mmkv.containsKey(ConfigStorage.KEY_QUICK_MODES)) {
-            ConfigStorage.DEFAULT_QUICK_MODES.toSet()
-        } else {
-            val stored = mmkv.decodeStringSet(ConfigStorage.KEY_QUICK_MODES, null)
-            stored?.filter { it in ConfigStorage.DEFAULT_QUICK_MODES }?.toSet()
+        val stored = if (mmkv.containsKey(ConfigStorage.KEY_QUICK_MODES)) {
+            mmkv.decodeStringSet(ConfigStorage.KEY_QUICK_MODES, null)
+                ?.filter { it in ConfigStorage.DEFAULT_QUICK_MODES }
+                ?.toSet()
                 ?: ConfigStorage.DEFAULT_QUICK_MODES.toSet()
+        } else {
+            ConfigStorage.DEFAULT_QUICK_MODES.toSet()
+        }
+        val version = mmkv.decodeInt(ConfigStorage.KEY_QUICK_MODES_VERSION, 0)
+        if (version < ConfigStorage.QUICK_MODES_VERSION) {
+            val migrated = stored + setOf(
+                ConfigStorage.QUICK_MODE_LISTEN,
+                ConfigStorage.QUICK_MODE_AUDIO_ASK
+            )
+            mmkv.encode(ConfigStorage.KEY_QUICK_MODES, migrated)
+            mmkv.encode(ConfigStorage.KEY_QUICK_MODES_VERSION, ConfigStorage.QUICK_MODES_VERSION)
+            migrated
+        } else {
+            stored
         }
     } catch (_: IllegalStateException) {
         ConfigStorage.DEFAULT_QUICK_MODES.toSet()
@@ -84,6 +97,7 @@ internal object UIConfig {
         val valid = modes.filter { it in ConfigStorage.DEFAULT_QUICK_MODES }.toSet()
         val toSave = valid.ifEmpty { setOf(ConfigStorage.QUICK_MODE_VLM) }
         ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_QUICK_MODES, toSave)
+        ConfigStorage.requireMmkv().encode(ConfigStorage.KEY_QUICK_MODES_VERSION, ConfigStorage.QUICK_MODES_VERSION)
     }
 
     // ========== 悬浮窗外观相关 ==========

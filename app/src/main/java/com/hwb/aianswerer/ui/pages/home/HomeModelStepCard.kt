@@ -128,7 +128,7 @@ internal fun HomeModelStepCard(
 
         val formattedTemp = String.format(Locale.US, "%.1f", llmTemperature)
         V19AccordionDrawer(
-            summary = "思考 ${formatReasoningLevelLabel(reasoningLevel)} · 温度 $formattedTemp · 快捷栏 (${quickModes.size}/6)",
+            summary = "思考 ${formatReasoningLevelLabel(reasoningLevel)} · 温度 $formattedTemp · 快捷栏 (${quickModes.size}/${AppConfig.DEFAULT_QUICK_MODES.size})",
             expanded = drawerOpen,
             t = t,
             onToggle = { drawerOpen = !drawerOpen }
@@ -206,7 +206,9 @@ internal fun HomeModelStepCard(
                     AppConfig.QUICK_MODE_THINKING to "深度思考",
                     AppConfig.QUICK_MODE_RECORD to "录制模式",
                     AppConfig.QUICK_MODE_MULTI_IMAGE to "多图采集",
-                    AppConfig.QUICK_MODE_FORCE_SHOT to "直截 (Shizuku)"
+                    AppConfig.QUICK_MODE_FORCE_SHOT to "直截 (Shizuku)",
+                    AppConfig.QUICK_MODE_LISTEN to "语音监听",
+                    AppConfig.QUICK_MODE_AUDIO_ASK to "语音提问"
                 )
             }
             FlowRow(
@@ -220,7 +222,8 @@ internal fun HomeModelStepCard(
                         selected = isOn,
                         t = t,
                         onClick = {
-                            if (isOn && quickModes.size <= 1) {
+                            val visibleSelectedCount = quickItems.count { (itemId, _) -> itemId in quickModes }
+                            if (isOn && visibleSelectedCount <= 1) {
                                 Toast.makeText(context, "快捷面板至少保留 1 项功能", Toast.LENGTH_SHORT).show()
                                 return@V19ToggleChip
                             }

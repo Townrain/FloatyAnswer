@@ -16,6 +16,7 @@ import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.WindowManager
 import com.hwb.aianswerer.capture.ScreenCaptureBackend
+import com.hwb.aianswerer.capture.audio.PlaybackAudioBackend
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -53,6 +54,9 @@ class ScreenCaptureManager(
     )
 
     private val projectionLock = Any()
+
+    /** Audio playback capture shares the projection and is stopped when it is revoked. */
+    private var playbackAudioBackend: PlaybackAudioBackend? = null
 
     @Volatile
     private var mediaProjection: MediaProjection? = null
@@ -102,6 +106,24 @@ class ScreenCaptureManager(
      */
     override val isReady: Boolean
         get() = mediaProjection != null
+
+    /** Creates a playback backend while holding the projection lifecycle lock. */
+    internal fun createPlaybackAudioBackend(): PlaybackAudioBackend? = synchronized(projectionLock) {
+        val projection = mediaProjection ?: return@synchronized null
+        playbackAudioBackend?.releaseAll()
+        PlaybackAudioBackend(projection).also { playbackAudioBackend = it }
+    }
+
+    /** Releases the current playback backend, optionally only when it matches [backend]. */
+    internal fun releasePlaybackAudioBackend(backend: PlaybackAudioBackend? = null) {
+        val toRelease = synchronized(projectionLock) {
+            val current = playbackAudioBackend ?: return
+            if (backend != null && backend !== current) return
+            playbackAudioBackend = null
+            current
+        }
+        toRelease.releaseAll()
+    }
 
     // Android 13- 可在投影被系统释放后尝试重建；Android 14+ 单次消费后立即清空
     private var savedResultCode: Int? = null
@@ -160,6 +182,7 @@ class ScreenCaptureManager(
                     super.onStop()
                     // 旧投影的异步回调不得清除已经重新授权的新投影。
                     if (!clearMediaProjectionIfSame(projection)) return
+                    releasePlaybackAudioBackend()
                     AppLog.w("CAP", "MediaProjection onStop fired")
                     cleanUpVirtualDisplay()
                 }
@@ -440,6 +463,7 @@ class ScreenCaptureManager(
      * 释放所有资源（无锁版本，仅在确保没有并发截图时调用）
      */
     fun release() {
+        releasePlaybackAudioBackend()
         cleanUpVirtualDisplay()
         takeMediaProjection()?.stop()
     }

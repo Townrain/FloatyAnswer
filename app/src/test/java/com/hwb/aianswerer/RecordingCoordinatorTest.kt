@@ -739,6 +739,9 @@ class RecordingCoordinatorTest {
         coEvery { pipeline.askLlm(any(), any(), any(), any()) } returns Result.success(emptyList())
 
         coordinator.processBitmap(mockBitmap())
+        // Wait until the async OCR path reaches the answer call before stopping the session.
+        // Otherwise a busy full-suite run can stop the coordinator before the test work starts.
+        coVerify(timeout = 5_000) { pipeline.askLlm(any(), any(), any(), any()) }
         coordinator.stop()
         // 等待在途 job 完成（IO 线程异步）后再断言
         while (coordinator.getActiveJobCount() > 0) { delay(10) }

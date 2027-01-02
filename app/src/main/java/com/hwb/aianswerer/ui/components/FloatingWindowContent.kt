@@ -123,7 +123,8 @@ fun WindowAContent(
     onMeasuredSize: (Float, Float) -> Unit,
     onDragStart: () -> Unit = {},
     onDragCancel: () -> Unit = {},
-    longPressDurationMs: Long = AppConfig.getLongPressDuration().toLong()
+    longPressDurationMs: Long = AppConfig.getLongPressDuration().toLong(),
+    isAudioListening: Boolean = false
 ) {
     val t = sandboxTheme()
     val density = LocalDensity.current
@@ -264,6 +265,7 @@ fun WindowAContent(
                 expandQuickButtons = false, // Window B managed separately
                 isRecording = isRecording,
                 isImageCollecting = isImageCollecting,
+                isAudioListening = isAudioListening,
                 buttonAlpha = buttonAlpha,
                 isLeftSide = isLeftSide,
                 isDragging = effectiveDragging,
@@ -349,11 +351,14 @@ fun WindowCContent(
     onCopyAnswer: (() -> Unit)? = null,
     /** 本地题库来源徽标（如 "题库精确"），null 时不展示。 */
     sourceBadge: String? = null,
+    isAudioListening: Boolean = false,
+    audioTranscript: String = "",
     cardWidthDp: Dp = FWDims.cardWidthDp,
     maxHeightDp: Dp = FWDims.cardCompactMaxHeight
 ) {
     val t = sandboxTheme()
-    val showCard = showAnswer || statusMessage != null
+    val hasLiveCaption = isAudioListening && audioTranscript.isNotBlank()
+    val showCard = showAnswer || statusMessage != null || hasLiveCaption
     Box(
         Modifier
             .width(cardWidthDp)
@@ -398,6 +403,16 @@ fun WindowCContent(
                         onExpand = { onToggleExpanded(!isExpanded) }
                     )
                 }
+                // Live speech transcript preview while audio listening is active
+                hasLiveCaption -> {
+                    LiveTranscriptStatusCard(
+                        t = t,
+                        headerMessage = statusMessage ?: androidx.compose.ui.res.stringResource(com.hwb.aianswerer.R.string.audio_live_transcript_label),
+                        transcript = audioTranscript,
+                        status = floatingStatus,
+                        onClose = onCloseStatus
+                    )
+                }
                 // Status message
                 statusMessage != null -> {
                     Card(
@@ -412,6 +427,66 @@ fun WindowCContent(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LiveTranscriptStatusCard(
+    t: Th,
+    headerMessage: String,
+    transcript: String,
+    status: FloatingStatus,
+    onClose: () -> Unit
+) {
+    val shape = RoundedCornerShape(FWDims.cardCornerRadius)
+    val isBusy = status in listOf(
+        FloatingStatus.Capturing,
+        FloatingStatus.Recognizing,
+        FloatingStatus.Searching,
+        FloatingStatus.GettingAnswer
+    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .shadow(12.dp, shape, spotColor = Color.Black.copy(alpha = t.mix(0.14f, 0.30f)))
+            .clip(shape)
+            .background(t.floatingPanelBrush())
+            .border(1.dp, t.floatingPanelBorder(), shape)
+            .padding(horizontal = FWDims.cardPaddingH, vertical = 10.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(t.ok)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = headerMessage,
+                        style = DW.LabelMedium.copy(color = t.osv),
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
+                CloseBtn(t, onClose, isBusy = isBusy)
+            }
+            Text(
+                text = transcript.takeLast(140),
+                style = DW.BodySmall.copy(color = t.ob),
+                maxLines = 3,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -452,6 +527,13 @@ fun WindowDContent(
     onToggleFollowUpInput: ((Boolean) -> Unit)? = null,
     onFollowUpInputFocusChanged: ((Boolean) -> Unit)? = null,
     onSubmitFollowUp: ((String) -> Unit)? = null,
+    audioTranscriptEditor: String = "",
+    isAudioQuestion: Boolean = false,
+    isAudioSubmitting: Boolean = false,
+    audioSubmitError: String? = null,
+    onAudioTranscriptChange: ((String) -> Unit)? = null,
+    onAudioTranscriptFocusChanged: ((Boolean) -> Unit)? = null,
+    onSubmitAudioTranscript: (() -> Unit)? = null,
     answerSourceBadges: Map<Int, String> = emptyMap(),
     savedQuestionNums: Set<Int> = emptySet(),
     onSaveToLocalBank: ((Int) -> Unit)? = null,
@@ -504,6 +586,13 @@ fun WindowDContent(
                 onToggleFollowUpInput = onToggleFollowUpInput,
                 onFollowUpInputFocusChanged = onFollowUpInputFocusChanged,
                 onSubmitFollowUp = onSubmitFollowUp,
+                audioTranscriptEditor = audioTranscriptEditor,
+                isAudioQuestion = isAudioQuestion,
+                isAudioSubmitting = isAudioSubmitting,
+                audioSubmitError = audioSubmitError,
+                onAudioTranscriptChange = onAudioTranscriptChange,
+                onAudioTranscriptFocusChanged = onAudioTranscriptFocusChanged,
+                onSubmitAudioTranscript = onSubmitAudioTranscript,
                 answerSourceBadges = answerSourceBadges,
                 savedQuestionNums = savedQuestionNums,
                 onSaveToLocalBank = onSaveToLocalBank,
@@ -530,6 +619,7 @@ private fun WindowAPreview() {
                 floatingStatus = FloatingStatus.Idle,
                 isRecording = false,
                 isImageCollecting = false,
+                isAudioListening = false,
                 isLeftSide = true,
                 isDragging = false,
                 onCaptureClick = {},

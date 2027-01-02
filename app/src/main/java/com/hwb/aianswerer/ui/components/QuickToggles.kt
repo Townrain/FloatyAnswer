@@ -4,6 +4,8 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -19,6 +21,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.hwb.aianswerer.ui.icons.LocalIcons
@@ -65,6 +68,46 @@ internal fun resolveQuickPanelVisual(t: Th): QuickPanelVisual =
         enabledIconTint = t.p.contrastOnColor()
     )
 
+internal data class QuickToggleMetrics(
+    val buttonSizeDp: Float,
+    val iconSizeDp: Float,
+    val spacingDp: Float
+)
+
+/**
+ * 在常规 1~6 项动作时维持 40dp 按钮与 6dp 间距；
+ * 当开启语音监听/强截屏使动作数达到 7~8 项并超出单行可用宽度时，平滑压缩间距与按钮尺寸
+ * （下限 34dp 按钮 / 4dp 间距），避免在 375dp 屏宽设备上把末端按钮裁出视口。
+ */
+internal fun resolveQuickToggleMetrics(
+    actionCount: Int,
+    maxPanelWidthDp: Float,
+    defaultBtnSizeDp: Float = FWDims.quickBtnSize.value,
+    defaultIconSizeDp: Float = FWDims.quickBtnIconSize.value,
+    defaultSpacingDp: Float = FWDims.quickBtnSpacing.value,
+    horizontalPaddingDp: Float = FWDims.quickPanelHPadding.value
+): QuickToggleMetrics {
+    if (actionCount <= 1) {
+        return QuickToggleMetrics(defaultBtnSizeDp, defaultIconSizeDp, defaultSpacingDp)
+    }
+    val innerBudget = (maxPanelWidthDp - horizontalPaddingDp * 2f).coerceAtLeast(defaultBtnSizeDp)
+    val defaultRequired = actionCount * defaultBtnSizeDp + (actionCount - 1) * defaultSpacingDp
+    if (defaultRequired <= innerBudget) {
+        return QuickToggleMetrics(defaultBtnSizeDp, defaultIconSizeDp, defaultSpacingDp)
+    }
+    val compactSpacing = 4f.coerceAtMost(defaultSpacingDp)
+    val availableForButtons = innerBudget - (actionCount - 1) * compactSpacing
+    val fittedBtn = kotlin.math.floor((availableForButtons / actionCount).toDouble()).toFloat()
+        .coerceIn(34f, defaultBtnSizeDp)
+    val fittedIcon = (fittedBtn * (defaultIconSizeDp / defaultBtnSizeDp))
+        .coerceIn(15f, defaultIconSizeDp)
+    return QuickToggleMetrics(
+        buttonSizeDp = fittedBtn,
+        iconSizeDp = fittedIcon,
+        spacingDp = compactSpacing
+    )
+}
+
 // =============================================================================
 // QuickToggles — expandable row of floating quick-action buttons
 // =============================================================================
@@ -78,12 +121,22 @@ internal fun QuickToggles(
     transformOrigin: TransformOrigin
 ) {
     val isPreview = LocalInspectionMode.current
-    val itemAnimatables = remember(actions.size) { List(actions.size) { Animatable(if (isPreview) 1f else 0f) } }
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val maxPanelWidth = (screenWidthDp.dp - 64.dp).coerceAtLeast(160.dp)
+    val metrics = remember(actions.size, maxPanelWidth) {
+        resolveQuickToggleMetrics(actions.size, maxPanelWidth.value)
+    }
+    val animatablePool = remember { ArrayList<Animatable<Float, AnimationVector1D>>() }
+    while (animatablePool.size < actions.size) {
+        animatablePool.add(Animatable(if (isPreview) 1f else 0f))
+    }
+    val itemAnimatables = animatablePool.subList(0, actions.size)
     val isExpanding = scale > 0.5f
 
-    LaunchedEffect(isExpanding) {
+    LaunchedEffect(isExpanding, actions.size) {
         if (isExpanding) {
-            val order = if (isLeftSide) itemAnimatables.indices else itemAnimatables.indices.reversed()
+            val order = (if (isLeftSide) itemAnimatables.indices else itemAnimatables.indices.reversed())
+                .filter { index -> itemAnimatables[index].value < 0.99f }
             order.forEachIndexed { i, index ->
                 if (i > 0) delay(FWAnim.staggerDelayMs.toLong())
                 launch { itemAnimatables[index].animateTo(1f, FWAnim.expandSpring) }
@@ -117,6 +170,7 @@ internal fun QuickToggles(
     ) {
         Row(
             Modifier
+                .widthIn(max = maxPanelWidth)
                 .shadow(8.dp, panelShape, spotColor = Color.Black.copy(alpha = 0.28f))
                 .clip(panelShape)
                 .background(
@@ -126,13 +180,14 @@ internal fun QuickToggles(
                     )
                 )
                 .border(1.dp, visual.panelBorder, panelShape)
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = FWDims.quickPanelHPadding, vertical = FWDims.quickPanelVPadding),
-            horizontalArrangement = Arrangement.spacedBy(FWDims.quickBtnSpacing),
+            horizontalArrangement = Arrangement.spacedBy(metrics.spacingDp.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             orderedActions.forEachIndexed { index, action ->
                 val s = if (index < itemAnimatables.size) itemAnimatables[index].value else 0f
-                QuickBtn(t, visual, action, s)
+                QuickBtn(t, visual, action, s, metrics)
             }
         }
     }
@@ -147,7 +202,8 @@ private fun QuickBtn(
     t: Th,
     visual: QuickPanelVisual,
     action: QuickAction,
-    itemScale: Float
+    itemScale: Float,
+    metrics: QuickToggleMetrics
 ) {
     val isPreview = LocalInspectionMode.current
     val s by animateFloatAsState(
@@ -169,7 +225,7 @@ private fun QuickBtn(
     Bouncy(onClick = action.onClick) {
         Box(
             Modifier
-                .size(FWDims.quickBtnSize)
+                .size(metrics.buttonSizeDp.dp)
                 .graphicsLayer { scaleX = s * itemScale * elasticScale.value; scaleY = s * itemScale * elasticScale.value }
                 .clip(CircleShape)
                 .background(
@@ -189,7 +245,7 @@ private fun QuickBtn(
             Icon(
                 action.icon, action.label,
                 tint = if (action.enabled) visual.enabledIconTint else visual.idleIconTint,
-                modifier = Modifier.size(FWDims.quickBtnIconSize)
+                modifier = Modifier.size(metrics.iconSizeDp.dp)
             )
         }
     }

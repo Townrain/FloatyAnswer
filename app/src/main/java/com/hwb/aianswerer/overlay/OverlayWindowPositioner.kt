@@ -144,11 +144,13 @@ internal class OverlayWindowPositioner(
             bounds = bounds
         )
 
+        // 保持 WRAP_CONTENT，避免监听开关切换导致快捷动作数在 6/7/8 项间动态增减时
+        // WindowManager 锁死在旧测量宽度而裁剪新增按钮（真机实测：开启监听增加「立即提问」后第 7 项被裁剪）。
         windowMgr.updateLayoutB(
             windowX = bLayout.windowX,
             windowY = bLayout.windowY,
-            width = measuredW ?: WindowManager.LayoutParams.WRAP_CONTENT,
-            height = measuredH ?: WindowManager.LayoutParams.WRAP_CONTENT,
+            width = WindowManager.LayoutParams.WRAP_CONTENT,
+            height = WindowManager.LayoutParams.WRAP_CONTENT,
             alpha = Constants.VISIBLE_ALPHA,
             screenW = screenW,
             screenH = screenH

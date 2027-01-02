@@ -164,7 +164,7 @@ internal fun Card(
                     if (hasAnswer && showExpandBtn) {
                         // 折叠功能：展开查看完整答案（C 窗 → D 窗）
                         Bouncy(onClick = onExpand) {
-                            Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(t.ac.copy(alpha = 0.06f)),
+                            Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(t.ob.copy(alpha = t.mix(0.06f, 0.09f))),
                                 contentAlignment = Alignment.Center) {
                                 Icon(LocalIcons.ExpandMore, "展开", tint = t.osv, modifier = Modifier.size(14.dp))
                             }
@@ -219,12 +219,13 @@ private fun AnswerCardPreview() {
 internal fun CopyBtn(t: com.hwb.aianswerer.ui.theme.Th, onCopy: () -> Unit) {
     var done by remember { mutableStateOf(false) }
     val checkScale by animateFloatAsState(if (done) 1.15f else 1f, spring(0.6f, 350f), label = "cs")
-    val bgColor by animateColorAsState(if (done) Color(0xFF34C759).copy(alpha = 0.12f) else t.ac.copy(alpha = 0.06f), tween(200), label = "cb")
+    val neutralBg = t.ob.copy(alpha = t.mix(0.06f, 0.09f))
+    val bgColor by animateColorAsState(if (done) t.ok.copy(alpha = t.mix(0.12f, 0.18f)) else neutralBg, tween(200), label = "cb")
     Bouncy(onClick = { onCopy(); done = true }) {
         Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(bgColor), contentAlignment = Alignment.Center) {
             Icon(
                 if (done) LocalIcons.CheckCircle else LocalIcons.ContentCopy, "复制",
-                tint = if (done) Color(0xFF34C759) else t.osv,
+                tint = if (done) t.ok else t.osv,
                 modifier = Modifier.size(14.dp).graphicsLayer {
                     if (done) { scaleX = checkScale; scaleY = checkScale }
                 }
@@ -242,11 +243,11 @@ internal fun CopyBtn(t: com.hwb.aianswerer.ui.theme.Th, onCopy: () -> Unit) {
 internal fun CloseBtn(t: com.hwb.aianswerer.ui.theme.Th, onClose: () -> Unit, isBusy: Boolean) {
     Bouncy(onClick = onClose) {
         Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
-            .background(if (isBusy) Color(0xFFFF3B30).copy(alpha = 0.1f) else t.ac.copy(alpha = 0.06f)),
+            .background(if (isBusy) t.err.copy(alpha = t.mix(0.10f, 0.16f)) else t.ob.copy(alpha = t.mix(0.06f, 0.09f))),
             contentAlignment = Alignment.Center) {
             Icon(
                 if (isBusy) LocalIcons.Stop else LocalIcons.Close, "关闭",
-                tint = if (isBusy) Color(0xFFFF3B30) else t.osv,
+                tint = if (isBusy) t.err else t.osv,
                 modifier = Modifier.size(12.dp)
             )
         }

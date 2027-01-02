@@ -38,7 +38,8 @@ internal data class HomeReadinessSummary(
 
 internal data class HomeAvailabilityVersion(
     val configRevision: Int,
-    val readiness: HomeReadinessSummary
+    val readiness: HomeReadinessSummary,
+    val recordAudioPermissionGranted: Boolean
 )
 
 internal data class CheckedHomeAvailability(

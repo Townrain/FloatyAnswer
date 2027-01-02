@@ -37,6 +37,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +50,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -61,9 +66,27 @@ import com.hwb.aianswerer.ui.icons.LocalIcons
 import com.hwb.aianswerer.ui.theme.DW
 import com.hwb.aianswerer.ui.theme.LH
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.contrastOnColor
 import com.hwb.aianswerer.ui.theme.floatingPanelBorder
 import com.hwb.aianswerer.ui.theme.floatingPanelBrush
-import kotlinx.coroutines.delay
+import com.hwb.aianswerer.ui.theme.mix
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+
+private suspend fun FocusRequester.requestEditorFocus(windowInfo: WindowInfo): Boolean {
+    withTimeoutOrNull(1_000L) {
+        snapshotFlow { windowInfo.isWindowFocused }.first { it }
+    } ?: return false
+    try {
+        requestFocus()
+    } catch (_: IllegalStateException) {
+        // 视图可能在等待窗口焦点期间被移除。
+        return false
+    }
+    // 等输入框建立输入连接，再请求显示键盘。
+    withFrameNanos { }
+    return true
+}
 
 // ===== extracted from FloatingWindowContent.kt =====
 
@@ -116,6 +139,13 @@ internal fun RecordingResultCard(
     onToggleFollowUpInput: ((Boolean) -> Unit)? = null,
     onFollowUpInputFocusChanged: ((Boolean) -> Unit)? = null,
     onSubmitFollowUp: ((String) -> Unit)? = null,
+    audioTranscriptEditor: String = "",
+    isAudioQuestion: Boolean = false,
+    isAudioSubmitting: Boolean = false,
+    audioSubmitError: String? = null,
+    onAudioTranscriptChange: ((String) -> Unit)? = null,
+    onAudioTranscriptFocusChanged: ((Boolean) -> Unit)? = null,
+    onSubmitAudioTranscript: (() -> Unit)? = null,
     // 本地题库来源徽标（1-based 展示位 -> 文案）、一键存入本地题库与「改用主模型重答」回调
     answerSourceBadges: Map<Int, String> = emptyMap(),
     savedQuestionNums: Set<Int> = emptySet(),
@@ -130,10 +160,28 @@ internal fun RecordingResultCard(
     val cardShape = RoundedCornerShape(cardR)
 
     val currentOnFollowUpInputFocusChanged by rememberUpdatedState(onFollowUpInputFocusChanged)
+    val currentOnAudioTranscriptFocusChanged by rememberUpdatedState(onAudioTranscriptFocusChanged)
     val focusRequester = remember { FocusRequester() }
+    val audioTranscriptFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val windowInfo = LocalWindowInfo.current
     var draftQuestion by remember { mutableStateOf("") }
     var hadFocus by remember(isFollowUpInputVisible) { mutableStateOf(false) }
+    var isFollowUpEditing by remember(isFollowUpInputVisible) { mutableStateOf(isFollowUpInputVisible) }
+    var isAudioTranscriptEditing by remember(isAudioQuestion) { mutableStateOf(false) }
+    var hadAudioTranscriptFocus by remember(isAudioQuestion) { mutableStateOf(false) }
+
+    val finishAudioTranscriptEditing = {
+        if (isAudioTranscriptEditing) {
+            isAudioTranscriptEditing = false
+            if (hadAudioTranscriptFocus) {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+            }
+            currentOnAudioTranscriptFocusChanged?.invoke(false)
+        }
+    }
 
     // Pagination state (always show expanded content, no collapse/expand toggle)
     val itemsPerPage = 1
@@ -145,22 +193,38 @@ internal fun RecordingResultCard(
     DisposableEffect(Unit) {
         onDispose {
             currentOnFollowUpInputFocusChanged?.invoke(false)
+            currentOnAudioTranscriptFocusChanged?.invoke(false)
         }
     }
 
-    // 展开追问输入时先去掉 FLAG_NOT_FOCUSABLE，再请求焦点唤起软键盘；收起时清焦并恢复不可聚焦
-    LaunchedEffect(isFollowUpInputVisible) {
-        if (isFollowUpInputVisible) {
+    // 先允许窗口聚焦，再等系统确认窗口获得焦点，避免输入法与窗口切换时序冲突。
+    // 若系统长时间拒绝赋予窗口焦点，自动退回不可聚焦态，避免劫持底层应用的返回键。
+    LaunchedEffect(isFollowUpEditing, isFollowUpLoading) {
+        if (isFollowUpEditing && !isFollowUpLoading) {
             currentOnFollowUpInputFocusChanged?.invoke(true)
-            delay(60)
-            try {
-                focusRequester.requestFocus()
-            } catch (_: IllegalStateException) {
-                // 输入框可能在延迟期间被收起或移除
+            if (focusRequester.requestEditorFocus(windowInfo)) {
+                keyboardController?.show()
+            } else if (!windowInfo.isWindowFocused && !hadFocus) {
+                isFollowUpEditing = false
+                currentOnFollowUpInputFocusChanged?.invoke(false)
             }
         } else {
-            focusManager.clearFocus(force = true)
             currentOnFollowUpInputFocusChanged?.invoke(false)
+        }
+    }
+    // Window D starts with FLAG_NOT_FOCUSABLE, so a text field cannot initiate its own
+    // focus transition. The explicit edit action first enables the window, then focuses it.
+    LaunchedEffect(isAudioTranscriptEditing) {
+        if (isAudioTranscriptEditing) {
+            currentOnAudioTranscriptFocusChanged?.invoke(true)
+            if (audioTranscriptFocusRequester.requestEditorFocus(windowInfo)) {
+                keyboardController?.show()
+            } else if (!windowInfo.isWindowFocused && !hadAudioTranscriptFocus) {
+                isAudioTranscriptEditing = false
+                currentOnAudioTranscriptFocusChanged?.invoke(false)
+            }
+        } else {
+            currentOnAudioTranscriptFocusChanged?.invoke(false)
         }
     }
     val totalPages = (answers.size + itemsPerPage - 1) / itemsPerPage
@@ -168,7 +232,7 @@ internal fun RecordingResultCard(
 
     Box(
         Modifier
-            .shadow(12.dp, cardShape, spotColor = Color.Black.copy(alpha = if (t.isLight) 0.14f else 0.30f))
+            .shadow(12.dp, cardShape, spotColor = Color.Black.copy(alpha = t.mix(0.14f, 0.30f)))
             .clip(cardShape)
             .background(t.floatingPanelBrush())
             .border(if (t.isLiquidGlass) 1.dp else 0.75.dp, t.floatingPanelBorder(), cardShape)
@@ -191,7 +255,7 @@ internal fun RecordingResultCard(
                     if (onCollapse != null) {
                         // 折叠功能：收起回到紧凑 C 窗
                         Bouncy(onClick = onCollapse) {
-                            Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(t.ac.copy(alpha = 0.06f)),
+                            Box(Modifier.size(32.dp).clip(RoundedCornerShape(8.dp)).background(t.ob.copy(alpha = t.mix(0.06f, 0.09f))),
                                 contentAlignment = Alignment.Center) {
                                 Icon(LocalIcons.ExpandLess, "收起", tint = t.osv, modifier = Modifier.size(14.dp))
                             }
@@ -214,13 +278,169 @@ internal fun RecordingResultCard(
                     .padding(horizontal = FWDims.cardPaddingH)
                     .padding(bottom = 8.dp)
             ) {
+                if (isAudioQuestion && onAudioTranscriptChange != null) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(t.ac.copy(alpha = t.mix(0.06f, 0.12f)))
+                            .border(0.5.dp, t.ac.copy(alpha = 0.22f), RoundedCornerShape(12.dp))
+                            .padding(10.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = stringResource(R.string.audio_transcript_editor_label),
+                                modifier = Modifier.weight(1f).padding(end = 6.dp),
+                                style = DW.LabelMedium.copy(color = t.ac, fontWeight = FontWeight.SemiBold)
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (!isAudioSubmitting) {
+                                    Bouncy(onClick = {
+                                        if (isAudioTranscriptEditing) {
+                                            finishAudioTranscriptEditing()
+                                        } else {
+                                            if (!hadFocus) isFollowUpEditing = false
+                                            isAudioTranscriptEditing = true
+                                        }
+                                    }) {
+                                        Box(
+                                            Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(t.ac.copy(alpha = t.mix(0.14f, 0.20f)))
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    if (isAudioTranscriptEditing) R.string.audio_transcript_edit_done
+                                                    else R.string.audio_transcript_edit
+                                                ),
+                                                style = DW.LabelSmall.copy(color = t.ac, fontWeight = FontWeight.SemiBold)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (onSubmitAudioTranscript != null) {
+                                    if (isAudioSubmitting) {
+                                        Row(
+                                            Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(t.ac.copy(alpha = t.mix(0.12f, 0.18f)))
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                        ) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(11.dp),
+                                                strokeWidth = 1.5.dp,
+                                                color = t.ac
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.audio_transcript_submitting),
+                                                style = DW.LabelSmall.copy(color = t.ac, fontWeight = FontWeight.SemiBold)
+                                            )
+                                        }
+                                    } else {
+                                        Bouncy(onClick = {
+                                            finishAudioTranscriptEditing()
+                                            onSubmitAudioTranscript()
+                                        }) {
+                                            Box(
+                                                Modifier
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(t.ac.copy(alpha = t.mix(0.14f, 0.20f)))
+                                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.audio_transcript_submit),
+                                                    style = DW.LabelSmall.copy(color = t.ac, fontWeight = FontWeight.SemiBold)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(t.mix(Color.White.copy(alpha = 0.78f), Color.White.copy(alpha = 0.06f)))
+                                .border(0.5.dp, t.ac.copy(alpha = 0.16f), RoundedCornerShape(9.dp))
+                                .clickable(enabled = !isAudioTranscriptEditing && !isAudioSubmitting) {
+                                    if (!hadFocus) isFollowUpEditing = false
+                                    isAudioTranscriptEditing = true
+                                }
+                        ) {
+                            BasicTextField(
+                                value = audioTranscriptEditor,
+                                onValueChange = onAudioTranscriptChange,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(audioTranscriptFocusRequester)
+                                    .onFocusChanged { focus ->
+                                        if (focus.isFocused) {
+                                            hadAudioTranscriptFocus = true
+                                            currentOnAudioTranscriptFocusChanged?.invoke(true)
+                                        } else if (hadAudioTranscriptFocus) {
+                                            hadAudioTranscriptFocus = false
+                                            isAudioTranscriptEditing = false
+                                            currentOnAudioTranscriptFocusChanged?.invoke(false)
+                                        }
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 8.dp),
+                                enabled = isAudioTranscriptEditing && !isAudioSubmitting,
+                                textStyle = DW.BodySmall.copy(color = t.ob),
+                                cursorBrush = SolidColor(t.p),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = {
+                                    finishAudioTranscriptEditing()
+                                    onSubmitAudioTranscript?.invoke()
+                                }),
+                                maxLines = 4,
+                                decorationBox = { innerTextField ->
+                                    Box {
+                                        if (audioTranscriptEditor.isBlank()) {
+                                            Text(
+                                                text = stringResource(R.string.audio_transcript_editor_hint),
+                                                style = DW.BodySmall.copy(color = t.osv)
+                                            )
+                                        }
+                                        innerTextField()
+                                    }
+                                }
+                            )
+                        }
+                        if (!audioSubmitError.isNullOrBlank() && !isAudioSubmitting) {
+                            Spacer(Modifier.height(6.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(t.err.copy(alpha = t.mix(0.08f, 0.14f)))
+                                    .border(0.5.dp, t.err.copy(alpha = 0.25f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = audioSubmitError,
+                                    style = DW.LabelSmall.copy(color = t.err)
+                                )
+                            }
+                        }
+                    }
+                }
                 pageAnswers.forEachIndexed { localIdx, (num, fullText) ->
                     val slotNum = curPage * itemsPerPage + localIdx + 1
                     val sections = remember(fullText) { parseSections(fullText) }
                     Box(Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(if (t.isLight) Color.White.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.04f))
-                        .border(0.5.dp, t.ac.copy(alpha = if (t.isLight) 0.08f else 0.04f), RoundedCornerShape(12.dp))
+                        .background(t.mix(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.04f)))
+                        .border(0.5.dp, t.ac.copy(alpha = t.mix(0.08f, 0.04f)), RoundedCornerShape(12.dp))
                         .padding(10.dp)) {
                         Column {
                             val badge = answerSourceBadges[slotNum]
@@ -233,7 +453,7 @@ internal fun RecordingResultCard(
                                         Box(
                                             Modifier
                                                 .clip(RoundedCornerShape(6.dp))
-                                                .background(t.ok.copy(alpha = if (t.isLight) 0.14f else 0.22f))
+                                                .background(t.ok.copy(alpha = t.mix(0.14f, 0.22f)))
                                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Text(
@@ -259,7 +479,7 @@ internal fun RecordingResultCard(
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(
                                                         if (isSaved) t.ok.copy(alpha = 0.14f)
-                                                        else t.p.copy(alpha = if (t.isLight) 0.10f else 0.16f)
+                                                        else t.p.copy(alpha = t.mix(0.10f, 0.16f))
                                                     )
                                                     .padding(horizontal = 8.dp, vertical = 6.dp),
                                                 contentAlignment = Alignment.Center
@@ -286,11 +506,11 @@ internal fun RecordingResultCard(
                                 if (sec.label.isNotBlank()) { Text(sec.label, style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp)); Spacer(Modifier.height(2.dp)) }
                                 when {
                                     sec.isAnswer -> Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFF34C759).copy(alpha = 0.06f)).padding(8.dp)) {
+                                        .background(t.ok.copy(alpha = t.mix(0.08f, 0.12f))).padding(8.dp)) {
                                         Text(sec.content, style = DW.BodyMedium.copy(fontWeight = FontWeight.SemiBold, color = t.ob))
                                     }
                                     sec.isExplanation -> Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                                        Box(Modifier.width(3.dp).heightIn(min = 24.dp).clip(RoundedCornerShape(2.dp)).background(Color(0xFF6C5CE7)))
+                                        Box(Modifier.width(3.dp).heightIn(min = 24.dp).clip(RoundedCornerShape(2.dp)).background(t.p))
                                         Spacer(Modifier.width(8.dp))
                                         Text(sec.content, style = DW.LabelLarge.copy(color = t.osv), modifier = Modifier.weight(1f))
                                     }
@@ -352,12 +572,11 @@ internal fun RecordingResultCard(
                                 .padding(vertical = 3.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (t.isLight) Color.White.copy(alpha = 0.72f)
-                                    else Color.White.copy(alpha = 0.05f)
+                                    t.mix(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.05f))
                                 )
                                 .border(
                                     0.5.dp,
-                                    t.p.copy(alpha = if (t.isLight) 0.18f else 0.22f),
+                                    t.p.copy(alpha = t.mix(0.18f, 0.22f)),
                                     RoundedCornerShape(12.dp)
                                 )
                                 .padding(10.dp)
@@ -372,7 +591,7 @@ internal fun RecordingResultCard(
                                         Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(t.p.copy(alpha = if (t.isLight) 0.10f else 0.16f))
+                                            .background(t.p.copy(alpha = t.mix(0.10f, 0.16f)))
                                             .padding(horizontal = 8.dp, vertical = 4.dp)
                                     ) {
                                         Text(
@@ -403,7 +622,7 @@ internal fun RecordingResultCard(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(t.p.copy(alpha = if (t.isLight) 0.06f else 0.10f))
+                            .background(t.p.copy(alpha = t.mix(0.06f, 0.10f)))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -427,7 +646,7 @@ internal fun RecordingResultCard(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(t.err.copy(alpha = if (t.isLight) 0.08f else 0.14f))
+                            .background(t.err.copy(alpha = t.mix(0.08f, 0.14f)))
                             .border(0.5.dp, t.err.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
@@ -449,13 +668,13 @@ internal fun RecordingResultCard(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFFF3B30).copy(alpha = 0.08f))
-                                .border(0.5.dp, Color(0xFFFF3B30).copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .background(t.err.copy(alpha = t.mix(0.08f, 0.14f)))
+                                .border(0.5.dp, t.err.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = stringResource(R.string.bank_overlay_retry_failed, retryError),
-                                style = DW.LabelSmall.copy(color = Color(0xFFFF3B30))
+                                style = DW.LabelSmall.copy(color = t.err)
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -465,7 +684,7 @@ internal fun RecordingResultCard(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(t.ac.copy(alpha = if (t.isLight) 0.08f else 0.14f))
+                                .background(t.ac.copy(alpha = t.mix(0.08f, 0.14f)))
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
@@ -494,7 +713,7 @@ internal fun RecordingResultCard(
                                     Box(
                                         Modifier
                                             .clip(RoundedCornerShape(16.dp))
-                                            .background(t.ac.copy(alpha = if (t.isLight) 0.12f else 0.18f))
+                                            .background(t.ac.copy(alpha = t.mix(0.12f, 0.18f)))
                                             .border(0.5.dp, t.ac.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
                                             .padding(horizontal = 12.dp, vertical = 7.dp),
                                         contentAlignment = Alignment.Center
@@ -510,11 +729,14 @@ internal fun RecordingResultCard(
                                 }
                             }
                             if (onSubmitFollowUp != null) {
-                                Bouncy(onClick = { onToggleFollowUpInput?.invoke(true) }) {
+                                Bouncy(onClick = {
+                                    if (!hadAudioTranscriptFocus) finishAudioTranscriptEditing()
+                                    onToggleFollowUpInput?.invoke(true)
+                                }) {
                                     Box(
                                         Modifier
                                             .clip(RoundedCornerShape(16.dp))
-                                            .background(t.p.copy(alpha = if (t.isLight) 0.12f else 0.18f))
+                                            .background(t.p.copy(alpha = t.mix(0.12f, 0.18f)))
                                             .border(0.5.dp, t.p.copy(alpha = 0.28f), RoundedCornerShape(16.dp))
                                             .padding(horizontal = 14.dp, vertical = 7.dp),
                                         contentAlignment = Alignment.Center
@@ -535,8 +757,8 @@ internal fun RecordingResultCard(
                             val trimmed = draftQuestion.trim()
                             if (trimmed.isNotBlank() && !isFollowUpLoading) {
                                 draftQuestion = ""
-                                hadFocus = false
-                                focusManager.clearFocus(force = true)
+                                isFollowUpEditing = false
+                                if (hadFocus) focusManager.clearFocus(force = true)
                                 currentOnFollowUpInputFocusChanged?.invoke(false)
                                 onSubmitFollowUp(trimmed)
                             }
@@ -547,12 +769,11 @@ internal fun RecordingResultCard(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
-                                    if (t.isLight) Color.White.copy(alpha = 0.88f)
-                                    else Color.White.copy(alpha = 0.08f)
+                                    t.mix(Color.White.copy(alpha = 0.88f), Color.White.copy(alpha = 0.08f))
                                 )
                                 .border(
                                     1.dp,
-                                    t.p.copy(alpha = if (t.isLight) 0.28f else 0.35f),
+                                    t.p.copy(alpha = t.mix(0.28f, 0.35f)),
                                     RoundedCornerShape(12.dp)
                                 )
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -561,6 +782,10 @@ internal fun RecordingResultCard(
                             Box(
                                 Modifier
                                     .weight(1f)
+                                    .clickable(enabled = !isFollowUpEditing && !isFollowUpLoading) {
+                                        if (!hadAudioTranscriptFocus) finishAudioTranscriptEditing()
+                                        isFollowUpEditing = true
+                                    }
                                     .padding(vertical = 4.dp),
                                 contentAlignment = Alignment.CenterStart
                             ) {
@@ -582,10 +807,11 @@ internal fun RecordingResultCard(
                                                 currentOnFollowUpInputFocusChanged?.invoke(true)
                                             } else if (hadFocus) {
                                                 hadFocus = false
+                                                isFollowUpEditing = false
                                                 currentOnFollowUpInputFocusChanged?.invoke(false)
                                             }
                                         },
-                                    enabled = !isFollowUpLoading,
+                                    enabled = isFollowUpEditing && !isFollowUpLoading,
                                     singleLine = true,
                                     textStyle = DW.BodySmall.copy(color = t.ob),
                                     cursorBrush = SolidColor(t.p),
@@ -599,7 +825,7 @@ internal fun RecordingResultCard(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(
                                         if (canSend) t.p
-                                        else t.ac.copy(alpha = 0.12f)
+                                        else t.ob.copy(alpha = t.mix(0.08f, 0.12f))
                                     )
                                     .clickable(enabled = canSend) { submitDraft() }
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -608,7 +834,7 @@ internal fun RecordingResultCard(
                                 Text(
                                     text = "发送",
                                     style = DW.LabelSmall.copy(
-                                        color = if (canSend) Color.White else t.osv.copy(alpha = 0.45f),
+                                        color = if (canSend) t.p.contrastOnColor() else t.osv.copy(alpha = 0.45f),
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 )
@@ -618,10 +844,10 @@ internal fun RecordingResultCard(
                                 Modifier
                                     .size(28.dp)
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(t.ac.copy(alpha = 0.08f))
+                                    .background(t.ob.copy(alpha = t.mix(0.06f, 0.09f)))
                                     .clickable {
-                                        hadFocus = false
-                                        focusManager.clearFocus(force = true)
+                                        isFollowUpEditing = false
+                                        if (hadFocus) focusManager.clearFocus(force = true)
                                         currentOnFollowUpInputFocusChanged?.invoke(false)
                                         onToggleFollowUpInput?.invoke(false)
                                     },

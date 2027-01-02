@@ -1,5 +1,6 @@
 package com.hwb.aianswerer.api.diagnostics
 
+import com.hwb.aianswerer.api.asr.AsrDiagnostics
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.providers.LocalWebSearchConfig
 import com.hwb.aianswerer.providers.ResolvedModelRoute
@@ -33,7 +34,8 @@ object AvailabilityCheckCoordinator {
         probeSearch: (suspend (LocalWebSearchConfig) -> Result<Long>)? = null,
         probeMcp: (suspend (McpServerConfig) -> Result<Long>)? = null,
         probeVision: (suspend (ResolvedModelRoute) -> Result<Long>)? = null,
-        probeBankRag: (suspend (ResolvedModelRoute) -> Result<Long>)? = null
+        probeBankRag: (suspend (ResolvedModelRoute) -> Result<Long>)? = null,
+        probeAsr: (suspend (String, String) -> Result<Long>)? = null
     ): AvailabilityReport = coroutineScope {
         val envItem = PermissionAvailabilityChecker.check(snapshot)
         val stealthItem = StealthProtectionAvailabilityChecker.check(snapshot)
@@ -51,6 +53,31 @@ object AvailabilityCheckCoordinator {
         val bankDeferred = async {
             LocalBankAvailabilityChecker.check(snapshot, probeBankRag)
         }
+        val asrDeferred = async {
+            val configItem = AsrAvailabilityChecker.check(snapshot)
+            if (configItem.status != AvailabilityStatus.OK) {
+                configItem
+            } else {
+                val runProbe: suspend (String, String) -> Result<Long> = probeAsr
+                    ?: { endpoint, key -> AsrDiagnostics.testConnectivity(endpoint, key) }
+                runProbe(snapshot.asrEndpoint, snapshot.asrApiKey).fold(
+                    onSuccess = { latencyMs ->
+                        configItem.copy(
+                            badgeText = if (latencyMs > 0L) "${latencyMs}ms" else "已连通",
+                            detail = "录音权限与 ASR 服务端点连通正常"
+                        )
+                    },
+                    onFailure = { error ->
+                        configItem.copy(
+                            status = AvailabilityStatus.FAILED,
+                            badgeText = "连接失败",
+                            detail = error.message ?: "ASR 服务连接失败",
+                            remediation = AvailabilityRemediation.AUDIO_CONFIG
+                        )
+                    }
+                )
+            }
+        }
 
         val modelBundle = modelsDeferred.await()
         AvailabilityReport(
@@ -61,7 +88,8 @@ object AvailabilityCheckCoordinator {
                 modelBundle.vlmItem,
                 searchDeferred.await(),
                 mcpDeferred.await(),
-                bankDeferred.await()
+                bankDeferred.await(),
+                asrDeferred.await()
             )
         )
     }

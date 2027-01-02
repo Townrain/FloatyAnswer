@@ -232,6 +232,30 @@ object Constants {
         return promptBuilder.toString()
     }
 
+    /** Builds an audio-specific prompt while retaining the structured AIAnswer JSON contract. */
+    fun buildAudioSystemPrompt(questionMode: Boolean, questionTypes: Set<String>): String {
+        if (questionMode) return buildSystemPrompt(questionTypes, "")
+        val language = cleanOutputLang()
+        val essayType = runCatching { promptStr(R.string.ai_question_type_essay) }.getOrDefault("问答题")
+        return buildString {
+            appendLine("You will receive a rolling speech transcript from a lecture, interview, or listening exercise.")
+            appendLine("Infer the most useful core question or topic from the transcript and answer it directly.")
+            appendLine("Keep the answer concise and put useful supporting points in analysis.")
+            appendLine("Return valid JSON only, using the AIAnswer fields question, questionType, answer, analysis, and options.")
+            appendLine("Set question to the inferred core question or topic. Set questionType to $essayType. Set options to null when there are no choices.")
+            if (language.isNotBlank() && language != "自动识别") {
+                appendLine("Write the question, answer, and analysis in $language.")
+            } else {
+                appendLine("Write the question, answer, and analysis in the same language as the speech transcript.")
+            }
+            val custom = AppConfig.getCustomSystemPrompt().trim()
+            if (custom.isNotEmpty()) {
+                appendLine("Follow these additional user instructions when relevant:")
+                appendLine(custom)
+            }
+        }.trim()
+    }
+
     private fun cleanOutputLang(): String = AppConfig.getOutputLanguage().replace(" (VLM)", "")
     private fun getBaseSystemPrompt(): String {
         val custom = AppConfig.getCustomSystemPrompt()

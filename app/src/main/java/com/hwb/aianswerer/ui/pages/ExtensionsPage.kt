@@ -103,12 +103,12 @@ import kotlinx.coroutines.withContext
 
 @Preview(showSystemUi = true, showBackground = true, name = "扩展 v1.9 — Light")
 @Composable private fun ExtensionsLightPreview() = Themed(LH) { t ->
-    ExtensionsPage(t, onOpenSearchDetail = {}, onOpenMcpDetail = {})
+    ExtensionsPage(t, onOpenSearchDetail = {}, onOpenMcpDetail = {}, onOpenAsrDetail = {})
 }
 
 @Preview(showSystemUi = true, showBackground = true, name = "扩展 v1.9 — Dark")
 @Composable private fun ExtensionsDarkPreview() = Themed(DH) { t ->
-    ExtensionsPage(t, onOpenSearchDetail = {}, onOpenMcpDetail = {})
+    ExtensionsPage(t, onOpenSearchDetail = {}, onOpenMcpDetail = {}, onOpenAsrDetail = {})
 }
 
 private enum class ExtScope { ENABLED, ALL }
@@ -181,6 +181,7 @@ fun ExtensionsPage(
     t: Th,
     onOpenSearchDetail: (searchProviderId: String) -> Unit,
     onOpenMcpDetail: (mcpServerId: String) -> Unit,
+    onOpenAsrDetail: () -> Unit = {},
     onOpenBankDetail: (bankId: String) -> Unit = {},
     onOpenBankImport: () -> Unit = {},
     bottomInset: Dp = 0.dp
@@ -210,6 +211,7 @@ fun ExtensionsPage(
     var bankRagModelId by remember { mutableStateOf(if (isPreview) "" else BankConfig.getRagModelId()) }
     var ragModelOptions by remember { mutableStateOf(buildRagModelOptions(isPreview)) }
     var ragResolvedRoute by remember { mutableStateOf(if (isPreview) null else LocalBankRagEngine.resolveConfiguredRoute()) }
+    var audioAsrEnabled by remember { mutableStateOf(!isPreview && AppConfig.isAudioAsrEnabled()) }
     val coroutineScope = rememberCoroutineScope()
     var localBanks by remember {
         mutableStateOf(
@@ -267,6 +269,7 @@ fun ExtensionsPage(
         bankRagModelId = BankConfig.getRagModelId()
         ragModelOptions = buildRagModelOptions(isPreview = false)
         ragResolvedRoute = LocalBankRagEngine.resolveConfiguredRoute()
+        audioAsrEnabled = AppConfig.isAudioAsrEnabled()
         handledRevision.intValue = revision
         reloadLocalBanksAsync()
     }
@@ -316,8 +319,8 @@ fun ExtensionsPage(
     val enabledMcpCount = mcpServers.count { it.enabled }
     val enabledBankCount = localBanks.count { it.enabled }
     val enabledBankQuestionCount = localBanks.filter { it.enabled }.sumOf { it.questionCount }
-    val totalEnabled = enabledSearchCount + enabledMcpCount + enabledBankCount
-    val totalAll = searchRows.size + mcpServers.size + localBanks.size
+    val totalEnabled = enabledSearchCount + enabledMcpCount + enabledBankCount + if (audioAsrEnabled) 1 else 0
+    val totalAll = searchRows.size + mcpServers.size + localBanks.size + 1
 
     val visibleSearch = if (scopeFilter == ExtScope.ENABLED) searchRows.filter { it.enabled } else searchRows
     val visibleMcp = if (scopeFilter == ExtScope.ENABLED) mcpServers.filter { it.enabled } else mcpServers
@@ -328,7 +331,8 @@ fun ExtensionsPage(
         val searchCount = if (scope == ExtScope.ENABLED) searchRows.count { it.enabled } else searchRows.size
         val mcpCount = if (scope == ExtScope.ENABLED) mcpServers.count { it.enabled } else mcpServers.size
         val bankCount = if (scope == ExtScope.ENABLED) localBanks.count { it.enabled } else localBanks.size
-        return 1 + searchCount.coerceAtLeast(1) + 1 + mcpCount.coerceAtLeast(1) + 1 + 1 + 1 + bankCount.coerceAtLeast(1) + 1
+        val audioCount = if (scope == ExtScope.ALL || audioAsrEnabled) 1 else 0
+        return 1 + searchCount.coerceAtLeast(1) + 1 + mcpCount.coerceAtLeast(1) + 1 + 1 + 1 + bankCount.coerceAtLeast(1) + 1 + audioCount
     }
     val mcpHeaderIndex = 1 + visibleSearch.size.coerceAtLeast(1)
     val addMcpIndex = mcpHeaderIndex + 1 + visibleMcp.size.coerceAtLeast(1)
@@ -981,6 +985,44 @@ fun ExtensionsPage(
                         Text(stringResource(R.string.bank_extension_import_button), style = DW.LabelMedium.copy(color = t.p, fontWeight = FontWeight.Bold))
                     }
                 }
+
+                if (scopeFilter == ExtScope.ALL || audioAsrEnabled) {
+                    V19Card(
+                        t = t,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .subTabEntrance(addBankIndex + 1)
+                            .clickable { onOpenAsrDetail() },
+                        cornerRadius = 17.dp,
+                        contentPadding = 14.dp
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    stringResource(R.string.asr_extension_card_title),
+                                    style = DW.BodyMedium.copy(color = t.ob, fontWeight = FontWeight.Bold)
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    stringResource(R.string.asr_extension_card_detail),
+                                    style = DW.LabelSmall.copy(color = t.osv, fontSize = 11.sp)
+                                )
+                            }
+                            V19MicroBadge(
+                                stringResource(
+                                    if (audioAsrEnabled) R.string.asr_extension_enabled
+                                    else R.string.asr_extension_configure
+                                ),
+                                t,
+                                tone = if (audioAsrEnabled) BadgeTone.OK else BadgeTone.NEUTRAL
+                            )
+                        }
+                    }
+                }
             }
             }
         }
@@ -1058,5 +1100,6 @@ fun ExtensionsPage(
                 }
             )
         }
+
     }
 }

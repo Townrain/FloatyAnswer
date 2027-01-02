@@ -4,11 +4,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import com.hwb.aianswerer.models.FloatingStatus
 import com.hwb.aianswerer.ui.components.SHEET_CLOSE_MILLIS
 import com.hwb.aianswerer.ui.components.SHEET_MIN_CLOSE_MILLIS
 import com.hwb.aianswerer.ui.components.iosBottomSheetCloseDurationMs
 import com.hwb.aianswerer.ui.components.iosBottomSheetScrimAlpha
 import com.hwb.aianswerer.ui.components.liquidGlassCardElevation
+import com.hwb.aianswerer.ui.components.pillVisual
 import com.hwb.aianswerer.ui.components.resolveQuickPanelVisual
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -160,6 +162,30 @@ class ThemeBlendAndMotionTest {
                 assertTrue(
                     "$tag onTertiary/tertiary contrast >= 4.5",
                     contrastRatio(scheme.onTertiary, scheme.tertiary) >= 4.5
+                )
+                assertTrue(
+                    "$tag onPrimary/primary contrast >= 4.5 (actual=${"%.2f".format(contrastRatio(scheme.onPrimary, scheme.primary))})",
+                    contrastRatio(scheme.onPrimary, scheme.primary) >= 4.5
+                )
+                assertTrue(
+                    "$tag onError/error contrast >= 4.5 (actual=${"%.2f".format(contrastRatio(scheme.onError, scheme.error))})",
+                    contrastRatio(scheme.onError, scheme.error) >= 4.5
+                )
+                assertTrue(
+                    "$tag onErrorContainer/errorContainer contrast >= 4.5 (actual=${"%.2f".format(contrastRatio(scheme.onErrorContainer, scheme.errorContainer))})",
+                    contrastRatio(scheme.onErrorContainer, scheme.errorContainer) >= 4.5
+                )
+                val listenPill = pillVisual(
+                    status = FloatingStatus.Idle,
+                    isRecording = false,
+                    isImageCollecting = false,
+                    t = preset,
+                    isAudioListening = true
+                )
+                val listenIconOpaque = listenPill.iconTint.compositeOver(preset.ok)
+                assertTrue(
+                    "$tag listening pill icon contrast >= 3.5 (actual=${"%.2f".format(contrastRatio(listenIconOpaque, preset.ok))})",
+                    contrastRatio(listenIconOpaque, preset.ok) >= 3.5
                 )
 
                 val visual = resolveQuickPanelVisual(preset)

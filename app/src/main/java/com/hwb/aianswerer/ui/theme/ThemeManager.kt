@@ -107,10 +107,22 @@ object ThemeManager {
         var activeTo by remember { mutableStateOf(target) }
 
         LaunchedEffect(target) {
-            if (activeTo === target) return@LaunchedEffect
-            // 先停稳进行中的旧动画，再捕获当前实际呈现的中间帧，随后无挂起点地复位进度并更新起止点，
-            // 避免 MutatorMutex 挂起期间提前写入 from 导致一帧向前跳色。
+            if (activeTo === target && progress.value >= 1f) return@LaunchedEffect
+            // 先停稳进行中的旧动画，再决定继续收尾还是开启新一轮过渡：
+            // 1) 快速往返（A→B→C→B 且 C 尚未写入 activeTo）时，activeTo 仍为 B 但 progress < 1f，
+            //    必须继续完成剩余进度，不能早退把界面锁死在中间态；
+            // 2) 切换到新目标时，先捕获当前实际呈现的中间帧再复位进度并更新起止点，
+            //    避免 MutatorMutex 挂起期间提前写入 from 导致一帧向前跳色。
             progress.stop()
+            if (activeTo === target) {
+                val remainingMs = (THEME_TRANSITION_MS * (1f - progress.value.coerceIn(0f, 1f)))
+                    .toInt().coerceAtLeast(1)
+                progress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(durationMillis = remainingMs, easing = FastOutSlowInEasing)
+                )
+                return@LaunchedEffect
+            }
             val start = from.blend(activeTo, progress.value)
             progress.snapTo(0f)
             from = start

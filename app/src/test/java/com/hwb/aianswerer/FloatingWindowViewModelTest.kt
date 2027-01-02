@@ -1,6 +1,8 @@
 package com.hwb.aianswerer
 
 import androidx.compose.runtime.mutableStateOf
+import com.hwb.aianswerer.config.AppConfig
+import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.models.AIAnswer
 import com.hwb.aianswerer.models.FloatingStatus
 import io.mockk.*
@@ -234,7 +236,7 @@ class FloatingWindowViewModelTest {
     fun `captureCallbacks setShowAnswer updates showAnswer`() {
         viewModel.captureCallbacks.setShowAnswer(true)
 
-        assertTrue(viewModel.showAnswer.value)
+        assertTrue("Direct answer callback should complete", viewModel.showAnswer.value)
     }
 
     @Test
@@ -286,6 +288,131 @@ class FloatingWindowViewModelTest {
 
         assertTrue(viewModel.recordingAnswers.value.isEmpty())
         assertFalse(viewModel.showAnswer.value)
+    }
+
+    @Test
+    fun `clearAnswers invalidates an in-flight audio answer display`() {
+        mockAnswerDisplayConfig()
+        val fetcher = mockk<AnswerFetcher>()
+        val callback = slot<(AnswerResult) -> Unit>()
+        every { fetcher.fetchAudioAnswer(any(), any(), any(), capture(callback)) } just Runs
+
+        viewModel.submitAudioQuestion("旧语音内容", fetcher)
+        viewModel.captureCallbacks.clearAnswers()
+        callback.captured(AnswerResult.Success(listOf(AIAnswer("旧语音内容", "问答", "旧答案"))))
+
+        assertFalse(viewModel.showAnswer.value)
+        assertFalse(viewModel.isAudioQuestion.value)
+        assertTrue(viewModel.paginatedAnswers.value.isEmpty())
+    }
+
+    @Test
+    fun `new direct VLM answer remains visible when an older audio answer completes`() {
+        mockAnswerDisplayConfig()
+        val fetcher = mockk<AnswerFetcher>()
+        val callback = slot<(AnswerResult) -> Unit>()
+        every { fetcher.fetchAudioAnswer(any(), any(), any(), capture(callback)) } just Runs
+
+        viewModel.submitAudioQuestion("旧语音内容", fetcher)
+        viewModel.captureCallbacks.clearAnswers()
+        val directAnswer = AIAnswer("新截图题目", "问答", "截图答案")
+        viewModel.captureCallbacks.onDirectAnswersReady(
+            listOf(directAnswer),
+            viewModel.captureCallbacks.captureCurrentGeneration()
+        )
+        callback.captured(AnswerResult.Success(listOf(AIAnswer("旧语音内容", "问答", "迟到语音答案"))))
+
+        assertTrue(viewModel.showAnswer.value)
+        assertTrue(viewModel.answerText.value.orEmpty().contains("截图答案"))
+        assertFalse(viewModel.answerText.value.orEmpty().contains("迟到语音答案"))
+        assertFalse(viewModel.isAudioQuestion.value)
+    }
+
+    @Test
+    fun `retrying an audio answer preserves the audio prompt and bypasses local bank`() {
+        mockAnswerDisplayConfig()
+        every { AppConfig.isAudioQuestionModeEnabled() } returns true
+        every { AppConfig.getQuestionTypes() } returns setOf("选择题")
+        val fetcher = mockk<AnswerFetcher>()
+        val callbacks = mutableListOf<(AnswerResult) -> Unit>()
+        every { fetcher.fetchAudioAnswer(any(), any(), any(), capture(callbacks)) } just Runs
+
+        viewModel.answerFetcher = fetcher
+        viewModel.submitAudioQuestion("语音题目", fetcher)
+        viewModel.retryWithMainModel()
+
+        verify(exactly = 2) { fetcher.fetchAudioAnswer("语音题目", any(), any(), any()) }
+        assertTrue(viewModel.isRetryingWithMainModel.value)
+        callbacks.last()(AnswerResult.Error("网络错误"))
+        assertFalse(viewModel.isRetryingWithMainModel.value)
+        assertEquals("网络错误", viewModel.retryError.value)
+    }
+
+    @Test
+    fun `edited audio transcript re-ask tracks loading, blocks duplicate clicks, and surfaces errors while card is open`() {
+        mockAnswerDisplayConfig()
+        val fetcher = mockk<AnswerFetcher>()
+        val callbacks = mutableListOf<(AnswerResult) -> Unit>()
+        every { fetcher.fetchAudioAnswer(any(), any(), any(), capture(callbacks)) } just Runs
+
+        viewModel.showAnswer.value = true
+        viewModel.audioTranscriptEditor.value = "修正后的问题"
+        viewModel.submitEditedAudioTranscript(fetcher)
+        viewModel.submitEditedAudioTranscript(fetcher)
+
+        verify(exactly = 1) { fetcher.fetchAudioAnswer("修正后的问题", any(), any(), any()) }
+        assertTrue(viewModel.isAudioSubmitting.value)
+
+        callbacks.single()(AnswerResult.Error("模型超时"))
+        assertFalse(viewModel.isAudioSubmitting.value)
+        assertEquals("模型超时", viewModel.audioSubmitError.value)
+        verify { mockCtx.showToast("模型超时") }
+    }
+
+    @Test
+    fun `submitAudioQuestion is deferred while recording mode is active or processing`() {
+        mockAnswerDisplayConfig()
+        val fetcher = mockk<AnswerFetcher>(relaxed = true)
+        var completed = false
+        viewModel.isRecording.value = true
+
+        viewModel.submitAudioQuestion("语音内容", fetcher) { completed = true }
+
+        assertTrue(completed)
+        verify(exactly = 0) { fetcher.fetchAudioAnswer(any(), any(), any(), any()) }
+        assertFalse(viewModel.isAudioQuestion.value)
+    }
+
+    @Test
+    fun `submitAudioQuestion clears stale recordingAnswers so Window D count stays accurate`() {
+        mockAnswerDisplayConfig()
+        val fetcher = mockk<AnswerFetcher>(relaxed = true)
+        viewModel.recordingAnswers.value = listOf(1 to "旧录题1", 2 to "旧录题2")
+        viewModel.recordingCopyTexts.value = listOf(1 to "A", 2 to "B")
+
+        viewModel.submitAudioQuestion("新语音问题", fetcher)
+
+        assertTrue(viewModel.recordingAnswers.value.isEmpty())
+        assertTrue(viewModel.recordingCopyTexts.value.isEmpty())
+        assertTrue(viewModel.isAudioQuestion.value)
+    }
+
+    private fun mockAnswerDisplayConfig() {
+        mockkObject(AppConfig, BankConfig)
+        mockkObject(Constants)
+        mockkObject(MyApplication.Companion)
+        every { MyApplication.getString(any<Int>()) } returns "MOCK"
+        every { MyApplication.getString(any<Int>(), *anyVararg()) } returns "MOCK"
+        every { Constants.buildAudioSystemPrompt(any(), any()) } returns "audio prompt"
+        every { AppConfig.getAutoCopy() } returns false
+        every { AppConfig.getShowAnswerCardQuestion() } returns true
+        every { AppConfig.getShowAnswerCardOptions() } returns true
+        every { AppConfig.getQuestionTypes() } returns setOf("选择题")
+        every { AppConfig.getOutputLanguage() } returns "自动识别"
+        every { AppConfig.getCustomSystemPrompt() } returns ""
+        every { AppConfig.isApiConfigValid() } returns false
+        every { AppConfig.isAudioQuestionModeEnabled() } returns false
+        every { BankConfig.isOfflineOnly() } returns false
     }
 
     @Test

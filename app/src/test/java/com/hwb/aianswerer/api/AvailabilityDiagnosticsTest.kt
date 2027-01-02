@@ -5,12 +5,14 @@ import com.hwb.aianswerer.api.diagnostics.AvailabilityCheckId
 import com.hwb.aianswerer.api.diagnostics.AvailabilityRemediation
 import com.hwb.aianswerer.api.diagnostics.AvailabilitySnapshot
 import com.hwb.aianswerer.api.diagnostics.AvailabilityStatus
+import com.hwb.aianswerer.api.diagnostics.AsrAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.ExtensionAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.LocalBankAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.ModelAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.PermissionAvailabilityChecker
 import com.hwb.aianswerer.api.diagnostics.StealthProtectionAvailabilityChecker
 import com.hwb.aianswerer.config.BankMode
+import com.hwb.aianswerer.models.AsrEngineMode
 import com.hwb.aianswerer.mcp.McpServerConfig
 import com.hwb.aianswerer.mcp.McpToolDefinition
 import com.hwb.aianswerer.mcp.McpTransport
@@ -98,6 +100,131 @@ class AvailabilityDiagnosticsTest {
         enabledMcpServers = mcpServers,
         mcpClientReady = mcpClientReady
     )
+
+    @Test
+    fun `ASR availability skips disabled and reports permission and local-engine blockers`() {
+        val disabled = AsrAvailabilityChecker.check(baseSnapshot())
+        assertEquals(AvailabilityCheckId.AUDIO_ASR, disabled.id)
+        assertEquals(AvailabilityStatus.SKIPPED, disabled.status)
+
+        val missingPermission = AsrAvailabilityChecker.check(
+            baseSnapshot().copy(
+                audioAsrEnabled = true,
+                audioRecordPermissionGranted = false,
+                asrEndpoint = "https://asr.example.test/v1",
+                asrApiKey = "key"
+            )
+        )
+        assertEquals(AvailabilityStatus.MISSING, missingPermission.status)
+        assertEquals(AvailabilityRemediation.AUDIO_CONFIG, missingPermission.remediation)
+        assertTrue(missingPermission.detail.contains("录音权限"))
+
+        val localEngine = AsrAvailabilityChecker.check(
+            baseSnapshot().copy(
+                audioAsrEnabled = true,
+                asrEngineMode = AsrEngineMode.LOCAL_SHERPA,
+                asrEndpoint = "https://asr.example.test/v1",
+                asrApiKey = "key"
+            )
+        )
+        assertEquals(AvailabilityStatus.MISSING, localEngine.status)
+        assertTrue(localEngine.detail.contains("Sherpa"))
+    }
+
+    @Test
+    fun `ASR availability requires remote key but allows empty loopback key`() {
+        val remoteMissingKey = AsrAvailabilityChecker.check(
+            baseSnapshot().copy(
+                audioAsrEnabled = true,
+                asrEndpoint = "https://asr.example.test/v1",
+                asrApiKey = ""
+            )
+        )
+        assertEquals(AvailabilityStatus.MISSING, remoteMissingKey.status)
+        assertTrue(remoteMissingKey.detail.contains("API Key"))
+
+        val loopback = AsrAvailabilityChecker.check(
+            baseSnapshot().copy(
+                audioAsrEnabled = true,
+                asrEndpoint = "http://127.0.0.1:8080",
+                asrApiKey = ""
+            )
+        )
+        assertEquals(AvailabilityStatus.OK, loopback.status)
+        assertEquals("本机端点", loopback.badgeText)
+    }
+
+    @Test
+    fun `homepage ASR check probes a configured endpoint and reports connection failure`() = runBlocking {
+        val report = AvailabilityCheckCoordinator.runFullCheck(
+            snapshot = baseSnapshot().copy(
+                audioAsrEnabled = true,
+                asrEndpoint = "https://asr.example.test/v1",
+                asrApiKey = "configured-key"
+            ),
+            probeModel = { Result.success(20L) },
+            probeAsr = { endpoint, key ->
+                assertEquals("https://asr.example.test/v1", endpoint)
+                assertEquals("configured-key", key)
+                Result.failure(IllegalStateException("ASR probe timed out"))
+            }
+        )
+
+        val asr = report.items.single { it.id == AvailabilityCheckId.AUDIO_ASR }
+        assertEquals(AvailabilityStatus.FAILED, asr.status)
+        assertEquals("连接失败", asr.badgeText)
+        assertTrue(asr.detail.contains("timed out"))
+    }
+
+    @Test
+    fun `offline-only mode skips remote ASR probe while allowing local loopback ASR`() = runBlocking {
+        val asrProbeCalls = AtomicInteger(0)
+        val offlineRemoteReport = AvailabilityCheckCoordinator.runFullCheck(
+            snapshot = baseSnapshot().copy(
+                bankMode = BankMode.OFFLINE_ONLY,
+                audioAsrEnabled = true,
+                asrEndpoint = "https://asr.example.test/v1",
+                asrApiKey = "configured-key"
+            ),
+            probeModel = { Result.success(20L) },
+            probeAsr = { _, _ ->
+                asrProbeCalls.incrementAndGet()
+                Result.success(10L)
+            }
+        )
+
+        val remoteItem = offlineRemoteReport.items.single { it.id == AvailabilityCheckId.AUDIO_ASR }
+        assertEquals(AvailabilityStatus.SKIPPED, remoteItem.status)
+        assertEquals("离线跳过", remoteItem.badgeText)
+        assertEquals(0, asrProbeCalls.get())
+
+        val cleartextIpv6 = AsrAvailabilityChecker.check(
+            baseSnapshot().copy(
+                audioAsrEnabled = true,
+                asrEndpoint = "http://[::1]:8080/v1",
+                asrApiKey = ""
+            )
+        )
+        assertEquals(AvailabilityStatus.MISSING, cleartextIpv6.status)
+        assertEquals("明文受限", cleartextIpv6.badgeText)
+
+        val offlineLocalReport = AvailabilityCheckCoordinator.runFullCheck(
+            snapshot = baseSnapshot().copy(
+                bankMode = BankMode.OFFLINE_ONLY,
+                audioAsrEnabled = true,
+                asrEndpoint = "http://127.0.0.1:8080/v1",
+                asrApiKey = ""
+            ),
+            probeModel = { Result.success(20L) },
+            probeAsr = { _, _ ->
+                asrProbeCalls.incrementAndGet()
+                Result.success(12L)
+            }
+        )
+        val localItem = offlineLocalReport.items.single { it.id == AvailabilityCheckId.AUDIO_ASR }
+        assertEquals(AvailabilityStatus.OK, localItem.status)
+        assertEquals(1, asrProbeCalls.get())
+    }
 
     @Test
     fun `reports missing permissions, provider, and search without running probes`() = runBlocking {

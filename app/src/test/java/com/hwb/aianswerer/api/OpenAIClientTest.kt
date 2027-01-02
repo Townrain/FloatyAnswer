@@ -277,6 +277,22 @@ data: [DONE]
         assertTrue(result.isFailure)
     }
 
+    @Test
+    fun `analyzeQuestion - preserves searchContext when custom systemPrompt is provided`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(200).setBody(answerDelta("B")))
+
+        val result = client.analyzeQuestion(
+            recognizedText = "音频题目",
+            searchContext = "题库候选参考：答案为B",
+            systemPrompt = "audio custom prompt"
+        )
+
+        assertTrue(result.isSuccess)
+        val recordedBody = server.takeRequest().body.readUtf8()
+        assertTrue(recordedBody.contains("audio custom prompt"))
+        assertTrue(recordedBody.contains("题库候选参考：答案为B"))
+    }
+
     // ═══════════════════════════════════════════════════════════════
     // testConnection() tests
     // ═══════════════════════════════════════════════════════════════

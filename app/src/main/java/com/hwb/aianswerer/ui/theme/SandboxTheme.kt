@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -98,11 +101,21 @@ val LH by lazy { ThemePresets.LiquidGlassLight }
 
 val DH by lazy { ThemePresets.LiquidGlassDark }
 
-/** 根据背景色相对亮度自动选择高对比前景色。 */
+/** 根据背景色相对亮度自动选择高对比前景色（严格比较 WCAG 相对对比度）。 */
 fun Color.contrastOnColor(
     darkInk: Color = Color(0xFF0E131A),
     lightInk: Color = Color.White
-): Color = if (luminance() > 0.54f) darkInk else lightInk
+): Color {
+    val bgLum = luminance()
+    val lightLum = lightInk.luminance()
+    val darkLum = darkInk.luminance()
+    val lightContrast = (maxOf(lightLum, bgLum) + 0.05f) / (minOf(lightLum, bgLum) + 0.05f)
+    val darkContrast = (maxOf(darkLum, bgLum) + 0.05f) / (minOf(darkLum, bgLum) + 0.05f)
+    return if (darkContrast > lightContrast) darkInk else lightInk
+}
+
+/** 顶层窗口分发的动画主题，避免同一窗口内每个组件各自创建独立的调色板 Animatable。 */
+val LocalSandboxTheme = compositionLocalOf<Th?> { null }
 
 // ── Constants ──
 val BtnR = 32.dp; val CardR = 24.dp; val ChipR = 20.dp; val CardPad = 24.dp
@@ -110,6 +123,7 @@ val BtnR = 32.dp; val CardR = 24.dp; val ChipR = 20.dp; val CardPad = 24.dp
 // ── Theme Accessor ──
 @Composable
 fun sandboxTheme(): Th {
+    LocalSandboxTheme.current?.let { return it }
     if (androidx.compose.ui.platform.LocalInspectionMode.current) {
         return if (isSystemInDarkTheme()) DH else LH
     }
@@ -119,8 +133,15 @@ fun sandboxTheme(): Th {
 // ── Preview Helper ──
 @Composable
 fun Themed(t: Th = LH, content: @Composable (Th) -> Unit) {
-    androidx.compose.runtime.CompositionLocalProvider(LocalIsDarkMode provides !t.isLight) {
-        androidx.compose.material3.MaterialTheme { content(t) }
+    val scheme = remember(t) { t.toColorScheme() }
+    CompositionLocalProvider(
+        LocalIsDarkMode provides !t.isLight,
+        LocalSandboxTheme provides t
+    ) {
+        androidx.compose.material3.MaterialTheme(
+            colorScheme = scheme,
+            typography = AppTypography
+        ) { content(t) }
     }
 }
 

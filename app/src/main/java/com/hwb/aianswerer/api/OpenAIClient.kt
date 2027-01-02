@@ -72,6 +72,19 @@ class OpenAIClient {
         buildHttpClient(callTimeoutMs = DEDUPE_TIMEOUT_MS, readTimeoutMs = DEDUPE_TIMEOUT_MS)
     }
 
+    /**
+     * ASR requests share the standard API connection pool with tighter timeouts than LLM streaming,
+     * while keeping redirects disabled for requests that carry provider credentials.
+     */
+    internal fun createAsrHttpClient(): OkHttpClient = client.newBuilder()
+        .connectTimeout(ASR_CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .readTimeout(ASR_READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .writeTimeout(ASR_WRITE_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .callTimeout(ASR_CALL_TIMEOUT_SEC, TimeUnit.SECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .build()
+
     private fun buildHttpClient(callTimeoutMs: Long, readTimeoutMs: Long): OkHttpClient =
         OkHttpClient.Builder()
             .connectionPool(ConnectionPool(5, 5, TimeUnit.MINUTES))
@@ -111,7 +124,21 @@ class OpenAIClient {
                 )
             }
 
-            val baseSystemPrompt = systemPrompt ?: Constants.buildSystemPrompt(questionTypes, searchContext)
+            val baseSystemPrompt = if (systemPrompt != null) {
+                if (searchContext.isNotBlank()) {
+                    buildString {
+                        append(systemPrompt)
+                        append("\n\n")
+                        append(Constants.getPromptResources().getString(R.string.system_prompt_search_header))
+                        append('\n')
+                        append(searchContext)
+                    }
+                } else {
+                    systemPrompt
+                }
+            } else {
+                Constants.buildSystemPrompt(questionTypes, searchContext)
+            }
             val baseUserMessage = Constants.getPromptResources().getString(
                 R.string.system_prompt_user_message,
                 recognizedText
@@ -832,6 +859,10 @@ class OpenAIClient {
         }
         const val CONNECT_TIMEOUT_SEC = 15L
         const val WRITE_TIMEOUT_SEC = 15L
+        const val ASR_CONNECT_TIMEOUT_SEC = 10L
+        const val ASR_READ_TIMEOUT_SEC = 20L
+        const val ASR_WRITE_TIMEOUT_SEC = 15L
+        const val ASR_CALL_TIMEOUT_SEC = 25L
         const val TEST_TIMEOUT_MS = 30_000L
 
         const val MAX_TOOL_ROUNDS = 2

@@ -61,6 +61,7 @@ import com.hwb.aianswerer.ui.theme.SuccessGreen
 import com.hwb.aianswerer.ui.theme.SuccessGreenLight
 import com.hwb.aianswerer.ui.theme.Th
 import com.hwb.aianswerer.ui.theme.Themed
+import com.hwb.aianswerer.ui.theme.contrastOnColor
 import com.hwb.aianswerer.ui.theme.sandboxTheme
 import com.hwb.aianswerer.ui.icons.LocalIcons
 import kotlinx.coroutines.delay
@@ -159,7 +160,13 @@ internal data class PillVisual(
     val iconTint: Color,
 )
 
-internal fun pillVisual(status: FloatingStatus, isRecording: Boolean, isImageCollecting: Boolean, t: Th): PillVisual {
+internal fun pillVisual(
+    status: FloatingStatus,
+    isRecording: Boolean,
+    isImageCollecting: Boolean,
+    t: Th,
+    isAudioListening: Boolean = false
+): PillVisual {
     return when {
         isImageCollecting -> PillVisual(
             gradient = Brush.linearGradient(
@@ -204,13 +211,21 @@ internal fun pillVisual(status: FloatingStatus, isRecording: Boolean, isImageCol
             border = t.err.copy(alpha = 0.3f),
             iconTint = t.w.copy(alpha = 0.95f),
         )
+        isAudioListening -> PillVisual(
+            gradient = Brush.linearGradient(
+                listOf(t.ok, t.ok.copy(alpha = 0.78f)),
+                Offset.Zero, Offset.Infinite
+            ),
+            border = t.ok.copy(alpha = 0.5f),
+            iconTint = t.ok.contrastOnColor().copy(alpha = 0.95f),
+        )
         else -> PillVisual(
             gradient = Brush.linearGradient(
                 listOf(t.p, t.pe),
                 Offset.Zero, Offset.Infinite
             ),
-            border = t.w.copy(alpha = 0.25f),
-            iconTint = t.w.copy(alpha = 0.95f),
+            border = t.p.contrastOnColor().copy(alpha = 0.25f),
+            iconTint = t.p.contrastOnColor().copy(alpha = 0.95f),
         )
     }
 }
@@ -250,6 +265,7 @@ internal fun PillButton(
     expandQuickButtons: Boolean,
     isRecording: Boolean,
     isImageCollecting: Boolean,
+    isAudioListening: Boolean = false,
     buttonAlpha: Float,
     isLeftSide: Boolean,
     isDragging: Boolean,
@@ -265,7 +281,9 @@ internal fun PillButton(
     longPressProgress: Float = 0f
 ) {
     val density = LocalDensity.current
-    val visual = remember(status, isRecording, isImageCollecting, t) { pillVisual(status, isRecording, isImageCollecting, t) }
+    val visual = remember(status, isRecording, isImageCollecting, isAudioListening, t) {
+        pillVisual(status, isRecording, isImageCollecting, t, isAudioListening)
+    }
     val isBusy = status in listOf(FloatingStatus.Capturing, FloatingStatus.Recognizing, FloatingStatus.Searching, FloatingStatus.GettingAnswer)
 
     val shimmerBrush = if (isBusy) rememberShimmerBrush() else null
@@ -314,26 +332,27 @@ internal fun PillButton(
     val dragScale by animateFloatAsState(if (isDragging) 1.05f else 1f, spring(0.8f, 400f), label = "ds")
     val dragShadow by animateFloatAsState(if (isDragging) 16f else 8f, tween(200), label = "dsh")
 
-    // Recording pulse
+    // Recording / audio listening pulse
+    val activePulse = isRecording || isAudioListening
     val recordingPulse = remember { Animatable(1f) }
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
+    LaunchedEffect(activePulse) {
+        if (activePulse) {
             while (true) {
-                recordingPulse.animateTo(0.85f, tween(600))
-                recordingPulse.animateTo(1f, tween(600))
+                recordingPulse.animateTo(if (isRecording) 0.85f else 0.92f, tween(if (isRecording) 600 else 750))
+                recordingPulse.animateTo(1f, tween(if (isRecording) 600 else 750))
             }
         } else {
             recordingPulse.snapTo(1f)
         }
     }
 
-    // Recording border pulse
+    // Recording / audio listening border pulse
     val recordingBorderAlpha = remember { Animatable(0f) }
-    LaunchedEffect(isRecording) {
-        if (isRecording) {
+    LaunchedEffect(activePulse) {
+        if (activePulse) {
             while (true) {
-                recordingBorderAlpha.animateTo(0.6f, tween(500))
-                recordingBorderAlpha.animateTo(0.2f, tween(500))
+                recordingBorderAlpha.animateTo(0.6f, tween(if (isRecording) 500 else 650))
+                recordingBorderAlpha.animateTo(0.2f, tween(if (isRecording) 500 else 650))
             }
         } else {
             recordingBorderAlpha.snapTo(0f)
@@ -395,8 +414,9 @@ internal fun PillButton(
                 .background(visual.gradient)
                 .then(if (shimmerBrush != null) Modifier.background(shimmerBrush) else Modifier)
                 .border(
-                    if (isRecording) 1.5.dp else 0.5.dp,
+                    if (isRecording || isAudioListening) 1.5.dp else 0.5.dp,
                     if (isRecording) RecordingRed.copy(alpha = recordingBorderAlpha.value)
+                    else if (isAudioListening) t.ok.copy(alpha = recordingBorderAlpha.value)
                     else if (glowColor != Color.Transparent) glowColor
                     else visual.border,
                     activePillShape
@@ -404,8 +424,10 @@ internal fun PillButton(
                 .padding(horizontal = FWDims.pillHPadding, vertical = FWDims.pillVPadding),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val showListenIcon = isAudioListening && !isRecording && !isImageCollecting
             Icon(
-                LocalIcons.Search, "screenshot",
+                if (showListenIcon) IcListen else LocalIcons.Search,
+                if (showListenIcon) "listening" else "screenshot",
                 tint = visual.iconTint,
                 modifier = Modifier.size(FWDims.pillIconSize)
             )
@@ -495,6 +517,7 @@ private fun PillButtonPreview() {
                 expandQuickButtons = false,
                 isRecording = false,
                 isImageCollecting = false,
+                isAudioListening = false,
                 buttonAlpha = 1f,
                 isLeftSide = true,
                 isDragging = false,

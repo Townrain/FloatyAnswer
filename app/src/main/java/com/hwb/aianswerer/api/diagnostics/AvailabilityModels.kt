@@ -13,7 +13,8 @@ enum class AvailabilityCheckId {
     VLM,
     WEB_SEARCH,
     MCP,
-    LOCAL_BANK
+    LOCAL_BANK,
+    AUDIO_ASR
 }
 
 enum class AvailabilityStatus {
@@ -31,7 +32,8 @@ enum class AvailabilityRemediation {
     PERMISSIONS,
     MODEL_CONFIG,
     EXTENSION_CONFIG,
-    STEALTH_SELF_TEST
+    STEALTH_SELF_TEST,
+    AUDIO_CONFIG
 }
 
 data class AvailabilityCheckItem(
@@ -80,5 +82,11 @@ internal data class AvailabilitySnapshot(
     val sdkInt: Int = 0,
     val overlayGranted: Boolean = true,
     val currentOsFingerprint: String = "",
-    val stealthSelfTestCache: StealthSelfTestCache? = null
+    val stealthSelfTestCache: StealthSelfTestCache? = null,
+    val audioAsrEnabled: Boolean = false,
+    val audioRecordPermissionGranted: Boolean = true,
+    val asrEngineMode: com.hwb.aianswerer.models.AsrEngineMode = com.hwb.aianswerer.models.AsrEngineMode.CLOUD_OPENAI,
+    val asrEndpoint: String = "",
+    val asrApiKey: String = "",
+    val asrModelId: String = ""
 )

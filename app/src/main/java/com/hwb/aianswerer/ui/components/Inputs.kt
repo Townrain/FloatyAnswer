@@ -45,7 +45,6 @@ fun AppTextField(
     modifier: Modifier = Modifier
 ) {
     val t = sandboxTheme()
-    val isDark = !t.isLight
     val textColor = t.ob
     val placeholderColor = t.osv
     Box(
@@ -54,18 +53,15 @@ fun AppTextField(
             .heightIn(min = TouchMin)
             .excludeTabSwipe()
             .clip(RoundedCornerShape(InputRadius))
-            .background(if (isDark) GlassDark else InputBackground)
-            .then(
-                if (isDark) Modifier.border(0.5.dp, GlassDarkBorder, RoundedCornerShape(InputRadius))
-                else Modifier.border(0.5.dp, InputBorder, RoundedCornerShape(InputRadius))
-            )
+            .background(t.subtleSurface())
+            .border(0.75.dp, t.hairlineBorder(), RoundedCornerShape(InputRadius))
             .padding(horizontal = Spacing.lg, vertical = Spacing.sm)
     ) {
         Column {
             Text(
                 text = label.uppercase(),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (isDark) TextDarkTertiary else TextTertiary,
+                color = t.osv,
                 maxLines = 1
             )
             Spacer(Modifier.height(Spacing.xs))

@@ -19,6 +19,7 @@ import com.hwb.aianswerer.models.buildAutoCopyText
 import com.hwb.aianswerer.models.formatAnswerWithConfig
 import com.hwb.aianswerer.models.toPureCopyAnswer
 import com.hwb.aianswerer.models.FloatingStatus
+import com.hwb.aianswerer.models.AudioHealthState
 import com.hwb.aianswerer.utils.AppLog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,7 @@ class FloatingWindowViewModel : ViewModel() {
         fun beginImageCapture(): Long = 0L
         fun onImageTextWithTicket(text: String, pageTicket: Long) = onImageText(text)
         fun onImageBitmapWithTicket(bitmap: Bitmap, pageTicket: Long) = onImageBitmap(bitmap)
+        fun onRecordingSessionIdle() {}
     }
 
     private var ctx: ServiceContext? = null
@@ -71,18 +73,36 @@ class FloatingWindowViewModel : ViewModel() {
     @Volatile private var captureGeneration = 0
     @Volatile private var recordingGeneration = 0
     @Volatile private var followUpGeneration = 0
+    @Volatile private var answerDisplayGeneration = 0
+    @Volatile private var recordingDisplayGeneration = 0
 
     private fun nextGeneration(): Int = ++captureGeneration
     private fun isCurrentGeneration(gen: Int): Boolean = gen == captureGeneration
+    private fun nextAnswerDisplayGeneration(): Int = ++answerDisplayGeneration
+    private fun isCurrentAnswerDisplayGeneration(gen: Int): Boolean = gen == answerDisplayGeneration
 
 
     fun initialize(context: ServiceContext) { ctx = context }
+
+    /** Invalidates asynchronous answer callbacks when the currently displayed card is dismissed. */
+    fun invalidateAnswerDisplay() {
+        nextAnswerDisplayGeneration()
+        isAudioSubmitting.value = false
+        audioSubmitError.value = null
+    }
 
     // ===== Compose state =====
     var answerText = mutableStateOf<String?>(null)
     var showAnswer = mutableStateOf(false)
     var statusMessage = mutableStateOf<String?>(null)
     var floatingStatus = mutableStateOf<FloatingStatus>(FloatingStatus.Idle)
+    var isAudioListening = mutableStateOf(false)
+    var audioHealthState = mutableStateOf(AudioHealthState.SILENT_IDLE)
+    var audioTranscript = mutableStateOf("")
+    var audioTranscriptEditor = mutableStateOf("")
+    var isAudioQuestion = mutableStateOf(false)
+    var isAudioSubmitting = mutableStateOf(false)
+    var audioSubmitError = mutableStateOf<String?>(null)
 
     // ===== Window geometry =====
     var isArcExpanded = false
@@ -150,6 +170,9 @@ class FloatingWindowViewModel : ViewModel() {
     private var lastVisionResult: VisionFilterResult? = null
 
     fun clearAnswerSourceMetadata() {
+        isAudioQuestion.value = false
+        isAudioSubmitting.value = false
+        audioSubmitError.value = null
         answerSourceBadges.value = emptyMap()
         canRetryWithMainModel.value = false
         isRetryingWithMainModel.value = false
@@ -176,6 +199,7 @@ class FloatingWindowViewModel : ViewModel() {
         }
         savingSlots.add(slotNum)
         val gen = captureGeneration
+        val displayGen = answerDisplayGeneration
         vmScope.launch {
             try {
                 val outcome = withContext(Dispatchers.IO) {
@@ -195,7 +219,7 @@ class FloatingWindowViewModel : ViewModel() {
                         Triple(bankName, insertedCount to duplicateCount, firstError)
                     }
                 }
-                if (!isCurrentGeneration(gen)) return@launch
+                if (!isCurrentGeneration(gen) || !isCurrentAnswerDisplayGeneration(displayGen)) return@launch
                 outcome.fold(
                     onSuccess = { (bankName, counts, err) ->
                         val (inserted, dupes) = counts
@@ -231,16 +255,18 @@ class FloatingWindowViewModel : ViewModel() {
         val text = lastRecognizedText ?: return
         val vision = lastVisionResult
         val gen = nextGeneration()
+        val displayGen = nextAnswerDisplayGeneration()
+        val retryAudioQuestion = isAudioQuestion.value
         resetFollowUpState()
         canRetryWithMainModel.value = false
         isRetryingWithMainModel.value = true
         retryError.value = null
         floatingStatus.value = FloatingStatus.GettingAnswer
         statusMessage.value = "主模型重答中…"
-        fetcher.fetchAnswer(text, vision, bypassLocalBank = true) { result ->
+        val onResult: (AnswerResult) -> Unit = { result ->
             vmScope.launch {
-                if (!isCurrentGeneration(gen)) {
-                    AppLog.d("VM", "drop stale cloud retry result (gen=$gen, current=$captureGeneration)")
+                if (!isCurrentGeneration(gen) || !isCurrentAnswerDisplayGeneration(displayGen)) {
+                    AppLog.d("VM", "drop stale cloud retry result (capture=$gen/$captureGeneration display=$displayGen/$answerDisplayGeneration)")
                     return@launch
                 }
                 isRetryingWithMainModel.value = false
@@ -260,6 +286,15 @@ class FloatingWindowViewModel : ViewModel() {
                     }
                 }
             }
+        }
+        if (retryAudioQuestion) {
+            val prompt = Constants.buildAudioSystemPrompt(
+                questionMode = AppConfig.isAudioQuestionModeEnabled(),
+                questionTypes = AppConfig.getQuestionTypes()
+            )
+            fetcher.fetchAudioAnswer(text, prompt, bypassLocalBank = true, callback = onResult)
+        } else {
+            fetcher.fetchAnswer(text, vision, bypassLocalBank = true, callback = onResult)
         }
     }
 
@@ -368,6 +403,7 @@ class FloatingWindowViewModel : ViewModel() {
             if (!isImageResultActive.value) {
                 AppLog.d("VM", "drop image result: no active image result window"); return
             }
+            isAudioQuestion.value = false
             resetFollowUpState()
             followUpOriginalContext = buildFollowUpContextFromAnswers(answers)
             val autoCopy = AppConfig.getAutoCopy()
@@ -485,6 +521,14 @@ class FloatingWindowViewModel : ViewModel() {
                     AppLog.d("VM", "drop stale direct VLM answer (gen=$gen, current=$captureGeneration)")
                     return@launch
                 }
+                if (isAudioQuestion.value) {
+                    AppLog.d("VM", "drop direct VLM answer while an audio question owns the display")
+                    return@launch
+                }
+                // A direct VLM result is the newest display request for this capture. Advance
+                // the display generation so a speech answer already in flight cannot replace it.
+                nextAnswerDisplayGeneration()
+                isAudioQuestion.value = false
                 handleAnswerSuccess(answers)
             }
         }
@@ -510,6 +554,7 @@ class FloatingWindowViewModel : ViewModel() {
             }
             // S3: 新捕获开始即递增代次，让仍在途的旧 fetch/录制回调立即失效
             nextGeneration()
+            nextAnswerDisplayGeneration()
             resetFollowUpState()
             // m5: 普通截图开始 → 关闭多图结果窗口，与 handleAnswerSuccess/startRecording 对齐
             isImageResultActive.value = false
@@ -530,20 +575,105 @@ class FloatingWindowViewModel : ViewModel() {
 
     fun onTextRecognized(text: String, visionResult: VisionFilterResult?, answerFetcher: AnswerFetcher?) {
         if (answerFetcher == null) return
+        isAudioQuestion.value = false
         // S3: 每次识别捕获当前代次；回调时若代次已过期（期间用户发起新捕获）则丢弃旧结果
         val gen = nextGeneration()
+        val displayGen = nextAnswerDisplayGeneration()
         lastRecognizedText = text
         lastVisionResult = visionResult
         answerFetcher.fetchAnswer(text, visionResult) { result ->
-            if (!isCurrentGeneration(gen)) {
-                AppLog.d("VM", "drop stale answer result (gen=$gen, current=$captureGeneration)")
+            if (!isCurrentGeneration(gen) || !isCurrentAnswerDisplayGeneration(displayGen)) {
+                AppLog.d("VM", "drop stale answer result (capture=$gen/$captureGeneration display=$displayGen/$answerDisplayGeneration)")
                 return@fetchAnswer
             }
             when (result) {
-                is AnswerResult.Success -> vmScope.launch { handleAnswerSuccess(result.answers, preserveRetryInput = true) }
+                is AnswerResult.Success -> vmScope.launch {
+                    if (isCurrentAnswerDisplayGeneration(displayGen)) {
+                        handleAnswerSuccess(result.answers, preserveRetryInput = true)
+                    }
+                }
                 is AnswerResult.Error -> ctx?.showErrorToUser(result.message)
             }
         }
+    }
+
+    /** Keeps audio submission state separate from capture generations and the screen OCR input. */
+    fun submitAudioQuestion(
+        text: String,
+        fetcher: AnswerFetcher?,
+        onComplete: () -> Unit = {}
+    ) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || fetcher == null) {
+            onComplete()
+            return
+        }
+        if (isRecording.value || isProcessingRecording.value) {
+            ctx?.showToast(ctx?.getString(R.string.audio_recording_busy) ?: "当前正在录制题目，请完成后再通过语音提问")
+            onComplete()
+            return
+        }
+        val displayGen = nextAnswerDisplayGeneration()
+        lastRecognizedText = trimmed
+        lastVisionResult = null
+        audioTranscriptEditor.value = trimmed
+        isAudioQuestion.value = true
+        isAudioSubmitting.value = true
+        audioSubmitError.value = null
+        isImageResultActive.value = false
+        recordingAnswers.value = emptyList()
+        recordingCopyTexts.value = emptyList()
+        resetFollowUpState()
+        floatingStatus.value = FloatingStatus.GettingAnswer
+        statusMessage.value = ctx?.getString(R.string.audio_answering_status) ?: "正在根据语音内容作答"
+        val prompt = Constants.buildAudioSystemPrompt(
+            questionMode = AppConfig.isAudioQuestionModeEnabled(),
+            questionTypes = AppConfig.getQuestionTypes()
+        )
+        fetcher.fetchAudioAnswer(trimmed, prompt) { result ->
+            vmScope.launch {
+                try {
+                    if (!isCurrentAnswerDisplayGeneration(displayGen)) {
+                        AppLog.d("VM", "drop stale audio answer result (display=$displayGen/$answerDisplayGeneration)")
+                        return@launch
+                    }
+                    isAudioSubmitting.value = false
+                    when (result) {
+                        is AnswerResult.Success -> {
+                            audioSubmitError.value = null
+                            handleAnswerSuccess(result.answers, preserveRetryInput = true)
+                        }
+                        is AnswerResult.Error -> {
+                            audioSubmitError.value = result.message
+                            if (showAnswer.value) {
+                                ctx?.showToast(result.message)
+                            }
+                            ctx?.showErrorToUser(result.message)
+                        }
+                    }
+                } finally {
+                    onComplete()
+                }
+            }
+        }
+    }
+
+    fun updateAudioTranscript(text: String) {
+        audioTranscript.value = text
+        if (!showAnswer.value) audioTranscriptEditor.value = text
+    }
+
+    fun showAudioError(message: String) {
+        if (showAnswer.value) {
+            audioSubmitError.value = message
+            ctx?.showToast(message)
+        }
+        ctx?.showErrorToUser(message)
+    }
+
+    fun submitEditedAudioTranscript(fetcher: AnswerFetcher?) {
+        if (isAudioSubmitting.value) return
+        submitAudioQuestion(audioTranscriptEditor.value, fetcher)
     }
 
     private fun extractSourceBadges(aiAnswers: List<AIAnswer>): Map<Int, String> {
@@ -620,6 +750,7 @@ class FloatingWindowViewModel : ViewModel() {
         currentFetchJob = null
         // M8: 录制开始 = 新代次，使此前的普通 fetch 结果失效；录制结果回调校验此代次
         recordingGeneration = nextGeneration()
+        recordingDisplayGeneration = nextAnswerDisplayGeneration()
         resetFollowUpState()
         // P0-5: 录制开始 → 关闭多图结果窗口，旧多图结果到达时被 onResult 守卫丢弃
         isImageResultActive.value = false
@@ -646,6 +777,7 @@ class FloatingWindowViewModel : ViewModel() {
         when (val result = recorder.stop()) {
             is RecordingCoordinator.StopResult.NothingToShow -> {
                 ctx?.showToast(ctx?.getString(R.string.recording_no_captures) ?: "")
+                ctx?.onRecordingSessionIdle()
             }
             is RecordingCoordinator.StopResult.Completed -> {
                 // P0-5: 结果由 coordinator 的异步 final 通知展示（stop() 内 ensureResultsNotified 已排队），
@@ -667,6 +799,10 @@ class FloatingWindowViewModel : ViewModel() {
         total: Int, skipped: Int, failed: Int,
         isFinal: Boolean
     ) {
+        if (!isCurrentAnswerDisplayGeneration(recordingDisplayGeneration)) {
+            AppLog.d("VM", "drop stale recording display (display=$recordingDisplayGeneration/$answerDisplayGeneration)")
+            return
+        }
         // M8: 若期间用户已发起新捕获/新录制（代次已变），丢弃旧录制结果，避免后置弹出
         if (!isCurrentGeneration(recordingGeneration)) {
             AppLog.d("VM", "drop stale recording result (recGen=$recordingGeneration, current=$captureGeneration)")
@@ -748,6 +884,7 @@ class FloatingWindowViewModel : ViewModel() {
                 else -> resultSummary
             }
             isProcessingRecording.value = false
+            ctx?.onRecordingSessionIdle()
         } else {
             floatingStatus.value = FloatingStatus.GettingAnswer
             statusMessage.value = ctx?.getString(R.string.recording_processing, answers.size, total)

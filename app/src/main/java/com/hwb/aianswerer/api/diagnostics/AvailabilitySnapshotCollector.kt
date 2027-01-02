@@ -1,8 +1,12 @@
 package com.hwb.aianswerer.api.diagnostics
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.hwb.aianswerer.bank.BankRepository
 import com.hwb.aianswerer.bank.rag.LocalBankRagEngine
+import com.hwb.aianswerer.MyApplication
 import com.hwb.aianswerer.config.AppConfig
 import com.hwb.aianswerer.config.BankConfig
 import com.hwb.aianswerer.mcp.McpRegistry
@@ -57,7 +61,19 @@ internal object AvailabilitySnapshotCollector {
             sdkInt = sdkInt,
             overlayGranted = overlayGranted,
             currentOsFingerprint = currentOsFingerprint,
-            stealthSelfTestCache = runCatching { AppConfig.getStealthSelfTestCache() }.getOrNull()
+            stealthSelfTestCache = runCatching { AppConfig.getStealthSelfTestCache() }.getOrNull(),
+            audioAsrEnabled = runCatching { AppConfig.isAudioAsrEnabled() }.getOrDefault(false),
+            audioRecordPermissionGranted = runCatching {
+                ContextCompat.checkSelfPermission(
+                    MyApplication.getAppContext(),
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false),
+            asrEngineMode = runCatching { AppConfig.getAsrEngineMode() }
+                .getOrDefault(com.hwb.aianswerer.models.AsrEngineMode.CLOUD_OPENAI),
+            asrEndpoint = runCatching { AppConfig.getAsrEndpoint() }.getOrDefault(""),
+            asrApiKey = runCatching { AppConfig.getAsrApiKey() }.getOrDefault(""),
+            asrModelId = runCatching { AppConfig.getAsrModelId() }.getOrDefault("")
         )
     }
 }

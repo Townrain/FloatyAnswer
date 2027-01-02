@@ -70,6 +70,30 @@ class ScreenCaptureManagerTest {
     }
 
     @Test
+    fun `projection invalidation releases the playback audio backend`() {
+        val context = mockk<Context>(relaxed = true)
+        val pm = mockk<MediaProjectionManager>()
+        val projection = mockk<MediaProjection>(relaxed = true)
+        val token = Intent()
+        val callback = slot<MediaProjection.Callback>()
+        every { context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) } returns pm
+        every { pm.getMediaProjection(Activity.RESULT_OK, token) } returns projection
+        every { projection.registerCallback(capture(callback), any()) } just Runs
+
+        val scm = ScreenCaptureManager(context) { }
+        scm.initMediaProjection(Activity.RESULT_OK, token)
+        val audioBackend = scm.createPlaybackAudioBackend()
+
+        assertNotNull(audioBackend)
+        assertTrue(audioBackend!!.isReady)
+
+        callback.captured.onStop()
+
+        assertFalse("Projection revocation must release the playback backend", audioBackend.isReady)
+        assertFalse("Projection revocation must clear capture readiness", scm.isReady)
+    }
+
+    @Test
     fun `stale projection failure during createVirtualDisplay does not clear a newer projection`() {
         val context = mockk<Context>(relaxed = true)
         val pm = mockk<MediaProjectionManager>()

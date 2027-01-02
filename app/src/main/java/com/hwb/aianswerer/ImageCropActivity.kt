@@ -277,10 +277,11 @@ fun ImageCropScreen(
         return PointF(imageX, imageY)
     }
 
+    val t = sandboxTheme()
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(PremiumBgDark)
+            .background(t.bg1)
     ) {
         Canvas(
             modifier = Modifier
@@ -368,7 +369,7 @@ fun ImageCropScreen(
             val cropRight = bottomRight.x.coerceIn(displayLeft, displayLeft + displayWidth)
             val cropBottom = bottomRight.y.coerceIn(displayTop, displayTop + displayHeight)
 
-            val maskColor = PremiumBgDark.copy(alpha = 0.60f)
+            val maskColor = t.bg1.copy(alpha = 0.64f)
 
             if (cropTop > displayTop) {
                 drawRect(color = maskColor, topLeft = Offset(displayLeft, displayTop), size = Size(displayWidth, cropTop - displayTop))
@@ -386,15 +387,15 @@ fun ImageCropScreen(
             val strokeWidth = Spacing.xs.toPx()
             val dashLength = (Spacing.md + Spacing.xs).toPx()
             drawRect(
-                color = PremiumPrimaryVariant,
+                color = t.p,
                 topLeft = Offset(cropLeft, cropTop),
                 size = Size(cropRight - cropLeft, cropBottom - cropTop),
                 style = Stroke(width = strokeWidth, pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashLength, dashLength), 0f))
             )
 
             val cornerRadius = Spacing.md.toPx()
-            val cornerColor = PremiumPrimaryVariant
-            val cornerStrokeColor = PremiumCardLight
+            val cornerColor = t.p
+            val cornerStrokeColor = t.w
 
             listOf(
                 Offset(cropLeft, cropTop),
@@ -417,7 +418,7 @@ fun ImageCropScreen(
                 text = stringResource(R.string.crop_instruction),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
-                color = TextDarkPrimary
+                color = t.ob
             )
         }
 

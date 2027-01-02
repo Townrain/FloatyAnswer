@@ -67,6 +67,8 @@ class AnswerFetcher(
 ) {
     private val fetchMutex = Mutex()
 
+    val isBusy: Boolean get() = fetchMutex.isLocked
+
     // ── Public API ─────────────────────────────────────────────────────
 
     /** Cancellable. Reports result through [callback]. */
@@ -75,7 +77,7 @@ class AnswerFetcher(
         visionResult: VisionFilterResult? = null,
         callback: (AnswerResult) -> Unit
     ) {
-        fetchAnswerInternal(text, visionResult, bypassLocalBank = false, callback = callback)
+        fetchAnswerInternal(text, visionResult, bypassLocalBank = false, systemPrompt = null, callback = callback)
     }
 
     /**
@@ -88,13 +90,24 @@ class AnswerFetcher(
         bypassLocalBank: Boolean,
         callback: (AnswerResult) -> Unit
     ) {
-        fetchAnswerInternal(text, visionResult, bypassLocalBank = bypassLocalBank, callback = callback)
+        fetchAnswerInternal(text, visionResult, bypassLocalBank = bypassLocalBank, systemPrompt = null, callback = callback)
+    }
+
+    /** Submits a speech transcript with a domain-specific prompt through the existing serialized answer path. */
+    fun fetchAudioAnswer(
+        text: String,
+        systemPrompt: String,
+        bypassLocalBank: Boolean = false,
+        callback: (AnswerResult) -> Unit
+    ) {
+        fetchAnswerInternal(text, visionResult = null, bypassLocalBank = bypassLocalBank, systemPrompt = systemPrompt, callback = callback)
     }
 
     private fun fetchAnswerInternal(
         text: String,
         visionResult: VisionFilterResult?,
         bypassLocalBank: Boolean,
+        systemPrompt: String?,
         callback: (AnswerResult) -> Unit
     ) {
         scope.launch {
@@ -140,7 +153,7 @@ class AnswerFetcher(
                     callbacks.onStatus(FloatingStatus.GettingAnswer, "获取答案中…")
 
                     val result = withTimeoutOrNull(ANSWER_TIMEOUT_MS) {
-                        pipeline.askLlm(text, questionTypes, searchContext)
+                        pipeline.askLlm(text, questionTypes, searchContext, systemPrompt = systemPrompt)
                     }
                     if (result == null) {
                         AppLog.e("AnswerFetcher", "fetchAnswer timed out after ${ANSWER_TIMEOUT_MS}ms")

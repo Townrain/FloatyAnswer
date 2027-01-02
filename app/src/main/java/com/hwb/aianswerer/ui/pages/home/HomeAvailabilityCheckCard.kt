@@ -287,4 +287,5 @@ private fun remediationButtonLabel(item: AvailabilityCheckItem): String? = when 
         "实测未完成" -> "重试"
         else -> "重测"
     }
+    AvailabilityRemediation.AUDIO_CONFIG -> "去配置"
 }

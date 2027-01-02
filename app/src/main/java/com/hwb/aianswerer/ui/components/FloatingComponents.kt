@@ -181,6 +181,70 @@ internal val IcRecord: ImageVector by lazy {
     }.build()
 }
 
+/** Live audio monitor waveform. */
+internal val IcListen: ImageVector by lazy {
+    ImageVector.Builder("IcListen", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color(0xFF06B6D4))) {
+            moveTo(5f, 10f)
+            curveTo(5f, 10f, 6f, 10f, 6f, 12f)
+            curveTo(6f, 14f, 7f, 14f, 7f, 14f)
+            lineTo(7f, 10f)
+            curveTo(7f, 8f, 9f, 8f, 9f, 10f)
+            lineTo(9f, 16f)
+            curveTo(9f, 16f, 10f, 17f, 10f, 15f)
+            lineTo(10f, 7f)
+            curveTo(10f, 5f, 13f, 5f, 13f, 7f)
+            lineTo(13f, 17f)
+            curveTo(13f, 19f, 15f, 19f, 15f, 17f)
+            lineTo(15f, 10f)
+            curveTo(15f, 8f, 18f, 8f, 18f, 10f)
+            lineTo(18f, 14f)
+            curveTo(18f, 14f, 19f, 14f, 19f, 12f)
+            curveTo(19f, 10f, 20f, 10f, 20f, 10f)
+            lineTo(20f, 14f)
+            curveTo(20f, 17.87f, 16.87f, 21f, 13f, 21f)
+            lineTo(11f, 21f)
+            curveTo(7.69f, 21f, 5f, 18.31f, 5f, 15f)
+            close()
+        }
+    }.build()
+}
+
+/** Speech bubble with a compact waveform for the immediate audio-question action. */
+internal val IcAudioQuestion: ImageVector by lazy {
+    ImageVector.Builder("IcAudioQuestion", 24.dp, 24.dp, 24f, 24f).apply {
+        path(fill = SolidColor(Color(0xFF8B5CF6))) {
+            moveTo(4f, 4f)
+            curveTo(2.9f, 4f, 2f, 4.9f, 2f, 6f)
+            verticalLineTo(15f)
+            curveTo(2f, 16.1f, 2.9f, 17f, 4f, 17f)
+            horizontalLineTo(7f)
+            verticalLineTo(21f)
+            lineTo(12f, 17f)
+            horizontalLineTo(20f)
+            curveTo(21.1f, 17f, 22f, 16.1f, 22f, 15f)
+            verticalLineTo(6f)
+            curveTo(22f, 4.9f, 21.1f, 4f, 20f, 4f)
+            close()
+            moveTo(7f, 10f)
+            horizontalLineTo(9f)
+            verticalLineTo(13f)
+            horizontalLineTo(7f)
+            close()
+            moveTo(11f, 8f)
+            horizontalLineTo(13f)
+            verticalLineTo(13f)
+            horizontalLineTo(11f)
+            close()
+            moveTo(15f, 6.5f)
+            horizontalLineTo(17f)
+            verticalLineTo(13f)
+            horizontalLineTo(15f)
+            close()
+        }
+    }.build()
+}
+
 /** 图片图标（相册），用于: 图片功能快捷开关 */
 internal val IcImage: ImageVector by lazy {
     ImageVector.Builder("IcImage", 24.dp, 24.dp, 24f, 24f).apply {

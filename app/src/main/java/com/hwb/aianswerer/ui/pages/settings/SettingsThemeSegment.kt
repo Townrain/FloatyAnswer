@@ -102,6 +102,11 @@ internal fun SettingsThemeSegment(
     val supportsPredictiveBack = isPreview || Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
     val currentPresetId = if (isPreview) ThemePresets.LIQUID_GLASS else ThemeManager.currentPresetId
     val spec = ThemePresets.spec(currentPresetId)
+    val activeSpecName = stringResource(spec.displayNameRes)
+    val toastSwitchedLight = stringResource(R.string.theme_toast_switched_light, activeSpecName)
+    val toastSwitchedDark = stringResource(R.string.theme_toast_switched_dark, activeSpecName)
+    val toastFollowSystemOn = stringResource(R.string.theme_toast_follow_system_on)
+    val toastManualMode = stringResource(R.string.theme_toast_manual_mode)
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         V19Card(t = t, modifier = Modifier.tabEntrance(2).subTabEntrance(0)) {
@@ -111,11 +116,11 @@ internal fun SettingsThemeSegment(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "主题风格",
+                    text = stringResource(R.string.theme_style_section_title),
                     style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 )
                 V19MicroBadge(
-                    text = "${ThemePresets.BUILT_IN.size} 套内置",
+                    text = stringResource(R.string.theme_built_in_count, ThemePresets.BUILT_IN.size),
                     t = t,
                     tone = BadgeTone.NEUTRAL
                 )
@@ -124,16 +129,19 @@ internal fun SettingsThemeSegment(
             // 三套内置主题并排预览（按当前深浅色展示对应调色板），点选后整套调色板柔和渐变切换
             V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemePresets.BUILT_IN.values.forEach { preset ->
+                    val presetName = stringResource(preset.displayNameRes)
+                    val presetSubtitle = stringResource(preset.subtitleRes)
+                    val presetSwitchedToast = stringResource(R.string.theme_toast_switched_preset, presetName)
                     LiquidGlassModePreviewCard(
-                        title = preset.displayName,
-                        subtitle = preset.subtitle,
+                        title = presetName,
+                        subtitle = presetSubtitle,
                         previewTh = if (isLightActive) preset.light else preset.dark,
                         selected = preset.id == currentPresetId,
                         hostTheme = t,
                         onSelect = {
                             if (!isPreview && preset.id != currentPresetId) {
                                 ThemeManager.selectPreset(preset.id)
-                                onToast("已切换至「${preset.displayName}」主题")
+                                onToast(presetSwitchedToast)
                             }
                         },
                         compact = true,
@@ -150,7 +158,7 @@ internal fun SettingsThemeSegment(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "${spec.displayName}外观",
+                    text = stringResource(R.string.theme_appearance_section_title, activeSpecName),
                     style = DW.LabelLarge.copy(color = t.ob, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                 )
                 V19MicroBadge(
@@ -163,29 +171,29 @@ internal fun SettingsThemeSegment(
             // 当前主题的亮色 / 暗色两套预览卡片，点选即可直接切换
             V19EqualHeightRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 LiquidGlassModePreviewCard(
-                    title = "浅色",
-                    subtitle = spec.lightSubtitle,
+                    title = stringResource(R.string.theme_mode_light),
+                    subtitle = stringResource(spec.lightSubtitleRes),
                     previewTh = spec.light,
                     selected = isLightActive,
                     hostTheme = t,
                     onSelect = {
                         if (!isPreview) {
                             ThemeState.update(1)
-                            onToast("已切换至浅色${spec.displayName}")
+                            onToast(toastSwitchedLight)
                         }
                     },
                     modifier = Modifier.weight(1f).fillMaxHeight()
                 )
                 LiquidGlassModePreviewCard(
-                    title = "深色",
-                    subtitle = spec.darkSubtitle,
+                    title = stringResource(R.string.theme_mode_dark),
+                    subtitle = stringResource(spec.darkSubtitleRes),
                     previewTh = spec.dark,
                     selected = !isLightActive,
                     hostTheme = t,
                     onSelect = {
                         if (!isPreview) {
                             ThemeState.update(2)
-                            onToast("已切换至深色${spec.displayName}")
+                            onToast(toastSwitchedDark)
                         }
                     },
                     modifier = Modifier.weight(1f).fillMaxHeight()
@@ -197,18 +205,21 @@ internal fun SettingsThemeSegment(
             Spacer(Modifier.height(4.dp))
 
             SettingsSwitchRow(
-                title = "跟随系统深浅色",
+                title = stringResource(R.string.theme_follow_system_title),
                 subtitle = if (followSystem) {
-                    "已开启：随系统深色模式自动切换浅色/深色外观"
+                    stringResource(R.string.theme_follow_system_on_desc)
                 } else {
-                    "已手动锁定为${if (isLightActive) "浅色" else "深色"}外观"
+                    stringResource(
+                        if (isLightActive) R.string.theme_follow_system_locked_light
+                        else R.string.theme_follow_system_locked_dark
+                    )
                 },
                 checked = followSystem,
                 t = t,
                 onCheckedChange = { enabled ->
                     if (!isPreview) {
                         ThemeState.update(if (enabled) 0 else if (isLightActive) 1 else 2)
-                        onToast(if (enabled) "已开启跟随系统" else "已切换为手动模式")
+                        onToast(if (enabled) toastFollowSystemOn else toastManualMode)
                     }
                 }
             )

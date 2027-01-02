@@ -59,7 +59,7 @@ fun PremiumDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = if (t.isLight) 0.42f else 0.62f))
+                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = t.mix(0.42f, 0.62f)))
                 .clickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() }

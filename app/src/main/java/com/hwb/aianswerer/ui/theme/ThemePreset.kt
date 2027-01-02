@@ -1,6 +1,8 @@
 package com.hwb.aianswerer.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.Color
+import com.hwb.aianswerer.R
 import com.hwb.aianswerer.config.AppConfig
 
 /**
@@ -29,7 +31,11 @@ object ThemePresets {
         val lightSubtitle: String,
         val darkSubtitle: String,
         val light: Th,
-        val dark: Th
+        val dark: Th,
+        @StringRes val displayNameRes: Int,
+        @StringRes val subtitleRes: Int,
+        @StringRes val lightSubtitleRes: Int,
+        @StringRes val darkSubtitleRes: Int
     )
 
     val BUILT_IN: Map<String, ThemePresetSpec> by lazy {
@@ -42,7 +48,11 @@ object ThemePresets {
                 lightSubtitle = "透亮白玻 · 冰蓝柔光",
                 darkSubtitle = "深海晶玻 · 渊蓝柔光",
                 light = LiquidGlassLight,
-                dark = LiquidGlassDark
+                dark = LiquidGlassDark,
+                displayNameRes = R.string.theme_preset_liquid_glass_name,
+                subtitleRes = R.string.theme_preset_liquid_glass_subtitle,
+                lightSubtitleRes = R.string.theme_preset_liquid_glass_light_subtitle,
+                darkSubtitleRes = R.string.theme_preset_liquid_glass_dark_subtitle
             ),
             ANTHROPIC to ThemePresetSpec(
                 id = ANTHROPIC,
@@ -52,7 +62,11 @@ object ThemePresets {
                 lightSubtitle = "象牙纸 · 燕麦卡片",
                 darkSubtitle = "墨色夜读 · 陶土微光",
                 light = AnthropicLight,
-                dark = AnthropicDark
+                dark = AnthropicDark,
+                displayNameRes = R.string.theme_preset_anthropic_name,
+                subtitleRes = R.string.theme_preset_anthropic_subtitle,
+                lightSubtitleRes = R.string.theme_preset_anthropic_light_subtitle,
+                darkSubtitleRes = R.string.theme_preset_anthropic_dark_subtitle
             ),
             LINEAR to ThemePresetSpec(
                 id = LINEAR,
@@ -62,7 +76,11 @@ object ThemePresets {
                 lightSubtitle = "冷白画布 · 发丝描边",
                 darkSubtitle = "近黑画布 · 靛紫微光",
                 light = LinearLight,
-                dark = LinearDark
+                dark = LinearDark,
+                displayNameRes = R.string.theme_preset_linear_name,
+                subtitleRes = R.string.theme_preset_linear_subtitle,
+                lightSubtitleRes = R.string.theme_preset_linear_light_subtitle,
+                darkSubtitleRes = R.string.theme_preset_linear_dark_subtitle
             )
         )
     }

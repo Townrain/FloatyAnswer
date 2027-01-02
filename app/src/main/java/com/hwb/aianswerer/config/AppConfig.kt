@@ -1,6 +1,8 @@
 package com.hwb.aianswerer.config
 
 import android.content.Context
+import com.hwb.aianswerer.models.AsrEngineMode
+import com.hwb.aianswerer.models.AudioSourceType
 import com.hwb.aianswerer.overlay.StealthSelfTestCache
 import com.hwb.aianswerer.providers.ResolvedModelRoute
 import java.util.concurrent.atomic.AtomicLong
@@ -49,6 +51,8 @@ object AppConfig {
     const val QUICK_MODE_RECORD = ConfigStorage.QUICK_MODE_RECORD
     const val QUICK_MODE_MULTI_IMAGE = ConfigStorage.QUICK_MODE_MULTI_IMAGE
     const val QUICK_MODE_FORCE_SHOT = ConfigStorage.QUICK_MODE_FORCE_SHOT
+    const val QUICK_MODE_LISTEN = ConfigStorage.QUICK_MODE_LISTEN
+    const val QUICK_MODE_AUDIO_ASK = ConfigStorage.QUICK_MODE_AUDIO_ASK
     val DEFAULT_QUICK_MODES: Set<String> = ConfigStorage.DEFAULT_QUICK_MODES.toSet()
 
     // ── API ──
@@ -184,6 +188,48 @@ object AppConfig {
     fun getOutputLanguage(): String = UIConfig.getOutputLanguage()
     fun isFirstLaunch(): Boolean = UIConfig.isFirstLaunch()
     fun setFirstLaunchComplete() = UIConfig.setFirstLaunchComplete()
+
+    // ── Audio / ASR ──
+    fun isAudioAsrEnabled(): Boolean = AudioAsrConfig.isEnabled()
+    fun saveAudioAsrEnabled(enabled: Boolean) = AudioAsrConfig.saveEnabled(enabled)
+    fun getAudioSourceType(): AudioSourceType = AudioAsrConfig.getSourceType()
+    fun saveAudioSourceType(source: AudioSourceType) = AudioAsrConfig.saveSourceType(source)
+    fun getAsrEngineMode(): AsrEngineMode = AudioAsrConfig.getEngineMode()
+    fun saveAsrEngineMode(mode: AsrEngineMode) = AudioAsrConfig.saveEngineMode(mode)
+    fun getAsrEndpoint(): String = AudioAsrConfig.getEndpoint()
+    fun saveAsrEndpoint(endpoint: String) = AudioAsrConfig.saveEndpoint(endpoint)
+    fun getAsrModelId(): String = AudioAsrConfig.getModelId()
+    fun saveAsrModelId(modelId: String) = AudioAsrConfig.saveModelId(modelId)
+    fun getAsrLanguageHint(): String = AudioAsrConfig.getLanguageHint()
+    fun saveAsrLanguageHint(languageHint: String) = AudioAsrConfig.saveLanguageHint(languageHint)
+    fun isAudioAutoAnswerEnabled(): Boolean = AudioAsrConfig.isAutoAnswerEnabled()
+    fun saveAudioAutoAnswerEnabled(enabled: Boolean) = AudioAsrConfig.saveAutoAnswerEnabled(enabled)
+    fun isAudioQuestionModeEnabled(): Boolean = AudioAsrConfig.isQuestionModeEnabled()
+    fun saveAudioQuestionModeEnabled(enabled: Boolean) = AudioAsrConfig.saveQuestionModeEnabled(enabled)
+    fun getAsrApiKey(): String = AudioAsrConfig.getApiKey()
+    fun saveAsrApiKey(apiKey: String) = AudioAsrConfig.saveApiKey(apiKey)
+    fun isAsrKeySecureStorageAvailable(): Boolean = AudioAsrConfig.isSecureKeyStorageAvailable()
+    fun saveAsrSettings(
+        endpoint: String,
+        apiKey: String,
+        modelId: String,
+        languageHint: String,
+        source: AudioSourceType,
+        engineMode: AsrEngineMode,
+        autoAnswerEnabled: Boolean,
+        questionModeEnabled: Boolean,
+        enabled: Boolean
+    ) = AudioAsrConfig.saveSettings(
+        endpoint,
+        apiKey,
+        modelId,
+        languageHint,
+        source,
+        engineMode,
+        autoAnswerEnabled,
+        questionModeEnabled,
+        enabled
+    )
 
     // ── Theme ──
     fun saveThemePresetId(id: String) = write { UIConfig.saveThemePresetId(id) }
